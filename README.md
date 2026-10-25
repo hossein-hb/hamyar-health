@@ -1,2 +1,112 @@
-# hamyar-health
-Hamyar is a Persian, accessible smart health assistant web application designed to help patients, especially the elderly, manage their daily medical routines, medications, and doctor appointments. It features AI-powered symptom triage, voice-to-text appointment booking, and family notifications.
+# Hamyar (همیار) — Smart Health Assistant
+
+Hamyar is a simple, Persian-language digital assistant that helps patients, including elderly users, manage daily health tasks and book medical appointments more easily.
+
+> **Medical disclaimer:** Hamyar is a guidance and scheduling tool only. It does **not** provide medical diagnosis, treatment, or medication advice, and it does not replace a doctor or emergency services. In an emergency, contact your local emergency number.
+
+**Team:** Arc Byte | **University:** K. N. Toosi University of Technology | **Status:** Planning / Sprint 1
+
+---
+
+## Features
+
+**Core (MVP)**
+- Create, edit, delete, repeat, and complete reminders (appointments, medication, daily tasks)
+- Accessible home page with today's schedule, large buttons, and readable text
+- Secure login with role-based access (patient, elderly user, family contact, doctor, admin)
+- Doctor module: approved doctor accounts, specialties, availability slots, and booked appointments
+- Appointment booking with a choice of **virtual** or **in-person** sessions
+- Session management: reschedule, cancel, automatic reminders, and a private virtual-session link
+
+**Extended (if capacity allows, each with a simple fallback)**
+- Text request converted into a reminder draft that the user confirms
+- Text/voice appointment booking assistant
+- Opt-in notifications to a family member or caregiver
+- Simplified mode for elderly users
+- AI initial assessment that suggests a medical specialty, always with a non-diagnostic warning and emergency redirect
+
+Every AI-generated action (reminder draft, booking, assessment) requires explicit user confirmation.
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React + TypeScript |
+| Backend | Java + Spring Boot, Spring Security, REST API |
+| Database | PostgreSQL |
+| Testing | JUnit, API testing tools |
+| Deployment | Docker, Docker Compose |
+| AI / Voice | Language model API, speech-to-text service (replaceable by a rule-based fallback) |
+| Virtual sessions | WebRTC or a video service such as Jitsi, or a doctor-supplied link |
+| Collaboration | Git, GitHub, Trello or GitHub Projects |
+
+## Project Structure
+
+```
+hamyar-health/
+├── docs/
+│   ├── proposal/
+│   │   ├── Proposal_Hamyar_Persian.pdf
+│   │   └── Proposal_Hamyar_EN.pdf
+│   ├── backlog/
+│   │   ├── Hamyar_Full_Project_Backlog.pdf
+│   │   └── sprints/
+│   │       └── Sprint1_Backlog_Hamyar.docx
+│   └── Hamyar_MVP_Scope.docx
+├── frontend/          # React + TypeScript app (planned)
+├── backend/           # Spring Boot API (planned)
+├── docker-compose.yml # Planned
+└── README.md
+```
+
+## Documentation
+
+- [Project proposal (English)](docs/proposal/Proposal_Hamyar_EN.pdf)
+- [Project proposal (Persian)](docs/proposal/Proposal_Hamyar_Persian.pdf)
+- [MVP scope](docs/Hamyar_MVP_Scope.docx)
+- [Full project backlog](docs/backlog/Hamyar_Full_Project_Backlog.pdf)
+- [Sprint 1 backlog](docs/backlog/sprints/Sprint1_Backlog_Hamyar.docx)
+
+## Roadmap
+
+| Sprint | Focus |
+|---|---|
+| 1 | Requirements analysis and initial design |
+| 2 | Core product: reminders, backend, and database |
+| 3 | Authentication, doctor module, booking, and virtual/in-person sessions |
+| 4 | AI assessment, testing, bug fixing, and deployment |
+
+## Getting Started
+
+The code is not yet in the repository. Setup instructions will be added as the backend and frontend are created. The planned workflow is:
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd hamyar-health
+
+# Start the full stack (planned)
+docker compose up --build
+```
+
+## Contributing
+
+- Create a branch for each task, named after its backlog ID (for example `feature/B2-04-reminder-api` or `docs/mvp-scope`).
+- Open a Pull Request and ask at least one other team member to review it.
+- Use commit messages in the form `type(scope): description` (for example `docs(backlog): add Sprint 1 backlog`).
+- Never commit secrets such as API keys. Use environment variables and keep `.env` files in `.gitignore`.
+
+## Team
+
+| Name | Role |
+|---|---|
+| Hosein Habibi | Project manager, backend developer |
+| Mohammad Abdolalizadeh | Frontend developer, UI designer |
+| Mohammadhossein Chinavi | AI engineer, voice assistant |
+| Armin Sehatzadeh | Database, testing, and deployment |
+
+**Supervisor:** Dr. Asna Ashari
+
+## License
+
+To be decided by the team and supervisor.
