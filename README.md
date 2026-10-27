@@ -91,9 +91,9 @@ docker compose up --build
 
 ## Contributing
 
-- Create a branch for each task, named after its backlog ID (for example `feature/B2-04-reminder-api` or `docs/mvp-scope`).
+- Create a branch for each task, named after its backlog ID (for example `feat/B2-04-reminder-api` or `docs/B1-01-mvp-scope`).
 - Open a Pull Request and ask at least one other team member to review it.
-- Use commit messages in the form `type(scope): description` (for example `docs(backlog): add Sprint 1 backlog`).
+- Follow our [commit conventions](docs/COMMIT_CONVENTIONS.md). Every commit uses the form `type(scope): description (TASK-ID) ([#N](issue-url))`, for example `docs: add MVP scope document (B1-01) ([#1](https://github.com/hossein-hb/hamyar-health/issues/1))`.
 - Never commit secrets such as API keys. Use environment variables and keep `.env` files in `.gitignore`.
 
 ## Team
