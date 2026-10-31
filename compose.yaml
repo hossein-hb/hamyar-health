@@ -1,0 +1,55 @@
+# Hamyar - local development database (task B1-15)
+# Usage: copy .env.example to .env, set a password, then `docker compose up -d`.
+# NOT production-hardened: dev credentials, single instance, no backups, no TLS.
+name: hamyar
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hamyar-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hamyar}
+      POSTGRES_USER: ${POSTGRES_USER:-hamyar_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      # Bound to loopback only: reachable from this machine, not from the LAN.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - hamyar_pgdata:/var/lib/postgresql/data
+      # Scripts run only when the volume is empty (first start). Read-only mount.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Spring Boot backend: OPT-IN and NOT runnable yet (no ./backend project exists).
+  # Enable later with: docker compose --profile backend up -d --build
+  # Needs backend/Dockerfile (example in docs/B1-15-docker-setup.md section 6).
+  backend:
+    profiles: ["backend"]
+    build:
+      context: ./backend
+    container_name: hamyar-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Inside the Compose network the database host is the service name, not localhost.
+      DB_HOST: postgres
+      DB_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-hamyar}
+      POSTGRES_USER: ${POSTGRES_USER:-hamyar_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+      SPRING_PROFILES_ACTIVE: dev
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+
+volumes:
+  hamyar_pgdata:
