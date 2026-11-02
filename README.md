@@ -4,7 +4,7 @@ Hamyar is a simple, Persian-language digital assistant that helps patients, incl
 
 > **Medical disclaimer:** Hamyar is a guidance and scheduling tool only. It does **not** provide medical diagnosis, treatment, or medication advice, and it does not replace a doctor or emergency services. In an emergency, contact your local emergency number.
 
-**Team:** Arc Byte | **University:** K. N. Toosi University of Technology | **Status:** Planning / Sprint 1
+**Team:** Arc Byte | **University:** K. N. Toosi University of Technology | **Status:** Sprint 1 — database design, Docker environment, and test plan complete (schema v2)
 
 ---
 
@@ -44,18 +44,33 @@ Every AI-generated action (reminder draft, booking, assessment) requires explici
 
 ```
 hamyar-health/
+├── compose.yaml # PostgreSQL + optional backend (Docker Compose)
+├── .env.example # documented placeholders
+├── .gitignore
+├── db/
+│ ├── init/
+│ │ ├── 001_schema.sql # PostgreSQL schema v2 (20 tables)
+│ │ └── 002_reference_data.sql
+│ └── verify/
+│ ├── 001_constraints_check.sql # DB-001…DB-099
+│ ├── 002_concurrency_fixture.sql
+│ ├── 002_concurrency_session.sql
+│ └── 003_catalog_check.sql # CAT-001…CAT-007
 ├── docs/
-│   ├── proposal/
-│   │   ├── Proposal_Hamyar_Persian.pdf
-│   │   └── Proposal_Hamyar_EN.pdf
-│   ├── backlog/
-│   │   ├── Hamyar_Full_Project_Backlog.pdf
-│   │   └── sprints/
-│   │       └── Sprint1_Backlog_Hamyar.docx
-│   └── Hamyar_MVP_Scope.docx
-├── frontend/          # React + TypeScript app (planned)
-├── backend/           # Spring Boot API (planned)
-├── docker-compose.yml # Planned
+│ ├── B1-07-ERD.md
+│ ├── B1-15-docker-setup.md
+│ ├── B1-16-test-plan.md
+│ ├── cross-task-review.md
+│ ├── proposal/
+│ │ ├── Proposal_Hamyar_Persian.pdf
+│ │ └── Proposal_Hamyar_EN.pdf
+│ ├── backlog/
+│ │ ├── Hamyar_Full_Project_Backlog.pdf
+│ │ └── sprints/
+│ │ └── Sprint1_Backlog_Hamyar.docx
+│ └── Hamyar_MVP_Scope.docx
+├── frontend/ # React + TypeScript app (planned)
+├── backend/ # Spring Boot API (planned)
 └── README.md
 ```
 
@@ -89,7 +104,16 @@ cd hamyar-health
 docker compose up --build
 ```
 
+**Database (ready now):**
+
+```bash
+cp .env.example .env            # set POSTGRES_PASSWORD
+docker compose up -d --wait     # start PostgreSQL only (backend profile is opt-in)
+docker compose ps               # check health
+```
 ## Contributing
+
+See docs/B1-15-docker-setup.md for full instructions, including connection settings and troubleshooting.
 
 - Create a branch for each task, named after its backlog ID (for example `feat/B2-04-reminder-api` or `docs/B1-01-mvp-scope`).
 - Open a Pull Request and ask at least one other team member to review it.
