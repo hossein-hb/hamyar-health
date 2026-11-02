@@ -27,9 +27,10 @@ cs/                         (repository root)
 │   │   ├── 001_schema.sql          B1-07 DDL (runs on first start only)
 │   │   └── 002_reference_data.sql  roles, session types, specialties
 │   └── verify/
-│       ├── 001_constraints_check.sql      rolled-back constraint self-test (DB-001…DB-035)
+│       ├── 001_constraints_check.sql      rolled-back constraint self-test (DB-001…DB-099)
 │       ├── 002_concurrency_fixture.sql    COMMITTED fixtures for the concurrency check (hamyar_test only)
 │       └── 002_concurrency_session.sql    one booking attempt held open for 3 s (hamyar_test only)
+│       └── 003_catalog_check.sql          catalog self-test (CAT-001…CAT-007, 20 tables, 28 FKs, 8 triggers)
 ├── docs/                   B1-07, B1-15, B1-16, cross-task docs
 ├── backend/                (future) Spring Boot project  — not created
 └── frontend/               (future) React + TypeScript   — not created
