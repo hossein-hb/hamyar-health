@@ -1,0 +1,11 @@
+{
+  "name": "hamyar-health",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Hamyar Smart Health Assistant - Low-Fidelity Wireframes",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "preview": "npm --prefix frontend run preview"
+  }
+}
