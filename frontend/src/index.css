@@ -562,6 +562,10 @@ a:hover, button:hover {
 
 /* Mobile responsive media query */
 @media (max-width: 768px) {
+  html, body, #root {
+    overflow-x: hidden;
+  }
+
   .wf-sidebar {
     display: none;
   }
@@ -574,21 +578,52 @@ a:hover, button:hover {
     padding: var(--spacing-md);
   }
 
-  .wf-grid-2, .wf-grid-3 {
-    grid-template-columns: 1fr;
-  }
-
   .wf-header {
     padding: var(--spacing-sm) var(--spacing-md);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .wf-header-user {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .wf-grid-2, .wf-grid-3 {
+    grid-template-columns: 1fr;
   }
 
   .wf-actions-bar {
     flex-direction: column;
     align-items: stretch;
   }
+
+  .wf-actions-bar .wf-btn {
+    width: 100%;
+  }
+
+  .wf-page-title {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .wf-page-title > div:last-child {
+    width: 100%;
+  }
+
+  .wf-page-title > div:last-child .wf-btn {
+    width: 100%;
+  }
 }
 
 /* When simulated mobile is active, force mobile styles regardless of window width */
+.wf-app-viewport.mode-mobile html,
+.wf-app-viewport.mode-mobile body {
+  overflow-x: hidden;
+}
+
 .wf-app-viewport.mode-mobile .wf-sidebar {
   display: none !important;
 }
@@ -599,6 +634,19 @@ a:hover, button:hover {
 
 .wf-app-viewport.mode-mobile .wf-main-content {
   padding: 14px !important;
+  overflow-x: hidden !important;
+}
+
+.wf-app-viewport.mode-mobile .wf-header {
+  padding: 10px 14px !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+}
+
+.wf-app-viewport.mode-mobile .wf-header-user {
+  justify-content: space-between !important;
+  width: 100% !important;
 }
 
 .wf-app-viewport.mode-mobile .wf-grid-2,
@@ -610,3 +658,22 @@ a:hover, button:hover {
   flex-direction: column !important;
   align-items: stretch !important;
 }
+
+.wf-app-viewport.mode-mobile .wf-actions-bar .wf-btn {
+  width: 100% !important;
+}
+
+.wf-app-viewport.mode-mobile .wf-page-title {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 8px !important;
+}
+
+.wf-app-viewport.mode-mobile .wf-page-title > div:last-child {
+  width: 100% !important;
+}
+
+.wf-app-viewport.mode-mobile .wf-page-title > div:last-child .wf-btn {
+  width: 100% !important;
+}
+

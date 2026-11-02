@@ -1,10 +1,188 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { WireframeLayout } from './components/common';
+
+// Patient Features (B1-08)
+import PatientDashboardWireframe from './features/patient/PatientDashboardWireframe';
+import MyScheduleWireframe from './features/patient/MyScheduleWireframe';
+
+// Reminders & Auth Features (B1-09)
+import CreateReminderWireframe from './features/reminders/CreateReminderWireframe';
+import EditReminderWireframe from './features/reminders/EditReminderWireframe';
+import ReminderDraftConfirmationWireframe from './features/reminders/ReminderDraftConfirmationWireframe';
+import LoginWireframe from './features/auth/LoginWireframe';
+import RegisterWireframe from './features/auth/RegisterWireframe';
+
+// Doctor & Appointment Features (B1-10)
+import DoctorDashboardWireframe from './features/doctor/DoctorDashboardWireframe';
+import ManageDoctorAvailabilityWireframe from './features/doctor/ManageDoctorAvailabilityWireframe';
+import DoctorSelectionWireframe from './features/appointments/DoctorSelectionWireframe';
+import AppointmentBookingWireframe from './features/appointments/AppointmentBookingWireframe';
+import AppointmentSummaryWireframe from './features/appointments/AppointmentSummaryWireframe';
+
+// Initial Assessment Features (B1-10 F)
+import InitialAssessmentQuestionnaireWireframe from './features/assessment/InitialAssessmentQuestionnaireWireframe';
+import InitialAssessmentResultWireframe from './features/assessment/InitialAssessmentResultWireframe';
+
+// Accessibility Guidelines (B1-11)
+import AccessibilityGuidelinesWireframe from './features/accessibility/AccessibilityGuidelinesWireframe';
+
+// Settings (B1-08)
+import SettingsWireframe from './features/settings/SettingsWireframe';
 
 export default function App() {
+  const [activeScreen, setActiveScreen] = useState('patient-dashboard');
+  const [role, setRole] = useState('patient'); // 'patient' | 'doctor'
+  const [viewportMode, setViewportMode] = useState('desktop'); // 'desktop' | 'mobile'
+
+  // Shared prototype state for realistic user flows
+  const [selectedDoctor, setSelectedDoctor] = useState(null);
+  const [bookingDetails, setBookingDetails] = useState(null);
+  const [symptomsData, setSymptomsData] = useState(null);
+
+  const screensList = [
+    // Patient Flow
+    { id: 'patient-dashboard', category: 'بیمار', title: 'داشبورد اصلی بیمار (B1-08)' },
+    { id: 'my-schedule', category: 'بیمار', title: 'برنامه من / تقویم سلامت' },
+    { id: 'reminder-create', category: 'یادآورها', title: 'ایجاد یادآور جدید (B1-09 A)' },
+    { id: 'reminder-edit', category: 'یادآورها', title: 'ویرایش یادآور دارویی (B1-09 B)' },
+    { id: 'reminder-draft-confirm', category: 'یادآورها', title: 'تأیید پیش‌نویس استخراج‌شده (B1-09 C)' },
+    
+    // Auth Flow
+    { id: 'login', category: 'احراز هویت', title: 'صفحه ورود به سامانه (B1-09 D)' },
+    { id: 'register', category: 'احراز هویت', title: 'صفحه ثبت‌نام (B1-09 E)' },
+
+    // Doctor Flow
+    { id: 'doctor-dashboard', category: 'پزشک', title: 'داشبورد و میز کار پزشک (B1-10 A)' },
+    { id: 'doctor-availability', category: 'پزشک', title: 'مدیریت ساعات حضور پزشک (B1-10 B)' },
+
+    // Booking Flow
+    { id: 'doctors-list', category: 'نوبت‌دهی', title: 'لیست و انتخاب پزشکان (B1-10 C)' },
+    { id: 'appointment-booking', category: 'نوبت‌دهی', title: 'رزرو نوبت حضوری/مجازی (B1-10 D)' },
+    { id: 'appointment-summary', category: 'نوبت‌دهی', title: 'خلاصه و پیش‌نمایش نوبت (B1-10 E)' },
+
+    // Initial Assessment Flow
+    { id: 'initial-assessment', category: 'ارزیابی علائم', title: 'پرسشنامه ارزیابی اولیه علائم' },
+    { id: 'assessment-result', category: 'ارزیابی علائم', title: 'نتیجه ارزیابی اولیه (B1-10 F)' },
+
+    // Guidelines & Settings
+    { id: 'accessibility-guidelines', category: 'طراحی', title: 'راهنمای دسترسی‌پذیری (B1-11)' },
+    { id: 'settings', category: 'عمومی', title: 'تنظیمات حساب کاربری' }
+  ];
+
+  const handleNavigate = (screenId) => {
+    setActiveScreen(screenId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRoleChange = (newRole) => {
+    setRole(newRole);
+    if (newRole === 'doctor' && activeScreen === 'patient-dashboard') {
+      setActiveScreen('doctor-dashboard');
+    } else if (newRole === 'patient' && activeScreen === 'doctor-dashboard') {
+      setActiveScreen('patient-dashboard');
+    }
+  };
+
+  const renderActiveScreen = () => {
+    switch (activeScreen) {
+      // Patient Screens
+      case 'patient-dashboard':
+        return <PatientDashboardWireframe onNavigate={handleNavigate} />;
+      case 'my-schedule':
+        return <MyScheduleWireframe onNavigate={handleNavigate} />;
+
+      // Reminder Screens
+      case 'reminder-create':
+        return <CreateReminderWireframe onNavigate={handleNavigate} />;
+      case 'reminder-edit':
+        return <EditReminderWireframe onNavigate={handleNavigate} />;
+      case 'reminder-draft-confirm':
+        return <ReminderDraftConfirmationWireframe onNavigate={handleNavigate} />;
+
+      // Auth Screens
+      case 'login':
+        return (
+          <LoginWireframe
+            onNavigate={handleNavigate}
+            onRoleChange={handleRoleChange}
+          />
+        );
+      case 'register':
+        return (
+          <RegisterWireframe
+            onNavigate={handleNavigate}
+            onRoleChange={handleRoleChange}
+          />
+        );
+
+      // Doctor Screens
+      case 'doctor-dashboard':
+        return <DoctorDashboardWireframe onNavigate={handleNavigate} />;
+      case 'doctor-availability':
+        return <ManageDoctorAvailabilityWireframe onNavigate={handleNavigate} />;
+
+      // Appointment Screens
+      case 'doctors-list':
+        return (
+          <DoctorSelectionWireframe
+            onNavigate={handleNavigate}
+            onSelectDoctor={(doc) => setSelectedDoctor(doc)}
+          />
+        );
+      case 'appointment-booking':
+        return (
+          <AppointmentBookingWireframe
+            onNavigate={handleNavigate}
+            selectedDoctor={selectedDoctor}
+            onBookingDetails={(details) => setBookingDetails(details)}
+          />
+        );
+      case 'appointment-summary':
+        return (
+          <AppointmentSummaryWireframe
+            onNavigate={handleNavigate}
+            bookingDetails={bookingDetails}
+          />
+        );
+
+      // Initial Assessment Screens
+      case 'initial-assessment':
+        return (
+          <InitialAssessmentQuestionnaireWireframe
+            onNavigate={handleNavigate}
+            onSubmitSymptoms={(data) => setSymptomsData(data)}
+          />
+        );
+      case 'assessment-result':
+        return (
+          <InitialAssessmentResultWireframe
+            onNavigate={handleNavigate}
+            symptomsData={symptomsData}
+          />
+        );
+
+      // Accessibility & Settings
+      case 'accessibility-guidelines':
+        return <AccessibilityGuidelinesWireframe onNavigate={handleNavigate} />;
+      case 'settings':
+        return <SettingsWireframe onNavigate={handleNavigate} role={role} />;
+
+      default:
+        return <PatientDashboardWireframe onNavigate={handleNavigate} />;
+    }
+  };
+
   return (
-    <div style={{ padding: '24px' }}>
-      <h1>همیار — وایرفریم‌ها</h1>
-      <p>در حال آماده‌سازی ساختار اولیه پروژه...</p>
-    </div>
+    <WireframeLayout
+      activeScreen={activeScreen}
+      onNavigate={handleNavigate}
+      role={role}
+      onRoleChange={handleRoleChange}
+      viewportMode={viewportMode}
+      onToggleViewport={setViewportMode}
+      screensList={screensList}
+    >
+      {renderActiveScreen()}
+    </WireframeLayout>
   );
 }
