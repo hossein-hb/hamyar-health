@@ -1,8 +1,13 @@
--- Hamyar - PostgreSQL schema v1 (task B1-07)
--- Target: PostgreSQL 16.14 (verified on postgres:16-alpine). Requires the btree_gist
+-- Hamyar - PostgreSQL schema v2 (task B1-07, extended revision)
+-- v2 adds: users.national_id and security fields, doctors.clinic_address/latitude/longitude,
+-- and the tables doctor_reviews, medical_documents, document_access_logs, prescriptions,
+-- prescription_items, reminder_actions, virtual_sessions, audit_logs (20 tables in total).
+-- Target: PostgreSQL 16 (v1 was verified on postgres:16-alpine = 16.14). Requires the btree_gist
 -- extension: the EXCLUDE constraints below combine = on ids with && on time ranges.
 -- Executed automatically by the official postgres image ONLY when the data
 -- volume is empty (first start). See docs/B1-15-docker-setup.md.
+-- NOTE: an existing v1 volume is NOT migrated by this file (users.national_id is NOT NULL).
+-- The dev database holds no real data: reset it with `docker compose down -v` (dev DB only).
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;  -- needed for EXCLUDE constraints
 
@@ -30,32 +35,46 @@ CREATE TABLE specialties (
 -- Users and doctors
 -- ---------------------------------------------------------------------------
 CREATE TABLE users (
-    id            BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email         VARCHAR(254) NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,          -- BCrypt hash, never plain text
-    full_name     VARCHAR(120) NOT NULL,
-    phone         VARCHAR(20),
-    role_id       SMALLINT     NOT NULL REFERENCES roles (id) ON DELETE RESTRICT,
-    is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
-    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    id                    BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email                 VARCHAR(254) NOT NULL,
+    password_hash         VARCHAR(255) NOT NULL,          -- BCrypt hash, never plain text
+    full_name             VARCHAR(120) NOT NULL,
+    national_id           VARCHAR(10)  NOT NULL,          -- 10 ASCII digits; PII: never log it, never put it in a URL
+    phone                 VARCHAR(20),
+    role_id               SMALLINT     NOT NULL REFERENCES roles (id) ON DELETE RESTRICT,
+    is_active             BOOLEAN      NOT NULL DEFAULT TRUE,
+    last_login_at         TIMESTAMPTZ,                    -- NULL = never logged in
+    failed_login_attempts INTEGER      NOT NULL DEFAULT 0,
+    password_changed_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    created_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
     CONSTRAINT uq_users_email UNIQUE (email),
+    CONSTRAINT uq_users_national_id UNIQUE (national_id),
     CONSTRAINT ck_users_email_lower CHECK (email = lower(email) AND position('@' IN email) > 1),
-    CONSTRAINT ck_users_full_name CHECK (length(btrim(full_name)) > 0)
+    CONSTRAINT ck_users_full_name CHECK (length(btrim(full_name)) > 0),
+    CONSTRAINT ck_users_national_id CHECK (national_id ~ '^[0-9]{10}$'),
+    CONSTRAINT ck_users_failed_logins CHECK (failed_login_attempts >= 0)
 );
 CREATE INDEX ix_users_role_id ON users (role_id);
 
 CREATE TABLE doctors (
-    id                      BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id                 BIGINT      NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
-    specialty_id            INTEGER     NOT NULL REFERENCES specialties (id) ON DELETE RESTRICT,
-    license_number          VARCHAR(50) NOT NULL,
+    id                      BIGINT        GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id                 BIGINT        NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    specialty_id            INTEGER       NOT NULL REFERENCES specialties (id) ON DELETE RESTRICT,
+    license_number          VARCHAR(50)   NOT NULL,
     bio                     TEXT,
-    is_accepting_bookings   BOOLEAN     NOT NULL DEFAULT TRUE,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    clinic_address          TEXT,                          -- default clinic location shown on the profile
+    latitude                DECIMAL(9,6),
+    longitude               DECIMAL(9,6),
+    is_accepting_bookings   BOOLEAN       NOT NULL DEFAULT TRUE,
+    created_at              TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    updated_at              TIMESTAMPTZ   NOT NULL DEFAULT now(),
     CONSTRAINT uq_doctors_user_id UNIQUE (user_id),          -- 1 user : 0..1 doctor profile
-    CONSTRAINT uq_doctors_license UNIQUE (license_number)
+    CONSTRAINT uq_doctors_license UNIQUE (license_number),
+    CONSTRAINT ck_doctors_clinic_address CHECK (clinic_address IS NULL OR length(btrim(clinic_address)) > 0),
+    CONSTRAINT ck_doctors_latitude  CHECK (latitude  BETWEEN -90  AND 90),
+    CONSTRAINT ck_doctors_longitude CHECK (longitude BETWEEN -180 AND 180),
+    CONSTRAINT ck_doctors_coords_pair CHECK ((latitude IS NULL) = (longitude IS NULL))
 );
 CREATE INDEX ix_doctors_specialty_id ON doctors (specialty_id);
 
@@ -114,6 +133,8 @@ CREATE TABLE appointments (
     CONSTRAINT ck_appointments_status CHECK (status IN ('PENDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED')),
     CONSTRAINT ck_appointments_cancel CHECK ((status = 'CANCELLED') = (cancelled_at IS NOT NULL)),
     CONSTRAINT ck_appointments_not_self_resched CHECK (rescheduled_from_id IS NULL OR rescheduled_from_id <> id),
+    -- target for the composite FKs from doctor_reviews and prescriptions (patient/doctor must match the appointment)
+    CONSTRAINT uq_appt_id_patient_doctor UNIQUE (id, patient_id, doctor_id),
     -- one active appointment per slot
     -- (partial unique index below)
     -- a doctor cannot be in two active appointments at once
@@ -159,7 +180,9 @@ CREATE TABLE reminders (
     CONSTRAINT ck_reminders_completed_at CHECK ((status = 'COMPLETED') = (completed_at IS NOT NULL)),
     CONSTRAINT ck_reminders_draft_is_ai CHECK (status NOT IN ('DRAFT', 'REJECTED') OR source = 'AI_PARSED'),
     CONSTRAINT ck_reminders_ai_text CHECK (source <> 'AI_PARSED' OR original_text IS NOT NULL),
-    CONSTRAINT ck_reminders_appt_link CHECK ((source = 'APPOINTMENT') = (appointment_id IS NOT NULL))
+    CONSTRAINT ck_reminders_appt_link CHECK ((source = 'APPOINTMENT') = (appointment_id IS NOT NULL)),
+    -- target for the composite FK from reminder_actions (the actor must be the reminder's owner)
+    CONSTRAINT uq_reminders_id_user UNIQUE (id, user_id)
 );
 CREATE INDEX ix_reminders_user_time ON reminders (user_id, remind_at);
 CREATE INDEX ix_reminders_user_status ON reminders (user_id, status);
@@ -239,3 +262,273 @@ CREATE TABLE ai_assessments (
 );
 CREATE INDEX ix_ai_assessments_user ON ai_assessments (user_id, created_at);
 CREATE INDEX ix_ai_assessments_specialty ON ai_assessments (recommended_specialty_id);
+
+-- ===========================================================================
+-- v2 extension
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- Trigger functions for rules that need a lookup in another table (not expressible as CHECK).
+-- They raise SQLSTATE 23000 (integrity_constraint_violation), so Spring maps them to
+-- DataIntegrityViolationException like any other constraint error.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION fn_require_completed_appointment() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- FOR SHARE: the appointment cannot change status while this row is being inserted
+    PERFORM 1 FROM appointments WHERE id = NEW.appointment_id AND status = 'COMPLETED' FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'appointment % is not COMPLETED: only completed appointments can be reviewed', NEW.appointment_id
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION fn_require_virtual_appointment() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- the consultation type lives on the slot (ERD decision D13)
+    PERFORM 1
+      FROM appointments a
+      JOIN availability_slots s ON s.id = a.slot_id
+     WHERE a.id = NEW.appointment_id AND s.session_type_code = 'VIRTUAL'
+       FOR SHARE OF a;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'appointment % is not a VIRTUAL appointment', NEW.appointment_id
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE FUNCTION fn_check_document_uploader() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- only the patient or the doctor (user account) of the appointment may upload
+    PERFORM 1
+      FROM appointments a
+      JOIN doctors d ON d.id = a.doctor_id
+     WHERE a.id = NEW.appointment_id
+       AND NEW.uploaded_by_user_id IN (a.patient_id, d.user_id);
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'user % is neither the patient nor the doctor of appointment %', NEW.uploaded_by_user_id, NEW.appointment_id
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Doctor reviews (rating + optional comment, moderated by an admin)
+-- ---------------------------------------------------------------------------
+CREATE TABLE doctor_reviews (
+    id             BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    doctor_id      BIGINT      NOT NULL,
+    patient_id     BIGINT      NOT NULL,
+    appointment_id BIGINT      NOT NULL,
+    rating         SMALLINT    NOT NULL,
+    comment        TEXT,
+    is_approved    BOOLEAN     NOT NULL DEFAULT FALSE,
+    approved_by    BIGINT      REFERENCES users (id) ON DELETE RESTRICT,   -- admin who approved (role checked in Spring Boot)
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- patient and doctor must be those of the appointment (carries the relationships to users and doctors)
+    CONSTRAINT fk_reviews_appointment FOREIGN KEY (appointment_id, patient_id, doctor_id)
+        REFERENCES appointments (id, patient_id, doctor_id) ON DELETE RESTRICT,
+    -- one review per patient per doctor per appointment (anti-spam); also serves as FK index
+    CONSTRAINT uq_reviews_appt_patient_doctor UNIQUE (appointment_id, patient_id, doctor_id),
+    CONSTRAINT ck_reviews_rating CHECK (rating BETWEEN 1 AND 5),
+    CONSTRAINT ck_reviews_comment CHECK (comment IS NULL OR (length(btrim(comment)) > 0 AND length(comment) <= 2000)),
+    CONSTRAINT ck_reviews_approval CHECK (is_approved = (approved_by IS NOT NULL))
+);
+CREATE INDEX ix_reviews_doctor_approved ON doctor_reviews (doctor_id, created_at) WHERE is_approved;
+CREATE INDEX ix_reviews_pending ON doctor_reviews (created_at) WHERE NOT is_approved;
+CREATE INDEX ix_reviews_patient ON doctor_reviews (patient_id);
+CREATE INDEX ix_reviews_approved_by ON doctor_reviews (approved_by) WHERE approved_by IS NOT NULL;
+
+CREATE TRIGGER tr_reviews_require_completed
+    BEFORE INSERT OR UPDATE OF appointment_id ON doctor_reviews
+    FOR EACH ROW EXECUTE FUNCTION fn_require_completed_appointment();
+
+-- ---------------------------------------------------------------------------
+-- Medical documents (virtual visits) and their access log
+-- ---------------------------------------------------------------------------
+CREATE TABLE medical_documents (
+    id                  BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    appointment_id      BIGINT       NOT NULL REFERENCES appointments (id) ON DELETE RESTRICT,
+    uploaded_by_user_id BIGINT       NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    file_name           VARCHAR(255) NOT NULL,   -- display name only, never used as a path
+    storage_key         VARCHAR(500) NOT NULL,   -- opaque server-generated key in private storage, never a public URL
+    mime_type           VARCHAR(100) NOT NULL,
+    file_size           INTEGER      NOT NULL,   -- bytes
+    uploaded_at         TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT uq_meddocs_storage_key UNIQUE (storage_key),
+    CONSTRAINT ck_meddocs_file_name CHECK (length(btrim(file_name)) > 0 AND file_name !~ '[/\\]'),
+    CONSTRAINT ck_meddocs_storage_key CHECK (storage_key ~ '^[A-Za-z0-9][A-Za-z0-9/_.-]*$' AND storage_key !~ '\.\.'),
+    CONSTRAINT ck_meddocs_mime CHECK (mime_type IN ('application/pdf', 'image/jpeg', 'image/png')),
+    CONSTRAINT ck_meddocs_size CHECK (file_size > 0 AND file_size <= 10485760)   -- 10 MiB (provisional limit)
+);
+CREATE INDEX ix_meddocs_appointment ON medical_documents (appointment_id, uploaded_at);
+CREATE INDEX ix_meddocs_uploader ON medical_documents (uploaded_by_user_id);
+
+CREATE TRIGGER tr_meddocs_require_virtual
+    BEFORE INSERT OR UPDATE OF appointment_id ON medical_documents
+    FOR EACH ROW EXECUTE FUNCTION fn_require_virtual_appointment();
+CREATE TRIGGER tr_meddocs_check_uploader
+    BEFORE INSERT OR UPDATE OF appointment_id, uploaded_by_user_id ON medical_documents
+    FOR EACH ROW EXECUTE FUNCTION fn_check_document_uploader();
+
+CREATE TABLE document_access_logs (
+    id          BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    document_id BIGINT      NOT NULL REFERENCES medical_documents (id) ON DELETE RESTRICT,
+    accessed_by BIGINT      NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    action      VARCHAR(10) NOT NULL,
+    accessed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_doc_access_action CHECK (action IN ('VIEW', 'DOWNLOAD'))
+);
+CREATE INDEX ix_doc_access_document ON document_access_logs (document_id, accessed_at);
+CREATE INDEX ix_doc_access_user ON document_access_logs (accessed_by, accessed_at);
+
+-- ---------------------------------------------------------------------------
+-- Prescriptions (header + lines). Free text only; no drug catalogue.
+-- ---------------------------------------------------------------------------
+CREATE TABLE prescriptions (
+    id             BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    appointment_id BIGINT      NOT NULL,
+    doctor_id      BIGINT      NOT NULL,
+    patient_id     BIGINT      NOT NULL,
+    notes          TEXT,
+    status         VARCHAR(10) NOT NULL DEFAULT 'DRAFT',
+    issued_at      TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- doctor and patient must be those of the appointment (carries the relationships to users and doctors)
+    CONSTRAINT fk_presc_appointment FOREIGN KEY (appointment_id, patient_id, doctor_id)
+        REFERENCES appointments (id, patient_id, doctor_id) ON DELETE RESTRICT,
+    CONSTRAINT ck_presc_status CHECK (status IN ('DRAFT', 'ISSUED', 'CANCELLED')),
+    CONSTRAINT ck_presc_issued_at CHECK (
+        (status = 'DRAFT'  AND issued_at IS NULL)
+        OR (status = 'ISSUED' AND issued_at IS NOT NULL)
+        OR status = 'CANCELLED'                 -- cancelled either as a draft or after issue
+    ),
+    CONSTRAINT ck_presc_notes CHECK (notes IS NULL OR length(btrim(notes)) > 0)
+);
+CREATE INDEX ix_presc_appointment ON prescriptions (appointment_id);
+CREATE INDEX ix_presc_patient ON prescriptions (patient_id, created_at);
+CREATE INDEX ix_presc_doctor ON prescriptions (doctor_id, created_at);
+
+CREATE TABLE prescription_items (
+    id              BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    prescription_id BIGINT       NOT NULL REFERENCES prescriptions (id) ON DELETE RESTRICT,
+    medication_name VARCHAR(150) NOT NULL,
+    dosage          VARCHAR(100) NOT NULL,
+    frequency       VARCHAR(100) NOT NULL,
+    duration        VARCHAR(100),
+    instructions    TEXT,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT ck_pitems_medication CHECK (length(btrim(medication_name)) > 0),
+    CONSTRAINT ck_pitems_dosage CHECK (length(btrim(dosage)) > 0),
+    CONSTRAINT ck_pitems_frequency CHECK (length(btrim(frequency)) > 0)
+);
+CREATE INDEX ix_pitems_prescription ON prescription_items (prescription_id);
+
+-- ---------------------------------------------------------------------------
+-- Reminder actions (DONE / SNOOZE / DISMISS history)
+-- ---------------------------------------------------------------------------
+CREATE TABLE reminder_actions (
+    id          BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    reminder_id BIGINT      NOT NULL,
+    user_id     BIGINT      NOT NULL,
+    action      VARCHAR(10) NOT NULL,
+    acted_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- the actor must be the owner of the reminder (carries the relationship to users)
+    CONSTRAINT fk_ractions_reminder FOREIGN KEY (reminder_id, user_id)
+        REFERENCES reminders (id, user_id) ON DELETE CASCADE,
+    CONSTRAINT ck_ractions_action CHECK (action IN ('DONE', 'SNOOZE', 'DISMISS'))
+);
+CREATE INDEX ix_ractions_reminder ON reminder_actions (reminder_id, acted_at);
+CREATE INDEX ix_ractions_user ON reminder_actions (user_id, acted_at);
+
+-- ---------------------------------------------------------------------------
+-- Virtual sessions (one per VIRTUAL appointment; the meeting URL stays on the slot)
+-- ---------------------------------------------------------------------------
+CREATE TABLE virtual_sessions (
+    id             BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    appointment_id BIGINT       NOT NULL REFERENCES appointments (id) ON DELETE RESTRICT,
+    started_at     TIMESTAMPTZ,
+    ended_at       TIMESTAMPTZ,
+    recording_url  VARCHAR(500),               -- reserved: recording needs a consent flow that does not exist yet; keep NULL
+    status         VARCHAR(12)  NOT NULL DEFAULT 'SCHEDULED',
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT uq_vsessions_appointment UNIQUE (appointment_id),         -- 1 appointment : 0..1 session
+    CONSTRAINT ck_vsessions_status CHECK (status IN ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')),
+    CONSTRAINT ck_vsessions_times CHECK (
+        (status IN ('SCHEDULED', 'CANCELLED') AND started_at IS NULL AND ended_at IS NULL)
+        OR (status = 'IN_PROGRESS' AND started_at IS NOT NULL AND ended_at IS NULL)
+        OR (status = 'COMPLETED' AND started_at IS NOT NULL AND ended_at IS NOT NULL AND ended_at > started_at)
+    ),
+    CONSTRAINT ck_vsessions_recording_url CHECK (recording_url IS NULL OR recording_url ~ '^https://[^[:space:]]+$'),
+    CONSTRAINT ck_vsessions_recording_started CHECK (recording_url IS NULL OR started_at IS NOT NULL)
+);
+CREATE INDEX ix_vsessions_open ON virtual_sessions (status) WHERE status IN ('SCHEDULED', 'IN_PROGRESS');
+
+CREATE TRIGGER tr_vsessions_require_virtual
+    BEFORE INSERT OR UPDATE OF appointment_id ON virtual_sessions
+    FOR EACH ROW EXECUTE FUNCTION fn_require_virtual_appointment();
+
+-- ---------------------------------------------------------------------------
+-- Audit log (written by triggers on the sensitive tables; sensitive itself: admin-only, apply retention)
+-- ---------------------------------------------------------------------------
+CREATE TABLE audit_logs (
+    id         BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    table_name VARCHAR(40) NOT NULL,
+    record_id  BIGINT      NOT NULL,
+    action     VARCHAR(10) NOT NULL,
+    changed_by BIGINT      REFERENCES users (id) ON DELETE RESTRICT,   -- NULL = system / unknown actor
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    old_data   JSONB,
+    new_data   JSONB,
+    CONSTRAINT ck_audit_table CHECK (table_name IN ('appointments', 'prescriptions', 'prescription_items', 'medical_documents')),
+    CONSTRAINT ck_audit_action CHECK (action IN ('INSERT', 'UPDATE', 'DELETE')),
+    CONSTRAINT ck_audit_payload CHECK (
+        (action = 'INSERT' AND old_data IS NULL     AND new_data IS NOT NULL)
+        OR (action = 'UPDATE' AND old_data IS NOT NULL AND new_data IS NOT NULL)
+        OR (action = 'DELETE' AND old_data IS NOT NULL AND new_data IS NULL)
+    )
+);
+CREATE INDEX ix_audit_record ON audit_logs (table_name, record_id, changed_at);
+CREATE INDEX ix_audit_changed_by ON audit_logs (changed_by) WHERE changed_by IS NOT NULL;
+CREATE INDEX ix_audit_changed_at ON audit_logs (changed_at);
+
+-- The actor comes from the transaction-local setting hamyar.user_id, which the backend sets per
+-- transaction:  SELECT set_config('hamyar.user_id', '<users.id>', true);
+-- If it is not set, changed_by stays NULL.
+CREATE FUNCTION fn_audit_row() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_actor BIGINT := NULLIF(current_setting('hamyar.user_id', true), '')::bigint;
+    v_old   JSONB;
+    v_new   JSONB;
+BEGIN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN v_old := to_jsonb(OLD); END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN v_new := to_jsonb(NEW); END IF;
+    IF TG_OP = 'UPDATE' AND v_old = v_new THEN
+        RETURN NULL;                              -- no-op update: nothing to record
+    END IF;
+    INSERT INTO audit_logs (table_name, record_id, action, changed_by, old_data, new_data)
+    VALUES (TG_TABLE_NAME, (COALESCE(v_new, v_old) ->> 'id')::bigint, TG_OP, v_actor, v_old, v_new);
+    RETURN NULL;
+END $$;
+
+CREATE TRIGGER tr_audit_appointments
+    AFTER INSERT OR UPDATE OR DELETE ON appointments
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_row();
+CREATE TRIGGER tr_audit_prescriptions
+    AFTER INSERT OR UPDATE OR DELETE ON prescriptions
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_row();
+CREATE TRIGGER tr_audit_prescription_items
+    AFTER INSERT OR UPDATE OR DELETE ON prescription_items
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_row();
+CREATE TRIGGER tr_audit_medical_documents
+    AFTER INSERT OR UPDATE OR DELETE ON medical_documents
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_row();
