@@ -38,6 +38,7 @@ export default function App() {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [bookingDetails, setBookingDetails] = useState(null);
   const [symptomsData, setSymptomsData] = useState(null);
+  const [activeReminderId, setActiveReminderId] = useState(null);
 
   const screensList = [
     // Patient Flow
@@ -69,8 +70,13 @@ export default function App() {
     { id: 'settings', category: 'عمومی', title: 'تنظیمات حساب کاربری' }
   ];
 
-  const handleNavigate = (screenId) => {
+  const handleNavigate = (screenId, params) => {
     setActiveScreen(screenId);
+    if (params && params.reminderId) {
+      setActiveReminderId(params.reminderId);
+    } else if (screenId === 'reminder-create') {
+      setActiveReminderId(null);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -95,7 +101,7 @@ export default function App() {
       case 'reminder-create':
         return <CreateReminderWireframe onNavigate={handleNavigate} />;
       case 'reminder-edit':
-        return <EditReminderWireframe onNavigate={handleNavigate} />;
+        return <EditReminderWireframe onNavigate={handleNavigate} reminderId={activeReminderId} />;
       case 'reminder-draft-confirm':
         return <ReminderDraftConfirmationWireframe onNavigate={handleNavigate} />;
 
