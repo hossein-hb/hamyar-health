@@ -5,7 +5,8 @@ import { WireframeLayout } from './components/common';
 import PatientDashboardWireframe from './features/patient/PatientDashboardWireframe';
 import MyScheduleWireframe from './features/patient/MyScheduleWireframe';
 
-// Reminders & Auth Features (B1-09)
+// Reminders & Auth Features (B1-09 & B2-08)
+import RemindersListPage from './features/reminders/RemindersListPage';
 import CreateReminderWireframe from './features/reminders/CreateReminderWireframe';
 import EditReminderWireframe from './features/reminders/EditReminderWireframe';
 import ReminderDraftConfirmationWireframe from './features/reminders/ReminderDraftConfirmationWireframe';
@@ -42,11 +43,12 @@ export default function App() {
 
   const screensList = [
     // Patient Flow
-    { id: 'patient-dashboard', category: 'بیمار', title: 'داشبورد اصلی بیمار (B1-08)' },
-    { id: 'my-schedule', category: 'بیمار', title: 'برنامه من / تقویم سلامت' },
+    { id: 'patient-dashboard', category: 'بیمار', title: 'داشبورد اصلی بیمار (B1-08 / B2-07)' },
+    { id: 'reminders-list', category: 'یادآورها', title: 'لیست کامل یادآورها (B2-08)' },
     { id: 'reminder-create', category: 'یادآورها', title: 'ایجاد یادآور جدید (B1-09 A)' },
     { id: 'reminder-edit', category: 'یادآورها', title: 'ویرایش یادآور دارویی (B1-09 B)' },
     { id: 'reminder-draft-confirm', category: 'یادآورها', title: 'تأیید پیش‌نویس استخراج‌شده (B1-09 C)' },
+    { id: 'my-schedule', category: 'بیمار', title: 'برنامه من / تقویم سلامت' },
     
     // Auth Flow
     { id: 'login', category: 'احراز هویت', title: 'صفحه ورود به سامانه (B1-09 D)' },
@@ -98,6 +100,8 @@ export default function App() {
         return <MyScheduleWireframe onNavigate={handleNavigate} />;
 
       // Reminder Screens
+      case 'reminders-list':
+        return <RemindersListPage onNavigate={handleNavigate} />;
       case 'reminder-create':
         return <CreateReminderWireframe onNavigate={handleNavigate} />;
       case 'reminder-edit':
