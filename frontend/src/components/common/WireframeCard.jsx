@@ -6,12 +6,12 @@ import React from 'react';
  */
 export default function WireframeCard({
   children,
-  title,
-  subtitle,
-  action,
+  title = '',
+  subtitle = '',
+  action = null,
   highlight = false,
   className = '',
-  tag,
+  tag = '',
   ...rest
 }) {
   return (

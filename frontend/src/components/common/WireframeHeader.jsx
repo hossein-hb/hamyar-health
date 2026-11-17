@@ -15,13 +15,26 @@ export default function WireframeHeader({
 
   return (
     <header className="wf-header">
-      <div className="wf-header-brand">
+      <div
+        className="wf-header-brand"
+        onClick={() => onNavigate && onNavigate(isDoctor ? 'doctor-dashboard' : 'patient-dashboard')}
+        role="button"
+        tabIndex={0}
+        aria-label="بازگشت به صفحه اصلی همیار"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onNavigate && onNavigate(isDoctor ? 'doctor-dashboard' : 'patient-dashboard');
+          }
+        }}
+        style={{ cursor: 'pointer' }}
+      >
         <div className="wf-brand-logo" aria-hidden="true">
           [+]
         </div>
         <div className="wf-brand-text">
-          <h1>سامانه هوشمند همیار سلامت</h1>
-          <p>وایرفریم اولیه ساختار و ناوبری (نسخه کم‌جزئیات)</p>
+          <h1>همیار</h1>
+          <p>دستیار هوشمند سلامت و مدیریت یادآورها</p>
         </div>
       </div>
 

@@ -6,6 +6,8 @@ import {
   WireframeSection
 } from '../../components/common';
 
+import { reminderService } from '../../services/reminderService';
+
 /**
  * B1-09: C. Reminder Draft Confirmation Wireframe
  * Features:
@@ -18,16 +20,26 @@ export default function ReminderDraftConfirmationWireframe({ onNavigate }) {
   const proposedReminder = {
     originalInput: '«فردا صبح ساعت ۸:۳۰ یادم بنداز کپسول امپرازول ۲۰ رو قبل از صبحانه بخورم»',
     extractedTitle: 'مصرف کپسول امپرازول ۲۰ میلی‌گرم',
-    extractedDate: 'سه‌شنبه، ۱۵ اسفند ۱۴۰۲ (فردا)',
-    extractedTime: '۰۸:۳۰ صبح',
-    extractedRepetition: 'روزانه (هر صبح ناشتا قبل از غذا)',
-    extractedAlert: 'زنگ هشدار صوتی + ارسال پیامک یادآوری',
+    extractedDate: '۱۴۰۲/۱۲/۱۵',
+    extractedTime: '08:30',
+    extractedRepetition: 'روزانه',
+    extractedAlert: 'صوتی و اعلان گوشی',
     confidenceNote: 'اطلاعات با موفقیت استخراج شد. لطفاً صحت موارد را بازبینی نمایید.'
   };
 
   const handleConfirm = () => {
-    alert('یادآور با تأیید صریح شما با موفقیت ذخیره و فعال شد.');
-    onNavigate('patient-dashboard');
+    reminderService.create({
+      title: proposedReminder.extractedTitle,
+      date: proposedReminder.extractedDate,
+      time: proposedReminder.extractedTime,
+      repetition: 'روزانه',
+      isActive: true,
+      category: 'دارو',
+      description: 'کپسول امپرازول ۲۰ قبل از صبحانه ناشتا',
+      alertType: proposedReminder.extractedAlert,
+      notifyContact: true
+    });
+    onNavigate('reminders-list');
   };
 
   return (

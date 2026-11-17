@@ -5,9 +5,9 @@ import React from 'react';
  * Groups content blocks logically with clear headings and actions
  */
 export default function WireframeSection({
-  title,
-  description,
-  action,
+  title = '',
+  description = '',
+  action = null,
   children,
   className = '',
   ...rest

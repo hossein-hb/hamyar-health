@@ -6,9 +6,9 @@ import React from 'react';
  */
 export default function WireframePageTitle({
   title,
-  subtitle,
-  badge,
-  action,
+  subtitle = '',
+  badge = '',
+  action = null,
   breadcrumbs = null,
   className = ''
 }) {
