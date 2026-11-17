@@ -1,0 +1,27 @@
+org.apache.maven.plugins:maven-compiler-plugin:3.15.0
+
+Name: Apache Maven Compiler Plugin
+Description: The Compiler Plugin is used to compile the sources of your
+  project.
+Group Id: org.apache.maven.plugins
+Artifact Id: maven-compiler-plugin
+Version: 3.15.0
+Goal Prefix: compiler
+
+This plugin has 3 goals:
+
+compiler:compile
+  Description: Compiles application sources. By default uses the javac
+    compiler of the JDK used to execute Maven. This can be overwritten through
+    Toolchains or parameter compilerId. See also: javac Command
+
+compiler:help
+  Description: Display help information on maven-compiler-plugin. Call mvn
+    compiler:help -Ddetail=true -Dgoal= to display parameter details.
+
+compiler:testCompile
+  Description: Compiles application test sources. By default uses the javac
+    compiler of the JDK used to execute Maven. This can be overwritten through
+    Toolchains or parameter compilerId. See also: javac Command
+
+For more information, run 'mvn help:describe [...] -Ddetail'

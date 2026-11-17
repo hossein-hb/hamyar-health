@@ -1,11 +1,12 @@
-# B1-07 — Hamyar ERD Design (schema v2)
+# B1-07 — Hamyar ERD Design (schema v3)
 
 **Database:** PostgreSQL 16 · **Source of truth for DDL:** `db/init/001_schema.sql` (+ `002_reference_data.sql`)
-**Revision:** v2 extends the original 12-table schema (v1) with national ID, security fields, doctor location, doctor reviews, medical documents and their access log, prescriptions, reminder actions, virtual sessions and an audit log → **20 tables**. Two recommended additions (multiple specialties per doctor, user notification preferences) were **deferred** with reasons (§1, D25).
+**Revision:** v3 extends the 20-table schema (v2) with four tables required by the API contract and the proposal/MVP scope — `user_preferences`, `notifications`, `booking_proposals`, `refresh_tokens` — plus eleven columns (`doctors.verification_status` set, `reminders.type/repeat_rule`, `appointments.session_type_code/assessment_id/share_summary_with_doctor`, `users.birth_date`, `users.locked_until`, `ai_assessments.usefulness_rating`), the `BOTH` slot type, and a ninth trigger → **24 tables**. All changes and the exact DDL edits are listed in §11. The v3 revision was produced by the cross-document review of `Hamyar_API_Endpoints_by_Sprint.md` (v2 of that document is its companion and is fully aligned with this schema: same enums, same names, same constraints).
 
 **Verification status**
 - **v1 (12 tables, 35 checks):** executed on 2026-10-29 in a real PostgreSQL 16.14 container; all 35 checks passed, and a two-session concurrent booking of one slot produced exactly one booking. Those results describe **v1 only**.
-- **v2 (20 tables, 99 checks):** the DDL, `db/verify/001_constraints_check.sql` (99 checks, DB-001…DB-099) and the updated concurrency fixture were written and reviewed, but **the results have not yet been recorded in the project's Docker environment**. The team must run the commands listed in `docs/cross-task-review.md` §5 and record the outcome (§10). Application-level behaviour (Spring Boot, HTTP codes) is not tested at all yet.
+- **v2 (20 tables, 99 checks):** the DDL, `db/verify/001_constraints_check.sql` (99 checks, DB-001…DB-099) and the updated concurrency fixture were written and reviewed, but **the results have not yet been recorded in the project's Docker environment**.
+- **v3 (24 tables):** **design complete, not yet implemented in DDL.** §11 lists the exact statements to add to `001_schema.sql` / `002_reference_data.sql` and the new verification checks (DB-100…DB-114). The team must apply them, then re-run the full verification set (v2 checks + v3 checks) and record the outcome in §10. Application-level behaviour (Spring Boot, HTTP codes) is not tested at all yet.
 
 ---
 
@@ -15,49 +16,65 @@
 |---|---|---|---|
 | D1 | One role or many roles per user? | **One role per user** (`users.role_id`). | The proposal separates patient / elderly / doctor / admin. A person acting as both patient and doctor can use two accounts. Avoids a join table in a 4-week project. Upgrade path: replace with `user_roles`. |
 | D2 | Doctor ↔ user | `doctors.user_id` **UNIQUE NOT NULL** → a doctor is a user with role `DOCTOR` plus a profile row. | Single login table; the profile holds only doctor-specific data. Role = DOCTOR is enforced by Spring Boot (see §6). |
-| D3 | Do family contacts need accounts? | **No.** `family_contacts` are contact records owned by a user. | The proposal says notifications are *sent* to family, with consent; it does not describe family logins. Hence family members cannot see any data → privacy by design. |
+| D3 | Do family contacts need accounts? | **No.** `family_contacts` are contact records owned by a user. | The proposal says notifications are *sent* to family, with consent; the MVP scope limits the family feature to opt-in notifications with an in-app fallback and no real SMS/push. Hence family members cannot log in and cannot see any data → privacy by design. The proposal's long-term stakeholder expectations (limited access for family/caregivers) are recorded as a future enhancement (family portal), not MVP scope. The API document (v2) was aligned to this: the `FAMILY`/`CAREGIVER` roles and `linked-patients` endpoints were removed from the MVP contract. |
 | D4 | Notification settings vs. delivery history | Separate tables: `notification_settings` (consent + preferences, 1 per contact) and `notification_deliveries` (what happened). | Different lifecycle: settings are edited, deliveries are an append-style log. Needed to test "delivery failure". |
-| D5 | Session type | Lookup table `session_types(code PK)` with `IN_PERSON`, `VIRTUAL`. Stored on the **availability slot**, together with `location_address` or `meeting_url`. | Assigned entity "Session Type". Natural key keeps the CHECK that ties the type to its details inside one table. An appointment inherits its type from its slot. How the patient "selects" the type: see D13. |
-| D6 | Availability model | Doctor publishes concrete **slots** (`availability_slots`); an appointment books exactly one slot. | Simplest model that makes double-booking checkable in the DB. Recurring weekly rules are generated by the application into slots. |
-| D7 | Reschedule | Old appointment → `CANCELLED`, new appointment created with `rescheduled_from_id` pointing to it. | Preserves history; works with the "one active appointment per slot" index. |
+| D5 | Session type | Lookup table `session_types(code PK)` with `IN_PERSON`, `VIRTUAL` and **`BOTH`** (v3, D26). Stored on the **availability slot** together with `location_address` and/or `meeting_url`; the **appointment stores its own concrete `session_type_code`** (`IN_PERSON`/`VIRTUAL`, never `BOTH`), validated against its slot by trigger `tr_appt_slot_type_match`. | Assigned entity "Session Type". Natural key keeps the CHECK that ties the type to its details inside one table. FR-03 and the MVP scope explicitly let a doctor publish a slot as "virtual, in-person **or both**"; how the patient selects the concrete type is D13/D26. |
+| D6 | Availability model | Doctor publishes concrete **slots** (`availability_slots`); an appointment books exactly one slot. | Simplest model that makes double-booking checkable in the DB. Recurring weekly rules are generated by the application into slots (`POST /doctors/me/slots/bulk`). |
+| D7 | Reschedule | Old appointment → `CANCELLED`, new appointment created with `rescheduled_from_id` pointing to it. | Preserves history; works with the "one active appointment per slot" index. `POST /appointments/{id}/reschedule` in the API implements exactly this and returns the new appointment. |
 | D8 | AI drafts | No separate table: a draft is a `reminders` row with `status='DRAFT'`, `source='AI_PARSED'`. User confirms → `CONFIRMED`; rejects → `REJECTED`. | Same attributes as a reminder; avoids duplication. CHECKs prevent a non-AI draft and a confirmed reminder without `confirmed_at`. |
-| D9 | Extra tables | `specialties` (doctor specialty and AI recommendation both reference it — avoids repeated strings), `notification_deliveries`, `ai_assessments` (needed to measure KPI 6 and to audit emergency flags). | Each is justified by a requirement or KPI; no others were added in v1. v2 additions: D15–D25. |
+| D9 | Extra tables | `specialties` (doctor specialty and AI recommendation both reference it — avoids repeated strings), `notification_deliveries`, `ai_assessments` (needed to measure KPI 6 and to audit emergency flags). v2 added: reviews, documents, prescriptions, reminder actions, virtual sessions, audit log (D15–D25). v3 adds: `user_preferences`, `notifications`, `booking_proposals`, `refresh_tokens` (D26–D33). | Each is justified by a requirement, a KPI or an API contract in the companion document; no others were added. |
 | D10 | Enums | `VARCHAR + CHECK` (not PostgreSQL `ENUM`). | Easier to change with migrations and works cleanly with JPA `@Enumerated(STRING)`. |
 | D11 | Time | `TIMESTAMPTZ` everywhere; container runs UTC. | Avoids timezone bugs in reminders and bookings. |
-| D12 | Family notification for a "reminder **or selected event**" | No `notify_family` column on `appointments`. A selected appointment is covered by `reminders` rows with `source='APPOINTMENT'`, `appointment_id` set and `notify_family=true`. When the patient books, the UI offers a "Tell my family" choice; the application then creates the appointment's reminder rows (e.g. 24 h and 1 h before; see B1-16 APT-013) with `notify_family` set accordingly. Delivery is governed by the same consent rules as ordinary reminders (`notification_settings.notify_appointments`). | One notification path (reminders → deliveries) instead of two; appointment reminders already exist as rows; a second flag on `appointments` would duplicate `reminders.notify_family` and could contradict it (update anomaly). Rejected alternative: `appointments.notify_family`. Tested by REM-017, FAM-006, APT-013. |
-| D13 | Consultation type "selected at booking time" | The doctor publishes slots that are already typed (`availability_slots.session_type_code` with matching address or URL). The **patient selects the consultation type by choosing a slot of the type they prefer** (the booking screen can filter slots by type). The appointment inherits the type from its slot. | This still satisfies the proposal: the patient makes the choice during booking, and a doctor can offer different types at different times. Rejected alternative: type stored only on `appointments` (patient picks any type for any slot): the CHECK that ties `IN_PERSON` to an address and `VIRTUAL` to an `https://` URL would then need the address and URL on the appointment too, or could not be enforced by the database, and a doctor with no clinic at that time could receive an in-person booking. If the team later wants "same time, either type", add two slots with the same time but different types (the overlap constraint forbids this, so it would need a schema change; out of scope). |
-| D14 | Many-to-many relationships | The real M:N relationships are **reminder ↔ family contact** (resolved by `notification_deliveries`, unique `(reminder_id, family_contact_id)`, which also records the outcome; eligible contacts are derived from `notification_settings`) and **patient ↔ doctor** (resolved by `appointments`). User ↔ role is deliberately 1:N (see D1). Doctor ↔ specialty stays 1:N in v2 (see D25). | Resolving M:N through a table with its own attributes (status, attempts) is the standard approach. |
-| D15 | National ID for every user | `users.national_id VARCHAR(10) NOT NULL`, `uq_users_national_id` UNIQUE, `ck_users_national_id` `~ '^[0-9]{10}$'`. Applies to all four roles (patient, elderly, doctor, admin). | One account per person; the 10-ASCII-digit format is enforced by the database (DB-036…039). **Spring Boot** must (a) normalise Persian/Arabic-Indic digits to ASCII before saving (the CHECK deliberately rejects them, DB-038), (b) validate the national-ID check digit if the team wants it (not a DB rule), (c) never write the value to logs, error messages or URLs (API paths use `users.id`), and never return it to other users. Stored as plain text because the uniqueness lookup needs it; column encryption or a keyed hash is a possible hardening step that is **not** done here. Because the column is `NOT NULL`, a v1 database cannot be upgraded in place (it needs a backfill); the dev DB holds no real data and is simply re-initialised (`docker compose down -v`, dev DB only). |
-| D16 | User security fields | `users.last_login_at` (NULL = never), `failed_login_attempts INTEGER NOT NULL DEFAULT 0` (CHECK ≥ 0), `password_changed_at NOT NULL DEFAULT now()`. | Supports login auditing and a brute-force counter (SEC-005…007). `password_changed_at` is `NOT NULL` with a default because the hash exists from account creation (refinement of the requested plain `TIMESTAMPTZ`). The lock-out threshold and duration are application decisions; a timed lock would need another column (`locked_until`), which was not requested and is not added. |
-| D17 | Doctor location | **Simple option:** `doctors.clinic_address TEXT`, `latitude DECIMAL(9,6)`, `longitude DECIMAL(9,6)`, all nullable. CHECKs: non-blank address, latitude −90…90, longitude −180…180, coordinates both-or-neither. No `doctor_locations` table. | A doctor has one default clinic in the proposal; a separate table is justified only by several clinics per doctor, which nobody requested. `availability_slots.location_address` stays: it is the place of one specific in-person slot and may differ from the default clinic (not a duplicate). `DECIMAL(9,6)` gives ≈ 0.1 m resolution. Upgrade path: move the three columns into `doctor_locations`. |
-| D18 | Doctor reviews | Table `doctor_reviews` with `rating` 1–5, optional `comment`, `is_approved` (default FALSE) and `approved_by`. A review belongs to one **COMPLETED** appointment of the author. | Composite FK `(appointment_id, patient_id, doctor_id)` → `appointments` (target `uq_appt_id_patient_doctor`) guarantees patient and doctor are those of the appointment; trigger `tr_reviews_require_completed` rejects reviews of non-COMPLETED appointments (SQLSTATE 23000). The requested unique key `(doctor_id, patient_id, appointment_id)` is implemented as `uq_reviews_appt_patient_doctor (appointment_id, patient_id, doctor_id)` (same column set, appointment first so it also indexes the FK); because the composite FK ties patient and doctor to the appointment, it is equivalent to **one review per appointment**. `ck_reviews_approval`: `is_approved = (approved_by IS NOT NULL)`. That `approved_by` has role ADMIN is checked in Spring Boot. The average rating is computed from approved rows (partial index `ix_reviews_doctor_approved`), never stored (no update anomaly). Only approved reviews are public. |
-| D19 | Medical documents + access log | `medical_documents` stores metadata only: `storage_key` (opaque, server-generated key in private storage — **never a public URL**), `file_name` (display only), `mime_type` (PDF, JPEG, PNG), `file_size` (1 B … 10 MiB, provisional). `document_access_logs` records each successful `VIEW`/`DOWNLOAD`. | The request named `file_url`/`file_type`; `storage_key`/`mime_type` replace them (confirmed decision) so the database never holds a guessable link. Triggers `tr_meddocs_require_virtual` and `tr_meddocs_check_uploader` ensure the appointment is VIRTUAL and the uploader is its patient or the doctor's user. **Read access** (only the patient and the doctor of that appointment) is enforced in Spring Boot on every request; the DB cannot know the current user. Logs and documents are `RESTRICT`: audit history cannot vanish. No delete flow is in scope. Out of scope: antivirus scan, encryption at rest, retention schedule. |
-| D20 | Prescriptions | `prescriptions` (header: `status` DRAFT/ISSUED/CANCELLED, `issued_at`, `notes`) and `prescription_items` (free-text `medication_name`, `dosage`, `frequency`, optional `duration`, `instructions`). | Composite FK to the appointment keeps doctor and patient consistent. `ck_presc_issued_at`: DRAFT ⇒ no `issued_at`; ISSUED ⇒ `issued_at`; CANCELLED either. `DISPENSED` from the first draft of the request is **not** in the confirmed status list (no pharmacy flow) and is rejected by the CHECK (DB-071). Medical records use RESTRICT (also for items): a prescription is **cancelled, not deleted**. Spring Boot enforces: only the appointment's doctor creates/issues; an ISSUED prescription is immutable; ISSUED needs ≥ 1 item; status transitions. No drug catalogue and no clinical rules: the doctor types the content; Hamyar still gives no medical advice. |
-| D21 | Virtual sessions | `virtual_sessions`, 1 : 0..1 with a **VIRTUAL** appointment (`uq_vsessions_appointment`, trigger `tr_vsessions_require_virtual`), status SCHEDULED/IN_PROGRESS/COMPLETED/CANCELLED. | `ck_vsessions_times` ties status to timestamps (SCHEDULED/CANCELLED: none; IN_PROGRESS: `started_at`; COMPLETED: both, `ended_at > started_at`). The join URL stays on the slot (D5/D13), so nothing is duplicated. `recording_url` is **reserved**: recording a consultation needs a consent flow and privacy review that do not exist, so it must stay NULL; the CHECKs only guarantee `https://` and that a session started. |
-| D22 | Reminder actions | `reminder_actions(reminder_id, user_id, action DONE/SNOOZE/DISMISS, acted_at)`, append-only. | Composite FK `(reminder_id, user_id)` → `reminders` (target `uq_reminders_id_user`) means only the owner can act. `ON DELETE CASCADE` like other personal convenience data. The new time after a snooze is stored in `reminders.remind_at`; the history records only the event. **KPI link (honest):** supports KPI 4 as activity evidence (distinct users with ≥ 1 action, RAC-004); it is *not* a satisfaction (KPI 3) measure and does not replace the participant sheet. |
-| D23 | Audit log | `audit_logs` filled by `AFTER INSERT/UPDATE/DELETE` row triggers (`fn_audit_row`) on `appointments`, `prescriptions`, `prescription_items`, `medical_documents`. `changed_by` comes from the transaction-local setting `hamyar.user_id` (set by the backend: `SELECT set_config('hamyar.user_id', '<users.id>', true)`); NULL = system/unknown. | `prescription_items` was added to the requested list: auditing only the header would miss a changed dosage. `table_name` is restricted by CHECK, so new audited tables need a migration. `old_data`/`new_data` are JSONB row snapshots (documented 1NF exception: history, not derived data). No-op updates are not logged; a rolled-back transaction leaves no audit row (DB-094, DB-096). **The table itself is sensitive** (copies of prescription notes, appointment reasons): admin-only, retention required, never exposed to ordinary users. It is not tamper-proof: protect it with DB roles (`REVOKE UPDATE, DELETE`) when roles exist. |
-| D24 | Where cross-table rules live | (1) A rule that only needs *equal attributes* → **composite FK** (doctor/patient of a review or prescription equal those of the appointment; actor of a reminder action equals its owner). (2) A rule that needs a *status or type lookup* in another table (appointment COMPLETED; appointment VIRTUAL; uploader is a participant) → **BEFORE trigger** raising SQLSTATE `23000`. (3) Rules about the *current user*, the *current time*, or *counts across rows* → **Spring Boot**. | The composite-FK technique is the one already used by `appointments → availability_slots`. Triggers are new in v2 (v1 had none); all 8 are in `001_schema.sql` and tested (DB-047, 057/058, 082, 090…096). |
-| D25 | **Deferred:** H `doctor_specialties`, I `user_notification_preferences` | Not in the 4-sprint scope. | **H:** `doctors.specialty_id` is `NOT NULL` and already used by doctor search (DOC-006), profile update (DOC-009), AI recommendation and KPI 6 (AI-011, AIK-001). A second source of truth (`is_primary`) would create an update anomaly unless `doctors.specialty_id` is dropped, which rewrites several tested features, and "exactly one primary" needs a deferred constraint trigger. Upgrade path: create `doctor_specialties(doctor_id, specialty_id, is_primary)` with a partial unique index on `(doctor_id) WHERE is_primary`, copy `doctors.specialty_id` into it, then drop the column (Flyway/Liquibase migration). **I:** the proposal shows a user's own reminders in the UI (assumption 9); there is no e-mail/SMS/push channel for the user themself, push is not in the tech stack, and a `reminder_types JSONB` column would break the project's flag-column style (`notify_reminders`, `notify_appointments`). Revisit when a delivery channel for the user exists; then use boolean columns, not JSONB. |
+| D12 | Family notification for a "reminder **or selected event**" | No `notify_family` column on `appointments`. A selected appointment is covered by `reminders` rows with `source='APPOINTMENT'`, `appointment_id` set and `notify_family=true`. When the patient books, the UI offers a "Tell my family" choice; the application then creates the appointment's reminder rows (default offsets 24 h and 1 h before; see B1-16 APT-013, configurable via `PUT /appointments/{id}/reminders`) with `notify_family` set accordingly. Delivery is governed by the same consent rules as ordinary reminders (`notification_settings.notify_appointments`). | One notification path (reminders → deliveries) instead of two; appointment reminders already exist as rows; a second flag on `appointments` would duplicate `reminders.notify_family` and could contradict it (update anomaly). Rejected alternative: `appointments.notify_family`. Tested by REM-017, FAM-006, APT-013. |
+| D13 | Consultation type "selected at booking time" | The doctor publishes slots that are already typed (`availability_slots.session_type_code` = `IN_PERSON`, `VIRTUAL` or `BOTH`, with the matching address/URL — see D26). The **patient selects the consultation type by choosing a slot of the type they prefer**; for a `BOTH` slot the patient additionally picks the concrete type (`IN_PERSON` or `VIRTUAL`) in the booking form. The appointment stores that concrete choice in `appointments.session_type_code` (never `BOTH`), and trigger `tr_appt_slot_type_match` guarantees it is compatible with the slot. | This satisfies the proposal (FR-06: the patient makes the choice during booking; FR-03: a doctor can offer virtual, in-person or both) and keeps the CHECK that ties `IN_PERSON` to an address and `VIRTUAL` to an `https://` URL inside `availability_slots`: a `BOTH` slot must carry **both** an address and an `https://` URL, so either concrete appointment type can be served from the slot's own data. Rejected alternative (v2): type stored only on `appointments` with untyped slots — the type↔details CHECK could not be enforced by the database. Rejected alternative for "same time, either type" (v2): two same-time slots of different types — forbidden by `ex_slots_no_doctor_overlap`; `BOTH` removes the need. |
+| D14 | Many-to-many relationships | The real M:N relationships are **reminder ↔ family contact** (resolved by `notification_deliveries`, unique `(reminder_id, family_contact_id)`, which also records the outcome; eligible contacts are derived from `notification_settings`) and **patient ↔ doctor** (resolved by `appointments`). User ↔ role is deliberately 1:N (see D1). Doctor ↔ specialty stays 1:N in v3 (see D25). | Resolving M:N through a table with its own attributes (status, attempts) is the standard approach. |
+| D15 | National ID for every user | `users.national_id VARCHAR(10) NOT NULL`, `uq_users_national_id` UNIQUE, `ck_users_national_id` `~ '^[0-9]{10}$'`. Applies to all four roles (patient, elderly, doctor, admin). | One account per person; the 10-ASCII-digit format is enforced by the database (DB-036…039). **Spring Boot** must (a) normalise Persian/Arabic-Indic digits to ASCII before saving (the CHECK deliberately rejects them, DB-038), (b) validate the national-ID check digit if the team wants it (not a DB rule), (c) never write the value to logs, error messages or URLs (API paths use `users.id`), and (d) **never return it in any API response, not even to its owner** (data minimisation; the field is write-only at registration — agreed with the API v2 contract). Stored as plain text because the uniqueness lookup needs it; column encryption or a keyed hash is a possible hardening step that is **not** done here. Because the column is `NOT NULL`, a v1 database cannot be upgraded in place (it needs a backfill); the dev DB holds no real data and is simply re-initialised (`docker compose down -v`, dev DB only). |
+| D16 | User security fields | `users.last_login_at` (NULL = never), `failed_login_attempts INTEGER NOT NULL DEFAULT 0` (CHECK ≥ 0), `password_changed_at NOT NULL DEFAULT now()`. | Supports login auditing and a brute-force counter (SEC-005…007). The lock-out policy is fixed in the API contract as **5 consecutive failures → 15-minute lock** (HTTP 401, `AUTH-003`); **(v3)** `users.locked_until TIMESTAMPTZ NULL` stores the end of the lock: the 5th consecutive failure sets it to now() + 15 min; while it is in the future, login returns `AUTH-003`; a successful login resets `failed_login_attempts` and clears it. `last_login_at` is the last *successful* login and cannot carry this state. |
+| D17 | Doctor location | **Simple option:** `doctors.clinic_address TEXT`, `latitude DECIMAL(9,6)`, `longitude DECIMAL(9,6)`, all nullable. CHECKs: non-blank address, latitude −90…90, longitude −180…180, coordinates both-or-neither. No `doctor_locations` table. | A doctor has one default clinic in the proposal; a separate table is justified only by several clinics per doctor, which nobody requested. `availability_slots.location_address` stays: it is the place of one specific in-person slot and may differ from the default clinic (not a duplicate). `DECIMAL(9,6)` gives ≈ 0.1 m resolution. Serves `GET /doctors/nearby`. Upgrade path: move the three columns into `doctor_locations`. |
+| D18 | Doctor reviews | Table `doctor_reviews` with `rating` 1–5, optional `comment`, `is_approved` (default FALSE) and `approved_by`. A review belongs to one **COMPLETED** appointment of the author. | Composite FK `(appointment_id, patient_id, doctor_id)` → `appointments` (target `uq_appt_id_patient_doctor`) guarantees patient and doctor are those of the appointment; trigger `tr_reviews_require_completed` rejects reviews of non-COMPLETED appointments (SQLSTATE 23000). `uq_reviews_appt_patient_doctor (appointment_id, patient_id, doctor_id)` = **one review per appointment**. `ck_reviews_approval`: `is_approved = (approved_by IS NOT NULL)`. That `approved_by` has role ADMIN is checked in Spring Boot. The average rating is computed from approved rows (partial index `ix_reviews_doctor_approved`), never stored (no update anomaly). Only approved reviews are public. The API v2 contract exposes this via `POST /appointments/{id}/review`, `GET /doctors/{id}/reviews` and the admin moderation endpoints `GET /admin/reviews`, `PATCH /admin/reviews/{id}/approve`; there is deliberately **no reject state** (a rejected review simply stays unapproved, D18). |
+| D19 | Medical documents + access log | `medical_documents` stores metadata only: `storage_key` (opaque, server-generated key in private storage — **never a public URL**), `file_name` (display only), `mime_type` (PDF, JPEG, PNG), `file_size` (1 B … 10 MiB, provisional). `document_access_logs` records each successful `VIEW`/`DOWNLOAD`. | The request named `file_url`/`file_type`; `storage_key`/`mime_type` replace them (confirmed decision) so the database never holds a guessable link. Triggers `tr_meddocs_require_virtual` and `tr_meddocs_check_uploader` ensure the appointment is VIRTUAL and the uploader is its patient or the doctor's user (both now read `appointments.session_type_code` directly, D26). **Read access** (only the patient and the doctor of that appointment) is enforced in Spring Boot on every request; the DB cannot know the current user. Logs and documents are `RESTRICT`: audit history cannot vanish. No delete flow is in scope. Out of scope: antivirus scan, encryption at rest, retention schedule. **No MVP endpoints exist for this table** (see §11 and the API document's deferred list) — schema-ready for a later sprint. |
+| D20 | Prescriptions | `prescriptions` (header: `status` DRAFT/ISSUED/CANCELLED, `issued_at`, `notes`) and `prescription_items` (free-text `medication_name`, `dosage`, `frequency`, optional `duration`, `instructions`). | Composite FK to the appointment keeps doctor and patient consistent. `ck_presc_issued_at`: DRAFT ⇒ no `issued_at`; ISSUED ⇒ `issued_at`; CANCELLED either. `DISPENSED` is **not** in the status list (no pharmacy flow) and is rejected by the CHECK (DB-071). Medical records use RESTRICT (also for items): a prescription is **cancelled, not deleted**. Spring Boot enforces: only the appointment's doctor creates/issues; an ISSUED prescription is immutable; ISSUED needs ≥ 1 item; status transitions. No drug catalogue and no clinical rules: the doctor types the content; Hamyar still gives no medical advice. **No MVP endpoints exist for this table** (see §11) — schema-ready for a later sprint. |
+| D21 | Virtual sessions | `virtual_sessions`, 1 : 0..1 with a **VIRTUAL** appointment (`uq_vsessions_appointment`, trigger `tr_vsessions_require_virtual`, which now reads `appointments.session_type_code`), status SCHEDULED/IN_PROGRESS/COMPLETED/CANCELLED. | `ck_vsessions_times` ties status to timestamps (SCHEDULED/CANCELLED: none; IN_PROGRESS: `started_at`; COMPLETED: both, `ended_at > started_at`). The join URL stays on the slot (D5/D13), so nothing is duplicated. `recording_url` is **reserved**: recording a consultation needs a consent flow and privacy review that do not exist (explicitly out of MVP scope), so it must stay NULL; the CHECKs only guarantee `https://` and that a session started. Lifecycle transitions are driven by existing endpoints (booking creates SCHEDULED; first `GET /appointments/{id}/session` inside the window marks IN_PROGRESS; complete/cancel mark COMPLETED/CANCELLED) — no dedicated endpoints needed. |
+| D22 | Reminder actions | `reminder_actions(reminder_id, user_id, action DONE/SNOOZE/DISMISS, acted_at)`, append-only. | Composite FK `(reminder_id, user_id)` → `reminders` (target `uq_reminders_id_user`) means only the owner can act. `ON DELETE CASCADE` like other personal convenience data. The new time after a snooze/dismiss/repeat-completion is stored in `reminders.remind_at`; the history records only the event (D32). **KPI link (honest):** supports KPI 4 as activity evidence (distinct users with ≥ 1 action, RAC-004); it is *not* a satisfaction (KPI 3) measure and does not replace the participant sheet. |
+| D23 | Audit log | `audit_logs` filled by `AFTER INSERT/UPDATE/DELETE` row triggers (`fn_audit_row`) on `appointments`, `prescriptions`, `prescription_items`, `medical_documents`. `changed_by` comes from the transaction-local setting `hamyar.user_id` (set by the backend: `SELECT set_config('hamyar.user_id', '<users.id>', true)`); NULL = system/unknown. | `prescription_items` was added to the requested list: auditing only the header would miss a changed dosage. `table_name` is restricted by CHECK, so new audited tables need a migration. `old_data`/`new_data` are JSONB row snapshots (documented 1NF exception: history, not derived data). No-op updates are not logged; a rolled-back transaction leaves no audit row (DB-094, DB-096). **The table itself is sensitive** (copies of prescription notes, appointment reasons): admin-only, retention required, never exposed to ordinary users (there is deliberately **no** `GET /audit-logs/me` endpoint in the MVP). It is not tamper-proof: protect it with DB roles (`REVOKE UPDATE, DELETE`) when roles exist. |
+| D24 | Where cross-table rules live | (1) A rule that only needs *equal attributes* → **composite FK** (doctor/patient of a review or prescription equal those of the appointment; actor of a reminder action equals its owner). (2) A rule that needs a *status or type lookup* in another table (appointment COMPLETED; appointment VIRTUAL; uploader is a participant; **appointment session type compatible with its slot**) → **BEFORE trigger** raising SQLSTATE `23000`. (3) Rules about the *current user*, the *current time*, or *counts across rows* → **Spring Boot**. | The composite-FK technique is the one already used by `appointments → availability_slots`. v2 introduced triggers (8); v3 adds the ninth (`tr_appt_slot_type_match`, D26). All are in `001_schema.sql` and tested. |
+| D25 | **Deferred:** H `doctor_specialties`, I `user_notification_preferences` | Not in the 4-sprint scope. | **H:** `doctors.specialty_id` is `NOT NULL` and already used by doctor search (DOC-006), profile update (DOC-009), AI recommendation and KPI 6 (AI-011, AIK-001). A second source of truth (`is_primary`) would create an update anomaly unless `doctors.specialty_id` is dropped, which rewrites several tested features, and "exactly one primary" needs a deferred constraint trigger. Upgrade path: create `doctor_specialties(doctor_id, specialty_id, is_primary)` with a partial unique index on `(doctor_id) WHERE is_primary`, copy `doctors.specialty_id` into it, then drop the column (Flyway/Liquibase migration). **I:** the proposal shows a user's own reminders in the UI (assumption 9); there is no e-mail/SMS/push channel for the user themself, push is not in the tech stack, and a `reminder_types JSONB` column would break the project's flag-column style. What v3 *does* add is `user_preferences` (D28) — UI/accessibility preferences, a different concern — and `notifications` (D29), the in-app feed that is the MVP's only user-facing channel. Per-user **channel** preferences are revisited when a real channel exists. |
+| D26 | How is a slot that accepts **both** session types modelled (FR-03 "مجازی، حضوری یا هر دو")? | `session_types` gains the row `BOTH`. A `BOTH` slot must store **both** a non-blank `location_address` **and** an `https://` `meeting_url` (CHECK). The concrete type of one booking is stored on the appointment (`appointments.session_type_code VARCHAR(10) NOT NULL`, CHECK ∈ {`IN_PERSON`,`VIRTUAL`}, never `BOTH`) and validated against its slot by the new trigger `tr_appt_slot_type_match` (typed slot ⇒ equal type; `BOTH` slot ⇒ either concrete type). | FR-03 and the MVP scope explicitly allow "virtual, in-person or both" per visit time. The v2 workaround (publish the same time twice as two typed slots) is blocked by `ex_slots_no_doctor_overlap` and would need a schema change anyway. Storing the concrete type on the appointment is *new information* (the patient's choice), not derivable redundancy; for typed slots it is guarded redundancy enforced by the trigger (§8, exception 4). Double-booking is unaffected: `uq_appt_active_slot` allows at most one **active** appointment per slot regardless of type, which is the correct semantics (one time window, one visit, delivered either way). Rejected alternative: `BOTH` on the appointment — meaningless (a single visit is either in person or virtual) and it would break `tr_vsessions_require_virtual` and `tr_meddocs_require_virtual`, which both read the appointment's concrete type. |
+| D27 | Do voice/text booking proposals need a table? | **Yes:** `booking_proposals` — the confirmable resource behind `POST/GET/PUT/DELETE /voice-assistant/appointments[...]` and `POST /assessments/{id}/book`. `status` DRAFT/CONFIRMED/REJECTED/EXPIRED; nullable links to `specialty`, `doctor`, `slot`, `session_type`, `assessment`; `appointment_id` set on confirm; CHECK: CONFIRMED ⇒ all links present. | The API contract addresses proposals by id across requests (view → edit → confirm), which requires persistence; a stateless design would break refresh-safe UX and discard the measurement base for KPI 8 (booking-success rate = confirmed proposals ÷ created proposals). Symmetric with D8 (AI reminder drafts are persisted `reminders` rows). `EXPIRED` is marked lazily when a proposal is read or confirmed after its slot's `start_at` has passed. Slot/doctor/specialty links are `ON DELETE SET NULL` so doctors can freely delete availability without destroying the user's proposal history; `user_id` cascades (personal convenience data); `appointment_id` is RESTRICT (appointments are never hard-deleted anyway). |
+| D28 | Where do UI / accessibility preferences live? | New 1:1 table `user_preferences` (`user_id UNIQUE`, `font_size` SMALL/MEDIUM/LARGE, `simple_mode`, `voice_enabled`, `high_contrast`). | NFR-01 and the MVP "elderly simplified mode" need persisted preferences; the API contract has `GET/PUT /users/me/preferences` (Sprint 2). A separate 1:1 table keeps `users` lean and matches the endpoint pair. Not to be confused with deferred D25-I (per-user **notification channel** preferences — still deferred: the only MVP channel is the in-app feed). Defaults: MEDIUM / false / true / false. |
+| D29 | Does the app need an in-app notification centre? | **Yes:** `notifications` (append-only, per user: `type`, `title`, `body`, `entity_type`/`entity_id`, `is_read`, `created_at`). Types: `REMINDER_DUE`, `APPOINTMENT_BOOKED`, `APPOINTMENT_RESCHEDULED`, `APPOINTMENT_CANCELLED`, `APPOINTMENT_COMPLETED`, `FAMILY_NOTIFICATION_SENT`, `DOCTOR_VERIFIED`, `DOCTOR_REJECTED`, `TEST`. | The API contract lists notification endpoints (Should), the MVP scope's fallback channel for family notifications is "in-app display only", and booking/reschedule/cancel and doctor-verification events need a visible surface beyond raw lists. `REMINDER_DUE` rows are created by a scheduler job (the home page still reads `reminders` directly — §9.9 unchanged). `entity_type`/`entity_id` is an app-resolved polymorphic reference, the same documented pattern as `audit_logs.record_id` (no FK). Family deliveries remain in `notification_deliveries` (D4); this table is only for the user's own feed. |
+| D30 | How can logout invalidate a refresh token? | New table `refresh_tokens` (`user_id`, `token_hash` UNIQUE — SHA-256 of the token, never the token itself, `expires_at`, `revoked_at`, `created_at`). Login inserts a row; refresh rotates (revoke old, insert new); logout revokes; password change revokes all of the user's tokens. | `POST /auth/logout` (Must in the API contract) must invalidate the refresh token server-side — impossible with purely stateless JWTs. Access tokens stay stateless (15 min); only the long-lived refresh token (7 days) is tracked. Storing the hash limits damage if the table leaks; `ON DELETE CASCADE` keeps tokens bound to the account lifecycle. |
+| D31 | How is admin verification of doctors stored? | `doctors.verification_status VARCHAR(20) NOT NULL DEFAULT 'PENDING'` (CHECK ∈ {PENDING, VERIFIED, REJECTED}), `verified_at TIMESTAMPTZ NULL`, `rejection_reason VARCHAR(500) NULL`; CHECKs: VERIFIED ⇒ `verified_at`; REJECTED ⇒ `rejection_reason`. | FR-03 ("حساب کاربری تأییدشده") and the MVP scope require admin-approved doctor accounts; the API has `POST /auth/doctor/register` (PENDING), `PATCH /admin/doctors/{id}/verify|reject`. v2 had nowhere to write these. A PENDING doctor may log in and edit the profile but is hidden from patient search and cannot publish slots (Spring Boot rule, §6); `verify` may also move REJECTED → VERIFIED (correction path). `users.is_active` remains the separate enable/disable switch. |
+| D32 | Reminder repeat (FR-01 "تکرار اختیاری") and category | `reminders.repeat_rule VARCHAR(10) NULL` (CHECK ∈ {DAILY, WEEKLY, MONTHLY}; NULL = one-time) and `reminders.type VARCHAR(20) NOT NULL DEFAULT 'OTHER'` (CHECK ∈ {MEDICATION, APPOINTMENT, DAILY, OTHER}). A repeating reminder is **one row**: `remind_at` holds the next occurrence; complete/dismiss advance it to the next occurrence and append a `reminder_actions` row; snooze shifts it by N minutes (also logged). CHECK: `appointment_id IS NOT NULL ⇒ repeat_rule IS NULL` (appointment reminders are one-time). "Missed" is **computed** (past `remind_at`, not completed) — never stored. | FR-01 lists repeat as a Must and the proposal's three use cases (medication, doctor appointment, daily schedule) map to `type`. Materialising occurrences would need a generator job and duplicate data; the single-row model keeps list queries as simple range scans plus a small computed expansion (`GET /reminders/today`). The per-occurrence history is exactly `reminder_actions` (D22), which is already KPI-4 evidence. `type` and `source` are orthogonal: a reminder can be `type=MEDICATION, source=AI_PARSED`. |
+| D33 | How is the patient's consent to share an assessment with the doctor stored? | `appointments.assessment_id BIGINT NULL FK → ai_assessments ON DELETE SET NULL` and `appointments.share_summary_with_doctor BOOLEAN NOT NULL DEFAULT FALSE`. `ai_assessments.usefulness_rating SMALLINT NULL` (CHECK 1–5) records the optional user feedback. One suggested specialty per assessment (unchanged single FK `recommended_specialty_id`); no confidence score is stored. | NFR-03: health information is presented to the doctor **only with the patient's consent** — the API's `POST /appointments` (`assessmentId`, `shareSummaryWithDoctor`), `PUT /appointments/{id}/share-summary` and `GET /doctors/me/appointments/{id}/patient-summary` need this storage (v2 had none). The consent is per appointment (you may share with one doctor and not another), so a global user-level flag was rejected. Deleting an assessment (privacy endpoint) must not delete the appointment → SET NULL. `usefulness_rating` backs `POST /assessments/{id}/feedback` (supports the KPI-6 review); a confidence number is dropped from the contract because the rule-based fallback cannot produce a meaningful value. |
 
-**Ambiguities noted:** the proposal does not state (a) slot length, (b) whether a doctor must approve a booking, (c) whether family receives appointment reminders. Interpretation: slot length is chosen by the doctor; status starts as `PENDING` and may go straight to `CONFIRMED` if auto-confirmation is used; family appointment notifications are opt-in via `notify_appointments`. Reviews, documents, prescriptions, virtual-session tracking, audit and national ID come from a **team change request**, not from the proposal text.
+**Ambiguities noted (v3 resolutions):** the proposal does not state (a) slot length — interpretation unchanged: chosen by the doctor per slot (`end_at > start_at` only); (b) whether a doctor must approve a booking — **resolved for MVP:** no approval step; `POST /appointments` creates the appointment directly as `CONFIRMED` (the patient already confirmed the preview), and `PENDING` stays a reserved status for a future doctor-approval workflow (the active-appointment indexes already include it, so no migration would be needed); (c) whether family receives appointment reminders — interpretation unchanged: opt-in via `notification_settings.notify_appointments` plus the booking-time "tell my family" choice (D12). The proposal's feature list mentions "مخاطب خانوادگی" among roles while its requirement (NFR-02) and personas describe notification-only involvement; **resolved for MVP** per D3 (contact records, no login) with the family portal as a future enhancement. Reviews, documents, prescriptions, virtual-session tracking, audit and national ID come from a **team change request**, not from the proposal text.
+
+---
 
 ## 2. Requirements → entity traceability
 
-| Requirement | Table(s) |
+| Requirement | Table(s) / column(s) |
 |---|---|
 | Secure accounts, role-based access | `users`, `roles` |
 | National ID for every account (change request, D15) | `users.national_id` |
-| Login security counters (D16) | `users.last_login_at/failed_login_attempts/password_changed_at` |
-| Reminder CRUD, daily reminders on the home page | `reminders` (index `ix_reminders_user_time`) |
+| Login security counters and lock (D16) | `users.last_login_at/failed_login_attempts/locked_until/password_changed_at` |
+| Login sessions, logout, token rotation (D30) | `refresh_tokens` |
+| Reminder CRUD, repeat, category, daily reminders on the home page (FR-01, D32) | `reminders` (`type`, `repeat_rule`, index `ix_reminders_user_time`) |
 | Done / snooze / dismiss history (D22) | `reminder_actions` |
-| Natural-language → draft → user confirmation | `reminders.status/source/original_text/confirmed_at` |
+| Natural-language → draft → user confirmation (FR-02) | `reminders.status/source/original_text/confirmed_at` |
 | Optional family notifications, consent, preferences | `family_contacts`, `notification_settings`, `reminders.notify_family` |
 | Delivery tracking / failures | `notification_deliveries` |
-| Doctor accounts and specialties | `doctors`, `specialties`, `users` |
+| In-app notification feed / event surface (D29) | `notifications` |
+| Accessible UI, elderly simplified mode (NFR-01, D28) | `user_preferences` |
+| Doctor accounts, specialties, admin verification (FR-03, D31) | `doctors` (`verification_status`, `verified_at`, `rejection_reason`), `specialties`, `users` |
 | Doctor clinic location (D17) | `doctors.clinic_address/latitude/longitude` |
-| Doctor availability | `availability_slots` |
+| Doctor availability, incl. "both" session type (FR-03, D26) | `availability_slots`, `session_types` (IN_PERSON / VIRTUAL / BOTH) |
 | Booking, confirmation, modification, cancellation | `appointments` (`status`, `rescheduled_from_id`, `cancelled_*`) |
-| In-person vs virtual, address / meeting URL | `session_types`, `availability_slots.session_type_code/location_address/meeting_url` |
+| In-person vs virtual, address / meeting URL, concrete type per booking (FR-06, D26) | `appointments.session_type_code`, `availability_slots.session_type_code/location_address/meeting_url` |
+| Voice / text appointment booking with confirmation (FR-04, D27) | `booking_proposals` (+ `appointments` as the result) |
+| Preliminary AI assessment, single specialty suggestion, emergency flag, user feedback (FR-05, D33) | `ai_assessments` (`recommended_specialty_id`, `is_emergency`, `usefulness_rating`) → `specialties` |
+| Sharing the assessment with the doctor, with consent (NFR-03, D33) | `appointments.assessment_id`, `appointments.share_summary_with_doctor` |
 | Virtual visit tracking (D21) | `virtual_sessions` |
 | Medical documents for virtual visits and their access audit (D19) | `medical_documents`, `document_access_logs` |
 | Prescriptions issued by the doctor (D20) | `prescriptions`, `prescription_items` |
@@ -65,38 +82,41 @@
 | Audit of sensitive changes (D23) | `audit_logs` (+ 4 triggers) |
 | Appointment reminders; family notification for a selected event (D12) | `reminders.appointment_id`, `source='APPOINTMENT'`, `reminders.notify_family` |
 | Linking a reminder to family contacts (M:N, D14) | `notification_deliveries` (+ eligibility from `notification_settings`) |
-| Voice / text appointment booking | No dedicated table: speech-to-text and dialogue state are application logic; the result is an ordinary `appointments` row |
 | "Visit Time (Schedule)" in the team assignment | `availability_slots` |
-| Preliminary AI assessment, specialty suggestion, emergency flag | `ai_assessments` → `specialties` |
+| Optional birth date on the profile | `users.birth_date` |
 
-**The nine assigned entities:** User → `users` · Role → `roles` · Reminder → `reminders` · Notification Settings → `notification_settings` · Family Contact → `family_contacts` · Doctor → `doctors` · Appointment Availability → `availability_slots` · Appointment → `appointments` · Session Type → `session_types`. Three further tables were added in v1 (`specialties`, `notification_deliveries`, `ai_assessments`) and eight in v2 (`doctor_reviews`, `medical_documents`, `document_access_logs`, `prescriptions`, `prescription_items`, `reminder_actions`, `virtual_sessions`, `audit_logs`) — **20 in total**.
+**The nine assigned entities:** User → `users` · Role → `roles` · Reminder → `reminders` · Notification Settings → `notification_settings` · Family Contact → `family_contacts` · Doctor → `doctors` · Appointment Availability → `availability_slots` · Appointment → `appointments` · Session Type → `session_types`. Three tables were added in v1 (`specialties`, `notification_deliveries`, `ai_assessments`), eight in v2 (`doctor_reviews`, `medical_documents`, `document_access_logs`, `prescriptions`, `prescription_items`, `reminder_actions`, `virtual_sessions`, `audit_logs`) and four in v3 (`user_preferences`, `notifications`, `booking_proposals`, `refresh_tokens`) — **24 in total**.
 
 ## 3. Entity inventory
 
 | Table | Purpose | Key attributes (PK **bold**, FK *italic*) |
 |---|---|---|
-| `roles` | Fixed set of roles | **id**, name (PATIENT/ELDERLY/DOCTOR/ADMIN) |
-| `users` | All accounts | **id**, email (unique, lowercase), password_hash, full_name, national_id (unique, 10 digits), phone, *role_id*, is_active, last_login_at, failed_login_attempts, password_changed_at, created_at, updated_at |
+| `roles` | Fixed set of roles (PATIENT / ELDERLY / DOCTOR / ADMIN) | **id**, name (unique) |
+| `users` | All accounts | **id**, email (unique, lowercase), password_hash, full_name, national_id (unique, 10 digits), phone, birth_date, *role_id*, is_active, last_login_at, failed_login_attempts, locked_until, password_changed_at, created_at, updated_at |
+| `refresh_tokens` | Hashed refresh tokens for login sessions | **id**, *user_id*, token_hash (unique), expires_at, revoked_at, created_at |
+| `user_preferences` | UI / accessibility preferences (1:1) | **id**, *user_id* (unique), font_size, simple_mode, voice_enabled, high_contrast, created_at, updated_at |
 | `specialties` | Medical specialties | **id**, name (unique) |
-| `doctors` | Doctor profile | **id**, *user_id* (unique), *specialty_id*, license_number (unique), bio, clinic_address, latitude, longitude, is_accepting_bookings |
-| `session_types` | IN_PERSON / VIRTUAL | **code**, display_name |
-| `availability_slots` | Bookable time windows | **id**, *doctor_id*, start_at, end_at, *session_type_code*, location_address, meeting_url, is_open |
-| `appointments` | Patient bookings | **id**, *patient_id*, *doctor_id*, *slot_id*, start_at, end_at, status, reason, cancelled_at, *cancelled_by_user_id*, cancellation_reason, *rescheduled_from_id* |
-| `reminders` | Confirmed reminders and AI drafts | **id**, *user_id*, *appointment_id*, title, description, remind_at, status, source, original_text, notify_family, confirmed_at, completed_at |
-| `family_contacts` | Contact records owned by a user | **id**, *user_id*, full_name, relationship, phone, email |
-| `notification_settings` | Consent + preferences per contact | **id**, *family_contact_id* (unique), channel, is_enabled, consent_given, consent_given_at, consent_revoked_at, notify_reminders, notify_appointments, include_details |
-| `notification_deliveries` | Delivery log | **id**, *reminder_id*, *family_contact_id*, channel, status, attempt_count, status_reason, last_attempt_at |
-| `ai_assessments` | Educational symptom assessment log | **id**, *user_id*, symptom_text, *recommended_specialty_id*, is_emergency, engine |
-| `doctor_reviews` | Moderated rating + comment per completed appointment | **id**, *doctor_id*, *patient_id*, *appointment_id* (these three form one composite FK; unique together), rating (1–5), comment, is_approved, *approved_by* |
+| `doctors` | Doctor profile + verification | **id**, *user_id* (unique), *specialty_id*, license_number (unique), bio, clinic_address, latitude, longitude, is_accepting_bookings, verification_status, verified_at, rejection_reason, created_at, updated_at |
+| `session_types` | IN_PERSON / VIRTUAL / BOTH | **code**, display_name |
+| `availability_slots` | Bookable time windows | **id**, *doctor_id*, start_at, end_at, *session_type_code*, location_address, meeting_url, is_open, created_at, updated_at |
+| `appointments` | Patient bookings | **id**, *patient_id*, *doctor_id*, *slot_id*, start_at (FK), end_at (FK), *session_type_code*, status, reason, *assessment_id*, share_summary_with_doctor, cancelled_at, *cancelled_by_user_id*, cancellation_reason, *rescheduled_from_id*, created_at, updated_at |
+| `booking_proposals` | Confirmable voice/text booking proposals | **id**, *user_id*, *assessment_id*, *specialty_id*, *doctor_id*, *slot_id*, *session_type_code*, *appointment_id*, original_request, status, created_at, updated_at |
+| `reminders` | Confirmed reminders and AI drafts | **id**, *user_id*, *appointment_id*, title, description, remind_at, type, repeat_rule, status, source, original_text, notify_family, confirmed_at, completed_at, created_at, updated_at |
+| `reminder_actions` | DONE / SNOOZE / DISMISS history | **id**, *reminder_id*, *user_id* (composite FK), action, acted_at |
+| `family_contacts` | Contact records owned by a user | **id**, *user_id*, full_name, relationship, phone, email, created_at, updated_at |
+| `notification_settings` | Consent + preferences per contact | **id**, *family_contact_id* (unique), channel, is_enabled, consent_given, consent_given_at, consent_revoked_at, notify_reminders, notify_appointments, include_details, created_at, updated_at |
+| `notification_deliveries` | Outbound delivery log to contacts | **id**, *reminder_id*, *family_contact_id*, channel, status, attempt_count, status_reason, last_attempt_at, created_at |
+| `notifications` | In-app notification feed per user | **id**, *user_id*, type, title, body, entity_type, entity_id, is_read, created_at |
+| `ai_assessments` | Educational symptom assessment log | **id**, *user_id*, symptom_text, *recommended_specialty_id*, is_emergency, usefulness_rating, engine, created_at |
+| `doctor_reviews` | Moderated rating + comment per completed appointment | **id**, *doctor_id*, *patient_id*, *appointment_id* (these three form one composite FK; unique together), rating (1–5), comment, is_approved, *approved_by*, created_at, updated_at |
 | `medical_documents` | Metadata of files attached to a VIRTUAL appointment | **id**, *appointment_id*, *uploaded_by_user_id*, file_name, storage_key (unique), mime_type, file_size, uploaded_at |
 | `document_access_logs` | Append-only VIEW/DOWNLOAD log | **id**, *document_id*, *accessed_by*, action, accessed_at |
-| `prescriptions` | Prescription header | **id**, *appointment_id*, *doctor_id*, *patient_id* (composite FK), notes, status, issued_at |
-| `prescription_items` | Prescription lines (free text) | **id**, *prescription_id*, medication_name, dosage, frequency, duration, instructions |
-| `reminder_actions` | DONE/SNOOZE/DISMISS history | **id**, *reminder_id*, *user_id* (composite FK), action, acted_at |
-| `virtual_sessions` | Lifecycle of a virtual visit | **id**, *appointment_id* (unique), started_at, ended_at, recording_url (reserved), status |
+| `prescriptions` | Prescription header | **id**, *appointment_id*, *doctor_id*, *patient_id* (composite FK), notes, status, issued_at, created_at, updated_at |
+| `prescription_items` | Prescription lines (free text) | **id**, *prescription_id*, medication_name, dosage, frequency, duration, instructions, created_at, updated_at |
+| `virtual_sessions` | Lifecycle of a virtual visit | **id**, *appointment_id* (unique), started_at, ended_at, recording_url (reserved), status, created_at, updated_at |
 | `audit_logs` | Trigger-written change history | **id**, table_name, record_id, action, *changed_by*, changed_at, old_data, new_data |
 
-Status domains — reminders: `DRAFT, CONFIRMED, COMPLETED, CANCELLED, REJECTED`; appointments: `PENDING, CONFIRMED, CANCELLED, COMPLETED`; deliveries: `PENDING, SENT, FAILED, SKIPPED`; prescriptions: `DRAFT, ISSUED, CANCELLED`; virtual sessions: `SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED`; reminder actions: `DONE, SNOOZE, DISMISS`; document access: `VIEW, DOWNLOAD`; audit actions: `INSERT, UPDATE, DELETE`.
+Status domains — reminders `status`: `DRAFT, CONFIRMED, COMPLETED, CANCELLED, REJECTED`; reminders `type`: `MEDICATION, APPOINTMENT, DAILY, OTHER`; reminders `repeat_rule`: `DAILY, WEEKLY, MONTHLY` (NULL = one-time); reminders `source`: `USER, AI_PARSED, APPOINTMENT`; appointments `status`: `PENDING (reserved), CONFIRMED, CANCELLED, COMPLETED`; appointments `session_type_code`: `IN_PERSON, VIRTUAL`; slots `session_type_code`: `IN_PERSON, VIRTUAL, BOTH`; doctors `verification_status`: `PENDING, VERIFIED, REJECTED`; booking proposals `status`: `DRAFT, CONFIRMED, REJECTED, EXPIRED`; notifications `type`: `REMINDER_DUE, APPOINTMENT_BOOKED, APPOINTMENT_RESCHEDULED, APPOINTMENT_CANCELLED, APPOINTMENT_COMPLETED, FAMILY_NOTIFICATION_SENT, DOCTOR_VERIFIED, DOCTOR_REJECTED, TEST`; reminder actions: `DONE, SNOOZE, DISMISS`; deliveries `status`: `PENDING, SENT, FAILED, SKIPPED`; delivery/settings channel: `SMS, EMAIL`; prescriptions: `DRAFT, ISSUED, CANCELLED`; virtual sessions: `SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED`; document access: `VIEW, DOWNLOAD`; audit actions: `INSERT, UPDATE, DELETE`; assessment `engine`: `LLM, RULE_BASED` (add a CHECK, §11); notifications `entity_type`: `REMINDER, APPOINTMENT, DOCTOR` (validated by the application, no CHECK). These lists are the single source of truth for the API document's enums (both documents must stay in sync).
 
 ## 4. ERD (Mermaid)
 
@@ -104,20 +124,40 @@ Status domains — reminders: `DRAFT, CONFIRMED, COMPLETED, CANCELLED, REJECTED`
 erDiagram
     roles {
         smallint id PK
-        varchar name UK
+        varchar name UK "PATIENT|ELDERLY|DOCTOR|ADMIN"
     }
     users {
         bigint id PK
-        varchar email UK
+        varchar email UK "lowercase"
         varchar password_hash
         varchar full_name
-        varchar national_id UK
+        varchar national_id UK "10 ASCII digits; never returned by API"
         varchar phone
+        date birth_date
         smallint role_id FK
         boolean is_active
         timestamptz last_login_at
-        int failed_login_attempts
+        int failed_login_attempts "at least 0; 5 failures = 15 min lock"
         timestamptz password_changed_at
+        timestamptz locked_until "end of 15 min login lock"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        varchar token_hash UK "SHA-256 hex, never the raw token"
+        timestamptz expires_at
+        timestamptz revoked_at
+        timestamptz created_at
+    }
+    user_preferences {
+        bigint id PK
+        bigint user_id FK, UK
+        varchar font_size "SMALL|MEDIUM|LARGE"
+        boolean simple_mode
+        boolean voice_enabled
+        boolean high_contrast
         timestamptz created_at
         timestamptz updated_at
     }
@@ -127,19 +167,22 @@ erDiagram
     }
     doctors {
         bigint id PK
-        bigint user_id FK
+        bigint user_id FK, UK
         int specialty_id FK
         varchar license_number UK
         text bio
         text clinic_address
-        decimal latitude
-        decimal longitude
+        decimal latitude "-90..90; both-or-neither with longitude"
+        decimal longitude "-180..180"
         boolean is_accepting_bookings
+        varchar verification_status "PENDING|VERIFIED|REJECTED"
+        timestamptz verified_at
+        varchar rejection_reason
         timestamptz created_at
         timestamptz updated_at
     }
     session_types {
-        varchar code PK
+        varchar code PK "IN_PERSON|VIRTUAL|BOTH"
         varchar display_name
     }
     availability_slots {
@@ -147,9 +190,9 @@ erDiagram
         bigint doctor_id FK
         timestamptz start_at
         timestamptz end_at
-        varchar session_type_code FK
+        varchar session_type_code FK "BOTH needs address AND https URL"
         varchar location_address
-        varchar meeting_url
+        varchar meeting_url "https only; never in public DTO"
         boolean is_open
         timestamptz created_at
         timestamptz updated_at
@@ -158,15 +201,32 @@ erDiagram
         bigint id PK
         bigint patient_id FK
         bigint doctor_id FK
-        bigint slot_id FK
+        bigint slot_id FK "composite FK (slot_id, doctor_id, start_at, end_at)"
         timestamptz start_at FK
         timestamptz end_at FK
-        varchar status
+        varchar session_type_code "IN_PERSON|VIRTUAL only; trigger checks slot"
+        varchar status "PENDING|CONFIRMED|CANCELLED|COMPLETED"
         varchar reason
+        bigint assessment_id FK
+        boolean share_summary_with_doctor
         timestamptz cancelled_at
         bigint cancelled_by_user_id FK
         varchar cancellation_reason
-        bigint rescheduled_from_id FK
+        bigint rescheduled_from_id FK "self FK (reschedule)"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    booking_proposals {
+        bigint id PK
+        bigint user_id FK
+        bigint assessment_id FK
+        int specialty_id FK
+        bigint doctor_id FK
+        bigint slot_id FK
+        varchar session_type_code FK
+        bigint appointment_id FK
+        text original_request
+        varchar status "DRAFT|CONFIRMED|REJECTED|EXPIRED"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -177,8 +237,10 @@ erDiagram
         varchar title
         text description
         timestamptz remind_at
-        varchar status
-        varchar source
+        varchar type "MEDICATION|APPOINTMENT|DAILY|OTHER"
+        varchar repeat_rule "DAILY|WEEKLY|MONTHLY; NULL = one-time"
+        varchar status "DRAFT|CONFIRMED|COMPLETED|CANCELLED|REJECTED"
+        varchar source "USER|AI_PARSED|APPOINTMENT"
         text original_text
         boolean notify_family
         timestamptz confirmed_at
@@ -198,8 +260,8 @@ erDiagram
     }
     notification_settings {
         bigint id PK
-        bigint family_contact_id FK
-        varchar channel
+        bigint family_contact_id FK, UK
+        varchar channel "SMS|EMAIL"
         boolean is_enabled
         boolean consent_given
         timestamptz consent_given_at
@@ -212,13 +274,24 @@ erDiagram
     }
     notification_deliveries {
         bigint id PK
-        bigint reminder_id FK
+        bigint reminder_id FK "unique with family_contact_id"
         bigint family_contact_id FK
-        varchar channel
-        varchar status
+        varchar channel "SMS|EMAIL"
+        varchar status "PENDING|SENT|FAILED|SKIPPED"
         int attempt_count
         varchar status_reason
         timestamptz last_attempt_at
+        timestamptz created_at
+    }
+    notifications {
+        bigint id PK
+        bigint user_id FK
+        varchar type "9 types, see section 3"
+        varchar title
+        varchar body
+        varchar entity_type "REMINDER|APPOINTMENT|DOCTOR; app-validated"
+        bigint entity_id "polymorphic ref, no FK"
+        boolean is_read
         timestamptz created_at
     }
     ai_assessments {
@@ -227,17 +300,18 @@ erDiagram
         text symptom_text
         int recommended_specialty_id FK
         boolean is_emergency
-        varchar engine
+        smallint usefulness_rating "1..5"
+        varchar engine "LLM|RULE_BASED"
         timestamptz created_at
     }
     doctor_reviews {
         bigint id PK
         bigint doctor_id FK
         bigint patient_id FK
-        bigint appointment_id FK
-        smallint rating
+        bigint appointment_id FK "composite FK + unique (appointment, patient, doctor)"
+        smallint rating "1..5"
         text comment
-        boolean is_approved
+        boolean is_approved "equals (approved_by IS NOT NULL)"
         bigint approved_by FK
         timestamptz created_at
         timestamptz updated_at
@@ -247,16 +321,16 @@ erDiagram
         bigint appointment_id FK
         bigint uploaded_by_user_id FK
         varchar file_name
-        varchar storage_key UK
-        varchar mime_type
-        int file_size
+        varchar storage_key UK "opaque key, not a URL"
+        varchar mime_type "PDF|JPEG|PNG"
+        int file_size "1 B..10 MiB"
         timestamptz uploaded_at
     }
     document_access_logs {
         bigint id PK
         bigint document_id FK
         bigint accessed_by FK
-        varchar action
+        varchar action "VIEW|DOWNLOAD"
         timestamptz accessed_at
     }
     prescriptions {
@@ -265,7 +339,7 @@ erDiagram
         bigint doctor_id FK
         bigint patient_id FK
         text notes
-        varchar status
+        varchar status "DRAFT|ISSUED|CANCELLED"
         timestamptz issued_at
         timestamptz created_at
         timestamptz updated_at
@@ -283,27 +357,27 @@ erDiagram
     }
     reminder_actions {
         bigint id PK
-        bigint reminder_id FK
+        bigint reminder_id FK "composite FK (reminder_id, user_id)"
         bigint user_id FK
-        varchar action
+        varchar action "DONE|SNOOZE|DISMISS"
         timestamptz acted_at
     }
     virtual_sessions {
         bigint id PK
-        bigint appointment_id FK
+        bigint appointment_id FK, UK
         timestamptz started_at
         timestamptz ended_at
-        varchar recording_url
-        varchar status
+        varchar recording_url "reserved, keep NULL"
+        varchar status "SCHEDULED|IN_PROGRESS|COMPLETED|CANCELLED"
         timestamptz created_at
         timestamptz updated_at
     }
     audit_logs {
         bigint id PK
-        varchar table_name
+        varchar table_name "4 audited tables"
         bigint record_id
-        varchar action
-        bigint changed_by FK
+        varchar action "INSERT|UPDATE|DELETE"
+        bigint changed_by FK "from hamyar.user_id setting"
         timestamptz changed_at
         jsonb old_data
         jsonb new_data
@@ -311,14 +385,24 @@ erDiagram
 
     roles ||--o{ users : "assigned to"
     users ||--o| doctors : "has profile"
+    users ||--o{ refresh_tokens : "authenticates via"
+    users ||--o| user_preferences : "has UI prefs"
+    users ||--o{ notifications : "receives"
+    users ||--o{ booking_proposals : "requests"
     specialties ||--o{ doctors : "classifies"
+    specialties |o--o{ booking_proposals : "targets"
+    doctors |o--o{ booking_proposals : "proposed in"
     doctors ||--o{ availability_slots : "publishes"
     session_types ||--o{ availability_slots : "typed as"
+    session_types |o--o{ booking_proposals : "desired type"
     availability_slots ||--o{ appointments : "booked by"
+    availability_slots |o--o{ booking_proposals : "proposes"
     doctors ||--o{ appointments : "attends"
     users ||--o{ appointments : "books as patient"
     users |o--o{ appointments : "cancels"
     appointments |o--o{ appointments : "rescheduled into"
+    ai_assessments |o--o{ appointments : "shared via"
+    appointments |o--o{ booking_proposals : "results in"
     users ||--o{ reminders : "owns"
     appointments |o--o{ reminders : "triggers"
     users ||--o{ family_contacts : "owns"
@@ -327,6 +411,7 @@ erDiagram
     family_contacts ||--o{ notification_deliveries : "receives"
     users ||--o{ ai_assessments : "requests"
     specialties |o--o{ ai_assessments : "recommended in"
+    ai_assessments |o--o{ booking_proposals : "originates"
     users ||--o{ doctor_reviews : "writes as patient"
     doctors ||--o{ doctor_reviews : "is reviewed in"
     appointments ||--o| doctor_reviews : "reviewed by"
@@ -345,9 +430,9 @@ erDiagram
     users |o--o{ audit_logs : "changes"
 ```
 
-**Diagram vs. DDL (counts the team can re-check).** The block above has **20 entities** and **34 relationship lines**; the table in §5 has **34 rows**. The database holds **28 FK constraints** (`pg_constraint`, `contype='f'`). The 6 extra lines exist because four composite FKs each carry more than one relationship: `fk_appointments_slot` (slot + doctor → appointment), `fk_reviews_appointment` (appointment + patient + doctor → review, 2 extra), `fk_presc_appointment` (same, 2 extra) and `fk_ractions_reminder` (reminder + user → action): 1 + 2 + 2 + 1 = 6, and 28 + 6 = 34. `appointments.start_at/end_at` are marked FK because they belong to the composite slot key. Not drawn: unique keys that are not column-level (`uq_appt_id_patient_doctor`, `uq_reminders_id_user`, `uq_reviews_appt_patient_doctor`, `uq_vsessions_appointment`) and the 8 triggers.
+**Diagram vs. DDL (counts the team can re-check).** The block above has **24 entities** and **45 relationship lines**; the table in §5 has **45 rows**. The database holds **39 FK constraints** (`pg_constraint`, `contype='f'`). The 6 extra lines exist because four composite FKs each carry more than one relationship: `fk_appointments_slot` (slot + doctor → appointment), `fk_reviews_appointment` (appointment + patient + doctor → review, 2 extra), `fk_presc_appointment` (same, 2 extra) and `fk_ractions_reminder` (reminder + user → action): 1 + 2 + 2 + 1 = 6, and 39 + 6 = 45. `appointments.start_at/end_at` are marked FK because they belong to the composite slot key. Not drawn: unique keys that are not column-level (`uq_appt_id_patient_doctor`, `uq_reminders_id_user`, `uq_reviews_appt_patient_doctor`, `uq_vsessions_appointment`, `uq_prefs_user`, `uq_rt_token_hash`, `uq_proposals_confirmed_links` is a CHECK not a key) and the **9 triggers**.
 
-**How to re-verify:** paste the block into https://mermaid.live and confirm it renders without errors; count the relationship lines (34) and the rows of the §5 table (34); run `db/verify/003_catalog_check.sql` (asserts 20 tables, 28 FKs, 8 triggers, 16 reference rows and the exact table list). Whether the diagram was last rendered visually is recorded in §10.
+**How to re-verify:** paste the block into https://mermaid.live and confirm it renders without errors; count the relationship lines (45) and the rows of the §5 table (45); run `db/verify/003_catalog_check.sql` after applying the §11 edits (asserts 24 tables, 39 FKs, 9 triggers, 17 reference rows and the exact table list). Whether the diagram was last rendered visually is recorded in §10.
 
 ## 5. Relationships, cardinality, optionality, delete rules
 
@@ -355,14 +440,24 @@ erDiagram
 |---|---|---|---|
 | roles → users | 1 : 0..N | no | RESTRICT |
 | users → doctors | 1 : 0..1 | no | RESTRICT |
+| users → refresh_tokens | 1 : 0..N | no | CASCADE |
+| users → user_preferences | 1 : 0..1 | no | CASCADE |
+| users → notifications | 1 : 0..N | no | CASCADE |
+| users → booking_proposals | 1 : 0..N | no | CASCADE |
 | specialties → doctors | 1 : 0..N | no | RESTRICT |
+| specialties → booking_proposals | 0..1 : 0..N | yes | SET NULL |
+| doctors → booking_proposals | 0..1 : 0..N | yes | SET NULL |
 | doctors → availability_slots | 1 : 0..N | no | RESTRICT |
 | session_types → availability_slots | 1 : 0..N | no | (no action) |
+| session_types → booking_proposals | 0..1 : 0..N | yes | SET NULL |
 | availability_slots → appointments | 1 : 0..N (≤1 *active*) | no | RESTRICT |
+| availability_slots → booking_proposals | 0..1 : 0..N | yes | SET NULL |
 | doctors → appointments | 1 : 0..N | no | RESTRICT (via composite FK) |
 | users (patient) → appointments | 1 : 0..N | no | RESTRICT |
 | users (canceller) → appointments | 0..1 : 0..N | yes | RESTRICT |
 | appointments → appointments (reschedule) | 0..1 : 0..N | yes | RESTRICT |
+| ai_assessments → appointments (shared assessment) | 0..1 : 0..N | yes | SET NULL |
+| appointments → booking_proposals (result) | 0..1 : 0..N | yes | RESTRICT |
 | users → reminders | 1 : 0..N | no | CASCADE |
 | appointments → reminders | 0..1 : 0..N | yes | CASCADE |
 | users → family_contacts | 1 : 0..N | no | CASCADE |
@@ -371,6 +466,7 @@ erDiagram
 | family_contacts → notification_deliveries | 1 : 0..N | no | CASCADE |
 | users → ai_assessments | 1 : 0..N | no | CASCADE |
 | specialties → ai_assessments | 0..1 : 0..N | yes | SET NULL |
+| ai_assessments → booking_proposals (origin) | 0..1 : 0..N | yes | SET NULL |
 | users (patient) → doctor_reviews | 1 : 0..N | no | RESTRICT (via composite FK) |
 | doctors → doctor_reviews | 1 : 0..N | no | RESTRICT (via composite FK) |
 | appointments → doctor_reviews | 1 : 0..1 | no | RESTRICT |
@@ -388,92 +484,254 @@ erDiagram
 | appointments → virtual_sessions | 1 : 0..1 | no | RESTRICT |
 | users → audit_logs | 0..1 : 0..N | yes | RESTRICT |
 
-Medical/booking records (appointments, slots, doctors, documents, prescriptions and their items, reviews, virtual sessions, audit and access logs, users with any of these) use RESTRICT so history cannot vanish silently; users are **deactivated** (`is_active=false`) rather than deleted, and a prescription is **cancelled** rather than deleted. Personal convenience data (reminders and their action history, contacts, consent, assessments) cascade so that a data-erasure request can be honoured. Deleting a user who ever booked, reviewed, uploaded, or was audited is therefore refused by design.
+Medical/booking records (appointments, slots, doctors, documents, prescriptions and their items, reviews, virtual sessions, audit and access logs, users with any of these) use RESTRICT so history cannot vanish silently; users are **deactivated** (`is_active=false`) rather than deleted, and a prescription is **cancelled** rather than deleted. Personal convenience data (reminders and their action history, contacts, consent, assessments, drafts, proposals, notifications, refresh tokens, preferences) cascade so that a data-erasure request can be honoured. `DELETE /users/me` therefore hard-deletes only users with no medical/booking records; otherwise it deactivates the account and purges the convenience data (implemented in Spring Boot, agreed with the API contract). Deleting a user who has a doctor profile, or ever booked, cancelled, reviewed, approved a review, uploaded or accessed a document, or was audited, is refused by design.
 
 ## 6. PostgreSQL vs. Spring Boot responsibilities
 
-**Enforced in PostgreSQL** (verified by `db/verify/001_constraints_check.sql`, DB-001…DB-099):
-- uniqueness of email, **national ID**, license, one doctor profile per user, one settings row per contact; national ID is exactly 10 ASCII digits; `failed_login_attempts ≥ 0`;
-- `end_at > start_at`; slot type ↔ address/URL consistency (IN_PERSON needs an address and no URL; VIRTUAL needs an `https://` URL and no address);
+**Enforced in PostgreSQL** (verified by `db/verify/001_constraints_check.sql`, DB-001…DB-099, plus the new DB-100…DB-114 of §11):
+- uniqueness of email, national ID, license, one doctor profile per user, one settings row per contact, one preferences row per user, one refresh-token hash, one storage key per document; national ID is exactly 10 ASCII digits; `failed_login_attempts ≥ 0`;
+- `end_at > start_at`; slot type ↔ address/URL consistency (IN_PERSON needs an address and no URL; VIRTUAL needs an `https://` URL and no address; **BOTH needs both an address and an `https://` URL**);
 - no overlapping open slots per doctor; no overlapping active appointments per doctor **and per patient**; at most one active appointment per slot;
-- appointment time/doctor must equal those of its slot (composite FK);
-- reminder state rules (draft only for AI source, confirmed ⇒ `confirmed_at`, non-draft ⇒ `remind_at`, appointment reminders ⇔ `appointment_id`);
+- appointment time/doctor must equal those of its slot (composite FK); **appointment `session_type_code` ∈ {IN_PERSON, VIRTUAL} and must be compatible with its slot** (trigger `tr_appt_slot_type_match`: typed slot ⇒ equal type; BOTH slot ⇒ either);
+- reminder state rules (draft only for AI source, confirmed ⇒ `confirmed_at`, non-draft ⇒ `remind_at`, appointment reminders ⇔ `appointment_id`, **appointment reminders never repeat**, valid `type`/`repeat_rule` values);
+- doctor verification rules (valid status, VERIFIED ⇒ `verified_at`, REJECTED ⇒ `rejection_reason`);
+- booking proposal rules (valid status, CONFIRMED ⇒ doctor+slot+type+appointment all present);
+- notification `type` domain; assessment `usefulness_rating` ∈ 1..5;
 - consent rules (enabled ⇒ consented, consent ⇒ timestamp), valid status/channel values;
 - doctor location ranges and coordinate pairing;
-- **reviews:** rating 1–5, one per appointment, doctor/patient equal those of the appointment, only COMPLETED appointments (trigger), approval consistency;
-- **documents:** VIRTUAL appointment only and participant uploader (triggers), MIME allow-list, size limit, safe file name and storage key, unique storage key;
-- **prescriptions:** doctor/patient equal those of the appointment, status/`issued_at` consistency, non-blank item fields, RESTRICT on delete;
-- **reminder actions:** actor is the reminder's owner, valid action;
-- **virtual sessions:** VIRTUAL appointment only (trigger), one per appointment, status ↔ timestamps, `https://` recording URL;
-- **audit:** automatic logging of INSERT/UPDATE/DELETE on 4 tables, payload shape per action, valid table names.
+- reviews: rating 1–5, one per appointment, doctor/patient equal those of the appointment, only COMPLETED appointments (trigger), approval consistency;
+- documents: VIRTUAL appointment only and participant uploader (triggers), MIME allow-list, size limit, safe file name and storage key, unique storage key;
+- prescriptions: doctor/patient equal those of the appointment, status/`issued_at` consistency, non-blank item fields, RESTRICT on delete;
+- reminder actions: actor is the reminder's owner, valid action;
+- virtual sessions: VIRTUAL appointment only (trigger), one per appointment, status ↔ timestamps, `https://` recording URL;
+- audit: automatic logging of INSERT/UPDATE/DELETE on 4 tables, payload shape per action, valid table names.
 
 **Enforced in Spring Boot** (cannot be expressed as a simple CHECK or depends on the current time / user):
 - password hashing (BCrypt), authentication, role-based and ownership checks (`reminder.user_id == current user`; a doctor sees only their own appointments; family contacts have no login at all);
 - `users.role_id` of `doctors.user_id` is `DOCTOR` and of `appointments.patient_id` is `PATIENT`/`ELDERLY`; `doctor_reviews.approved_by` is an `ADMIN`;
-- **national ID:** conversion of Persian digits to ASCII, optional check-digit validation, never logged or placed in a URL, never returned to other users;
-- **login security:** incrementing/resetting `failed_login_attempts`, setting `last_login_at`/`password_changed_at`, lock-out policy;
-- reminder / appointment time must be in the future (a CHECK using `now()` would be wrong on later updates);
-- status transition rules (e.g. `COMPLETED` cannot become `CONFIRMED`; prescription DRAFT → ISSUED → CANCELLED only);
-- **read access to documents and prescriptions** (patient and doctor of that appointment only), writing `document_access_logs` on every successful view/download, content sniffing of uploaded files, private storage and streaming downloads;
-- **prescriptions:** only the appointment's doctor writes them, ISSUED is immutable, ISSUED needs ≥ 1 item;
-- **reviews:** only the appointment's patient may review, moderation workflow, rating average;
-- **audit:** setting `hamyar.user_id` per transaction, admin-only access, retention;
+- national ID: conversion of Persian digits to ASCII, optional check-digit validation, never logged or placed in a URL, **never returned by the API**;
+- login security: incrementing/resetting `failed_login_attempts`, setting `last_login_at`/`password_changed_at`, setting/clearing `locked_until`, lock-out policy (5 consecutive failures → 15-minute lock, HTTP 401 `AUTH-003`); refresh-token issue/rotation/revocation against `refresh_tokens`;
+- reminder / appointment / slot times must be in the future (a CHECK using `now()` would be wrong on later updates);
+- repeating-reminder semantics (D32): computing today's occurrences, advancing `remind_at` on complete/dismiss/snooze, appending `reminder_actions`;
+- status transition rules (e.g. `COMPLETED` cannot become `CONFIRMED`; prescription DRAFT → ISSUED → CANCELLED only; proposal DRAFT → CONFIRMED/REJECTED/EXPIRED, lazy expiry);
+- slot immutability: while an active appointment references a slot, its times are protected by the composite FK, but its `session_type_code` is protected **only here** (409 `BIZ-004`); a trigger on `availability_slots` is the upgrade path if DB-level protection is wanted;
+- doctor verification gates: only VERIFIED doctors appear in patient search, can publish slots and receive bookings; PENDING doctors may log in and edit their profile;
+- read access to documents and prescriptions (patient and doctor of that appointment only), writing `document_access_logs` on every successful view/download, content sniffing of uploaded files, private storage and streaming downloads;
+- prescriptions: only the appointment's doctor writes them, ISSUED is immutable, ISSUED needs ≥ 1 item;
+- reviews: only the appointment's patient may review, moderation workflow (approve sets `is_approved` + `approved_by`), rating average computed from approved rows;
+- the session-link window (NFR-04): `GET /appointments/{id}/session` returns the join URL only to the two parties and only from 15 minutes before `start_at` until `end_at`; slot lists never expose `meeting_url`; a doctor replacing the link writes the **slot's** `meeting_url` through `PUT /appointments/{id}/session/link`; when a VIRTUAL slot's active appointment is cancelled, the application regenerates the auto-generated Jitsi room so a rebooking patient never receives the previous session's URL;
+- virtual-session lifecycle transitions driven by booking / first session access / complete / cancel (D21);
+- notification creation points: booking, reschedule, cancel, complete, doctor verification, family delivery dispatched, scheduler job for `REMINDER_DUE`;
+- audit: setting `hamyar.user_id` per transaction, admin-only access, retention;
 - channel ↔ contact consistency (SMS requires `phone`, EMAIL requires `email`);
-- the notification decision: send only if `reminders.notify_family` ∧ `is_enabled` ∧ `consent_given` ∧ matching `notify_*` flag; message content generic unless `include_details`;
+- the notification decision: send only if `reminders.notify_family` ∧ `is_enabled` ∧ `consent_given` ∧ matching `notify_*` flag; message content generic unless `include_details`; MVP simulates the outbound send and records it in `notification_deliveries`;
 - `updated_at` maintenance (JPA `@UpdateTimestamp`), retention of `symptom_text`;
-- emergency-warning and non-diagnostic disclaimer handling.
+- emergency-warning and non-diagnostic disclaimer handling (the disclaimer is returned with every assessment response).
 
 ## 7. Preventing double booking and overlaps
 
 A plain `UNIQUE (doctor_id, date, time)` is **insufficient**: it only blocks identical start times, so 09:00–09:30 and 09:15–09:45 would both succeed, and it does nothing for a patient booked with two doctors at once. The schema uses layered protection:
 
 1. `ex_slots_no_doctor_overlap` — `EXCLUDE USING gist (doctor_id WITH =, tstzrange(start_at,end_at) WITH &&) WHERE (is_open)` (requires `btree_gist`). Half-open ranges: back-to-back slots are allowed (tested DB-004/005).
-2. `uq_appt_active_slot` — partial unique index: one active (`PENDING`/`CONFIRMED`) appointment per slot.
+2. `uq_appt_active_slot` — partial unique index: one active (`PENDING`/`CONFIRMED`) appointment per slot. **This also covers `BOTH` slots correctly: whether the patient books it as IN_PERSON or VIRTUAL, the slot hosts at most one active appointment** (D26).
 3. `ex_appt_no_doctor_overlap` and `ex_appt_no_patient_overlap` — exclusion constraints on active appointments (tested DB-012/013).
-4. Composite FK `(slot_id, doctor_id, start_at, end_at)` → slot, so the copied times cannot diverge from the slot (DB-014/015).
-5. **Application layer:** book in one `@Transactional` method; catch `DataIntegrityViolationException` (SQLSTATE `23505`/`23P01`) and return HTTP 409 Conflict. Optionally `SELECT … FOR UPDATE` on the slot row first to give a clean "slot already taken" message. Because the database constraint is the final guard, no application race can create a double booking. Note: `start_at/end_at` on `appointments` is deliberate, constraint-protected redundancy (see §8).
+4. Composite FK `(slot_id, doctor_id, start_at, end_at)` → slot, so the copied times cannot diverge from the slot (DB-014/015). The concrete `session_type_code` is validated by trigger (D26).
+5. **Application layer:** book in one `@Transactional` method; catch `DataIntegrityViolationException` (SQLSTATE `23505`/`23P01`) and return HTTP 409 Conflict (`BIZ-002` slot taken / `BIZ-003` overlap). Optionally `SELECT … FOR UPDATE` on the slot row first to give a clean "slot already taken" message. Because the database constraint is the final guard, no application race can create a double booking. Note: `start_at/end_at` on `appointments` is deliberate, constraint-protected redundancy (see §8).
 
-The v2 audit trigger on `appointments` runs `AFTER` the row is accepted, so a rejected booking leaves no audit row (DB-096) and does not change this protection.
+The audit trigger on `appointments` runs `AFTER` the row is accepted, so a rejected booking leaves no audit row (DB-096) and does not change this protection. Rescheduling cancels the old appointment first, then books the new slot, inside one transaction (D7); a failure rolls both back. This order is required: with the new booking first, `ex_appt_no_patient_overlap` would reject a new time that overlaps the old appointment.
 
 ## 8. Normalization
 
-- **1NF:** all columns atomic; no repeating groups (family contacts, settings, deliveries, prescription items, reminder actions are rows, not lists). **Documented exception:** `audit_logs.old_data/new_data` are JSONB row snapshots, kept as history and never used by business logic. The rejected `reminder_types JSONB` of the deferred table I would have been a repeating group (D25).
+- **1NF:** all columns atomic; no repeating groups (family contacts, settings, deliveries, prescription items, reminder actions are rows, not lists). **Documented exceptions:** `audit_logs.old_data/new_data` are JSONB row snapshots, kept as history and never used by business logic; `notifications.entity_type/entity_id` is a polymorphic reference resolved by the application (same pattern as `audit_logs.record_id`). The rejected `reminder_types JSONB` of the deferred table I would have been a repeating group (D25).
 - **2NF:** every table has a single-column surrogate key (or natural `session_types.code`), so no partial dependencies. The composite keys that appear (`uq_*` targets of composite FKs) are alternate keys, not primary keys.
-- **3NF:** no transitive dependencies: specialty name lives only in `specialties`; role name only in `roles`; session-type label only in `session_types`; doctor name/email only in `users`. Appointment type, address and URL are *not* copied to `appointments`; they are read via the slot. Review rating averages and prescription counts are not stored; they are computed. New tables keep display data in one place (`medical_documents` holds metadata only; the join URL stays on the slot).
-- **Controlled exceptions (all guarded by composite FKs, so the copies can never disagree):**
+- **3NF:** no transitive dependencies: specialty name lives only in `specialties`; role name only in `roles`; session-type label only in `session_types`; doctor name/email only in `users`. Appointment address and URL are *not* copied to `appointments`; they are read via the slot. Review rating averages and prescription counts are not stored; they are computed. New tables keep display data in one place (`medical_documents` holds metadata only; the join URL stays on the slot).
+- **Controlled exceptions (all guarded, so the copies can never disagree):**
   1. `appointments.doctor_id/start_at/end_at` duplicate slot data (v1): needed so PostgreSQL can enforce patient/doctor overlap exclusion.
   2. `doctor_reviews.doctor_id/patient_id` and `prescriptions.doctor_id/patient_id` are functionally dependent on `appointment_id`. They are kept (as requested) so that "reviews of a doctor" and "prescriptions of a patient" are single-table, indexable queries; `fk_reviews_appointment` and `fk_presc_appointment` make an inconsistent row impossible.
   3. `reminder_actions.user_id` is functionally dependent on `reminder_id` (the reminder's owner). It is kept for per-user engagement queries (KPI 4 evidence) without a join; `fk_ractions_reminder` forces it to equal the owner.
-- `ai_assessments.symptom_text` and `reminders.original_text` are stored as input history, not derived data.
+  4. **(v3)** `appointments.session_type_code` duplicates the slot's type **only when the slot is typed** (IN_PERSON/VIRTUAL); for a `BOTH` slot it is *new information* — the patient's concrete choice, not derivable from the slot. Either way `tr_appt_slot_type_match` makes an inconsistent row impossible, which is why it is a safe exception.
+
+`ai_assessments.symptom_text` and `reminders.original_text` are stored as input history, not derived data.
 
 ## 9. Assumptions and alternatives
 
 1. Single role per user (alt: `user_roles` join table).
-2. Slots are concrete rows; recurring availability is generated by the application (alt: `availability_rules` table with weekday/time).
-3. Meeting URL belongs to the slot (a Jitsi room name generated per slot); alt: store per appointment.
-4. Notification settings are per family contact (alt: also a per-user master switch; not added).
-5. Reminders with `notify_family=true` are the "selected" ones; no per-reminder-per-contact selection.
-6. Family notification is outbound only; no family portal.
-7. Reference data in `002_reference_data.sql` (roles, session types, 10 example specialties) is an example list to be reviewed by the team. v2 needs **no** new reference rows (16 rows as before).
-8. Production would use Flyway/Liquibase migrations instead of init scripts (see B1-15). The v1 → v2 change (new `NOT NULL` national ID) needs a backfill there; the dev DB is simply re-initialised.
-9. In-app reminder alerts to the user themself are shown in the UI from `reminders`; only family notifications are logged in `notification_deliveries`. This is why per-user notification preferences were deferred (D25).
-10. National IDs in fixtures and tests are **synthetic, format-valid only** (they are not guaranteed to pass an Iranian check-digit algorithm). If the team adds check-digit validation, fixtures must be replaced by synthetic checksum-valid numbers.
+2. Slots are concrete rows; recurring availability is generated by the application (`POST /doctors/me/slots/bulk`; alt: `availability_rules` table with weekday/time).
+3. Meeting URL belongs to the slot (a Jitsi room name generated per slot; the doctor may replace it per appointment through the appointment-addressed endpoint, which writes the slot — D5/D13/D26); alt: store per appointment (rejected: duplicates the slot's data and weakens the DB CHECK).
+4. Notification settings are per family contact (alt: also a per-user master switch; not added — D25/D28).
+5. Reminders with `notify_family=true` are the "selected" ones; no per-reminder-per-contact selection (the API v2 contract removed `PUT /reminders/{id}/recipients` accordingly; per-reminder targeting is a future enhancement).
+6. Family notification is outbound only; no family portal in the MVP (D3).
+7. Reference data in `002_reference_data.sql` (roles, session types incl. the new `BOTH`, 10 example specialties) is an example list to be reviewed by the team. v3 adds **one** new reference row (`BOTH`) → 17 rows total.
+8. Production would use Flyway/Liquibase migrations instead of init scripts (see B1-15). The v1 → v2 change (new `NOT NULL` national ID) needs a backfill there; the dev DB is simply re-initialised. The same applies to the v3 changes (§11).
+9. In-app reminder alerts to the user themself are shown in the UI from `reminders` (home page) and, from v3 on, also land in the `notifications` feed via the scheduler job (D29); only family notifications are logged in `notification_deliveries`.
+10. National IDs in fixtures and tests are **synthetic, format-valid only**. If the team adds check-digit validation, fixtures must be replaced by synthetic checksum-valid numbers.
 11. The document size limit (10 MiB), MIME allow-list (PDF, JPEG, PNG) and the 2,000-character review limit are **provisional** and must be confirmed by the team; changing them needs a migration.
 12. Reviews are visible only after approval; a rejected review simply stays unapproved (no `REJECTED` state, no `approved_at`; `audit_logs` is not configured for reviews).
 13. A virtual session is a record of the visit lifecycle; the video itself is handled by Jitsi/WebRTC (see README). Recording is out of scope (D21).
 14. Alternative considered for location: a `doctor_locations` table (several clinics per doctor); rejected in D17.
 15. The audit trigger relies on the backend setting `hamyar.user_id` for every transaction; without it, `changed_by` is NULL.
+16. **(v3)** `booking_proposals.status='EXPIRED'` is marked lazily (on read or confirm attempt) when the proposed slot's `start_at` has passed; there is no background job in the MVP.
+17. **(v3)** The lock-out policy (5 failures / 15 minutes) is a Spring Boot decision recorded here so the API contract and the implementation agree (D16).
+18. **(v3)** `prescriptions`, `prescription_items`, `medical_documents` and `document_access_logs` exist in the schema (team change request, D19/D20) but have **no MVP endpoints**; they are schema-ready for a later sprint (see the API document's deferred list and the Future Enhancements section of the review report).
 
 ## 10. Verification checklist
 
-| Check | v1 result (12 tables) | v2 status (20 tables) |
-|---|---|---|
-| 9 assigned entities mapped | Done (§2) | Done (§2) |
-| Every FK in SQL appears in the ERD, and the reverse | **Executed (script) 2026-10-29:** 17 FKs, 18 diagram lines | 28 FKs and 34 lines reconciled by hand in §4 (composite FKs carry 6 extra lines). **To run:** `db/verify/003_catalog_check.sql` and the mermaid.live check; record the result here |
-| DDL loads on PostgreSQL 16 without error | **Executed:** 12 tables, 16 reference rows | **Not recorded yet** in the Docker environment: expect 20 tables, 16 reference rows |
-| Constraint behaviour | **Executed:** 35/35 checks pass | **Not recorded yet:** expect 99 `PASS: DB-0xx` lines (some IDs print more than one line) and no `FAIL` |
-| Mermaid diagram | **Executed:** parsed by the `mermaid` library, no syntax error; 12 entities compared with `information_schema` | **Not recorded yet:** parse/render the 20-entity block; visual render in a browser still open |
-| Concurrent booking of the same slot (two transactions) | **Executed at DB level** with two overlapping psql transactions (db/verify/002_*.sql on a disposable hamyar_test DB): one INSERT committed, the other was rejected by ex_appt_no_doctor_overlap; 1 appointment row remained | Fixture updated (`national_id` added); **re-run needed**. Application-level test APT-009 (HTTP 409) is planned for Sprint 3 |
-| JPA mapping validity | Not applicable yet (no Spring Boot project) | Not applicable yet |
-| Design decisions D12-D14 | Documented in §1; covered by REM-017, FAM-006, APT-013, SES-001/002/011, FAM-004/009/012 in B1-16 | unchanged |
-| Design decisions D15-D25 (v2) | n/a | Documented in §1; covered by NID-*, SEC-005…007, LOC-*, REV-*, MDO-*, DAL-*, RXP-*, RAC-*, VIR-*, AUD-* in B1-16 §5.9 and DB-036…DB-099 |
+| Check | v1 result (12 tables) | v2 status (20 tables) | v3 status (24 tables) |
+|---|---|---|---|
+| 9 assigned entities mapped | Done (§2) | Done (§2) | Done (§2, incl. the four v3 tables) |
+| Every FK in SQL appears in the ERD, and the reverse | **Executed (script) 2026-10-29:** 17 FKs, 18 diagram lines | 28 FKs and 34 lines reconciled by hand in §4 | **Pending DDL:** expect 39 FKs and 45 lines (§4 reconciliation); run after §11 is applied |
+| DDL loads on PostgreSQL 16 without error | **Executed:** 12 tables, 16 reference rows | **Not recorded yet:** expect 20 tables, 16 reference rows | **Not recorded yet:** expect 24 tables, **17** reference rows |
+| Constraint behaviour | **Executed:** 35/35 checks pass | **Not recorded yet:** expect 99 `PASS: DB-0xx` lines | **Not recorded yet:** expect 99 + 15 new checks (DB-100…DB-114, §11) all `PASS` |
+| Mermaid diagram | **Executed:** parsed by the `mermaid` library, no syntax error | Not recorded | **Not recorded:** parse/render the 24-entity / 45-line block; visual render in a browser still open |
+| Concurrent booking of the same slot (two transactions) | **Executed at DB level:** one INSERT committed, the other rejected; 1 appointment row remained | Fixture updated; re-run needed | Re-run needed (fixture unchanged by v3; the BOTH path adds a second scenario: same slot, both concrete types, expect exactly one active appointment) |
+| JPA mapping validity | Not applicable yet | Not applicable yet | Not applicable yet |
+| Design decisions D12–D14 | Documented in §1; covered by REM-017, FAM-006, APT-013, SES-001/002/011, FAM-004/009/012 in B1-16 | unchanged | unchanged |
+| Design decisions D15–D25 (v2) | n/a | Documented in §1; covered by NID-*, SEC-005…007, LOC-*, REV-*, MDO-*, DAL-*, RXP-*, RAC-*, VIR-*, AUD-* in B1-16 §5.9 and DB-036…DB-099 | unchanged |
+| Design decisions D26–D33 (v3) | n/a | n/a | Documented in §1; new checks DB-100…DB-114 listed in §11; API-side coverage agreed with the endpoint contract (preview/booking/proposals/verification/preferences) |
+
+## 11. v3 change log and DDL instructions (for the DB owner)
+
+Apply these edits to `db/init/001_schema.sql` and `db/init/002_reference_data.sql` (the dev DB is re-initialised; production migrations would use Flyway/Liquibase). Then add the checks DB-100…DB-114 to `db/verify/001_constraints_check.sql` and update `003_catalog_check.sql` to assert 24 tables, 39 FKs, 9 triggers, 17 reference rows.
+
+**Reference data (002):**
+
+```sql
+INSERT INTO session_types (code, display_name) VALUES ('BOTH', 'حضوری یا مجازی');
+```
+
+**Column additions and new constraints (001):**
+
+```sql
+ALTER TABLE users ADD COLUMN locked_until TIMESTAMPTZ;  -- end of the 15-minute login lock (D16); NULL = not locked
+ALTER TABLE users ADD COLUMN birth_date DATE;  -- optional profile field; no CHECK (Spring Boot validates range)
+
+ALTER TABLE doctors
+  ADD COLUMN verification_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  ADD COLUMN verified_at TIMESTAMPTZ,
+  ADD COLUMN rejection_reason VARCHAR(500);
+ALTER TABLE doctors ADD CONSTRAINT ck_doctors_verification CHECK (
+  verification_status IN ('PENDING','VERIFIED','REJECTED')
+  AND (verification_status <> 'VERIFIED' OR verified_at IS NOT NULL)
+  AND (verification_status <> 'REJECTED' OR rejection_reason IS NOT NULL)
+);
+
+ALTER TABLE reminders
+  ADD COLUMN type VARCHAR(20) NOT NULL DEFAULT 'OTHER',
+  ADD COLUMN repeat_rule VARCHAR(10);
+ALTER TABLE reminders ADD CONSTRAINT ck_reminders_type CHECK (type IN ('MEDICATION','APPOINTMENT','DAILY','OTHER'));
+ALTER TABLE reminders ADD CONSTRAINT ck_reminders_repeat CHECK (repeat_rule IN ('DAILY','WEEKLY','MONTHLY'));
+ALTER TABLE reminders ADD CONSTRAINT ck_reminders_appt_no_repeat CHECK (appointment_id IS NULL OR repeat_rule IS NULL);
+
+-- Replace ck_slots_type_details (drop the v2 constraint first) so BOTH requires address AND https URL:
+-- IN_PERSON: address AND no URL; VIRTUAL: https URL AND no address; BOTH: address AND https URL.
+
+ALTER TABLE appointments
+  ADD COLUMN session_type_code VARCHAR(10) NOT NULL,
+  ADD COLUMN assessment_id BIGINT,
+  ADD COLUMN share_summary_with_doctor BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE appointments ADD CONSTRAINT ck_appt_session_type CHECK (session_type_code IN ('IN_PERSON','VIRTUAL'));
+ALTER TABLE appointments ADD CONSTRAINT fk_appt_assessment
+  FOREIGN KEY (assessment_id) REFERENCES ai_assessments(id) ON DELETE SET NULL;
+
+ALTER TABLE ai_assessments ADD CONSTRAINT ck_assessment_engine CHECK (engine IN ('LLM','RULE_BASED'));
+ALTER TABLE ai_assessments ADD COLUMN usefulness_rating SMALLINT;
+ALTER TABLE ai_assessments ADD CONSTRAINT ck_assessment_rating CHECK (usefulness_rating IS NULL OR usefulness_rating BETWEEN 1 AND 5);
+```
+
+**New tables (001):**
+
+```sql
+CREATE TABLE user_preferences (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  font_size VARCHAR(10) NOT NULL DEFAULT 'MEDIUM' CHECK (font_size IN ('SMALL','MEDIUM','LARGE')),
+  simple_mode BOOLEAN NOT NULL DEFAULT FALSE,
+  voice_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  high_contrast BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT uq_prefs_user UNIQUE (user_id),
+  CONSTRAINT fk_prefs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE notifications (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  type VARCHAR(30) NOT NULL CHECK (type IN ('REMINDER_DUE','APPOINTMENT_BOOKED','APPOINTMENT_RESCHEDULED',
+    'APPOINTMENT_CANCELLED','APPOINTMENT_COMPLETED','FAMILY_NOTIFICATION_SENT','DOCTOR_VERIFIED','DOCTOR_REJECTED','TEST')),
+  title VARCHAR(200) NOT NULL,
+  body VARCHAR(1000) NOT NULL,
+  entity_type VARCHAR(30),          -- app-resolved polymorphic ref (like audit_logs.record_id)
+  entity_id BIGINT,                 -- no FK by design
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX ix_notifications_user_unread ON notifications (user_id, created_at DESC) WHERE NOT is_read;
+
+CREATE TABLE booking_proposals (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  assessment_id BIGINT,
+  specialty_id INT,
+  doctor_id BIGINT,
+  slot_id BIGINT,
+  session_type_code VARCHAR(10),
+  appointment_id BIGINT,
+  original_request TEXT,
+  status VARCHAR(10) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','CONFIRMED','REJECTED','EXPIRED')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT ck_proposals_confirmed CHECK (status <> 'CONFIRMED'
+    OR (appointment_id IS NOT NULL AND doctor_id IS NOT NULL AND slot_id IS NOT NULL AND session_type_code IS NOT NULL)),
+  CONSTRAINT fk_proposals_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_proposals_assessment FOREIGN KEY (assessment_id) REFERENCES ai_assessments(id) ON DELETE SET NULL,
+  CONSTRAINT fk_proposals_specialty FOREIGN KEY (specialty_id) REFERENCES specialties(id) ON DELETE SET NULL,
+  CONSTRAINT fk_proposals_doctor FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE SET NULL,
+  CONSTRAINT fk_proposals_slot FOREIGN KEY (slot_id) REFERENCES availability_slots(id) ON DELETE SET NULL,
+  CONSTRAINT fk_proposals_session_type FOREIGN KEY (session_type_code) REFERENCES session_types(code) ON DELETE SET NULL,
+  CONSTRAINT fk_proposals_appointment FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON DELETE RESTRICT
+);
+CREATE INDEX ix_proposals_user_status ON booking_proposals (user_id, status);
+
+CREATE TABLE refresh_tokens (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  token_hash VARCHAR(64) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT uq_rt_token_hash UNIQUE (token_hash),
+  CONSTRAINT fk_rt_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX ix_rt_user ON refresh_tokens (user_id);
+```
+
+**New trigger (9th) — appointment session type must be compatible with its slot (D26):**
+
+```sql
+CREATE FUNCTION fn_appt_slot_type_match() RETURNS trigger AS $$
+DECLARE slot_type VARCHAR(10);
+BEGIN
+  SELECT session_type_code INTO slot_type FROM availability_slots WHERE id = NEW.slot_id;
+  IF slot_type = 'BOTH' THEN
+    IF NEW.session_type_code NOT IN ('IN_PERSON','VIRTUAL') THEN
+      RAISE EXCEPTION 'appointment session_type_code must be IN_PERSON or VIRTUAL' USING ERRCODE = '23000';
+    END IF;
+  ELSIF slot_type IS DISTINCT FROM NEW.session_type_code THEN
+    RAISE EXCEPTION 'appointment session type (%) must match the slot type (%)',
+      NEW.session_type_code, slot_type USING ERRCODE = '23000';
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tr_appt_slot_type_match
+  BEFORE INSERT OR UPDATE OF slot_id, session_type_code ON appointments
+  FOR EACH ROW EXECUTE FUNCTION fn_appt_slot_type_match();
+```
+
+Also update two v2 trigger bodies that previously derived the session type through the slot join — they now read `appointments.session_type_code` directly: `tr_vsessions_require_virtual`, `tr_meddocs_require_virtual`.
+
+**New verification checks to add (suggested IDs):** DB-100 `BOTH` slot requires address and `https://` URL; DB-101 typed slot rejects the other concrete type on the appointment (trigger fires); DB-102 `BOTH` slot accepts either concrete type; DB-103 appointment `session_type_code` domain excludes `BOTH`; DB-104 reminder `type` domain; DB-105 `repeat_rule` domain; DB-106 appointment reminder with `repeat_rule` is rejected; DB-107 doctor status domain; DB-108 VERIFIED ⇒ `verified_at` set; DB-109 REJECTED ⇒ `rejection_reason` set; DB-110 `usefulness_rating` bounds (0 and 6 rejected); DB-111 CONFIRMED proposal requires doctor+slot+type+appointment; DB-112 second preferences row per user rejected; DB-113 deleting an assessment sets `appointments.assessment_id` to NULL; DB-114 deleting a slot sets `booking_proposals.slot_id` to NULL; (plus a concurrency re-run scenario: same `BOTH` slot, two concrete types, exactly one active appointment).
+
+**Cross-document agreement (companion API document, v2).** The API contract was realigned to this schema in the same review: roles are PATIENT/ELDERLY/DOCTOR/ADMIN only (no FAMILY/CAREGIVER — D3); every enum above appears verbatim in the API document's conventions; `reminders` statuses are the stored domains (snooze/missed are actions/computed, not stored states); appointments use PENDING/CONFIRMED/CANCELLED/COMPLETED with reschedule implemented as D7 and `NO_SHOW` deferred; drafts (`status='DRAFT'`) and proposals are the only AI outputs, always followed by an explicit confirm call (FR-02/FR-04 safety rule); `prescriptions` and `medical_documents` have no MVP endpoints (schema-ready, §9.18).
