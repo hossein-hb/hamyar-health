@@ -1,0 +1,179 @@
+package ir.ArkByte.hamyar.doctor.mapper;
+
+import java.math.BigDecimal;
+
+import org.springframework.stereotype.Component;
+
+import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorOwnProfileResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.UpdateDoctorProfileRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
+import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.doctor.domain.Specialty;
+
+/**
+ * Stateless mappings of doctors, specialties and availability slots.
+ *
+ * <p>Computed values are supplied by the caller: rating average and count come from approved
+ * reviews (ERD D18), distance from the nearby search, {@code isBookable} and
+ * {@code bookedAppointmentId} from the booking state.
+ *
+ * <p>Requires fetched: {@code doctor.user} and {@code doctor.specialty}. The meeting URL is only
+ * mapped into {@link DoctorSlotResponse} for the owning doctor (NFR-04).
+ */
+@Component
+public class DoctorMapper {
+
+    /** Reference data row shared by every specialty projection. */
+    public SpecialtyResponse toSpecialty(Specialty specialty) {
+        return new SpecialtyResponse(specialty.getId(), specialty.getName());
+    }
+
+    /** Compact doctor projection used by appointments, proposals and the schedule. */
+    public DoctorSummaryResponse toSummary(Doctor doctor) {
+        return new DoctorSummaryResponse(
+                doctor.getId(),
+                doctor.getUser().getFullName(),
+                toSpecialty(doctor.getSpecialty()));
+    }
+
+    /**
+     * Public profile of a VERIFIED doctor.
+     *
+     * @param ratingAverage approved-review average, or null when the doctor has none
+     * @param ratingCount   number of approved reviews, or null when the doctor has none
+     * @param distanceKm    distance from the search origin, only in the nearby search
+     */
+    public DoctorProfileResponse toProfile(Doctor doctor, BigDecimal ratingAverage,
+                                           Long ratingCount, BigDecimal distanceKm) {
+        return new DoctorProfileResponse(
+                doctor.getId(),
+                doctor.getUser().getFullName(),
+                toSpecialty(doctor.getSpecialty()),
+                doctor.getBio(),
+                doctor.getClinicAddress(),
+                ratingAverage,
+                ratingCount,
+                doctor.isAcceptingBookings(),
+                distanceKm);
+    }
+
+    /** Profile of the logged-in doctor including verification and contact data. */
+    public DoctorOwnProfileResponse toOwnProfile(Doctor doctor, BigDecimal ratingAverage,
+                                                 Long ratingCount, BigDecimal distanceKm) {
+        return new DoctorOwnProfileResponse(
+                doctor.getId(),
+                doctor.getUser().getFullName(),
+                toSpecialty(doctor.getSpecialty()),
+                doctor.getBio(),
+                doctor.getClinicAddress(),
+                ratingAverage,
+                ratingCount,
+                doctor.isAcceptingBookings(),
+                distanceKm,
+                doctor.getUser().getEmail(),
+                doctor.getLicenseNumber(),
+                doctor.getVerificationStatus(),
+                doctor.getVerifiedAt(),
+                doctor.getRejectionReason(),
+                doctor.getLatitude(),
+                doctor.getLongitude());
+    }
+
+    /**
+     * Applies the doctor profile edit.
+     *
+     * @param specialty the specialty row resolved from {@code specialtyId} by the service
+     */
+    public void applyProfileUpdate(Doctor doctor, UpdateDoctorProfileRequest request,
+                                   Specialty specialty) {
+        doctor.setSpecialty(specialty);
+        doctor.setBio(request.bio());
+        doctor.setClinicAddress(request.clinicAddress());
+        doctor.setLatitude(request.latitude());
+        doctor.setLongitude(request.longitude());
+        doctor.setAcceptingBookings(Boolean.TRUE.equals(request.isAcceptingBookings()));
+    }
+
+    /** Result of the recurring weekly slot generator. */
+    public BulkCreateSlotsResponse toBulkCreateResponse(int createdCount, int skippedConflicts) {
+        return new BulkCreateSlotsResponse(createdCount, skippedConflicts);
+    }
+
+    /** Public slot projection without the meeting URL. */
+    public SlotResponse toSlotResponse(AvailabilitySlot slot, boolean isBookable) {
+        return new SlotResponse(
+                slot.getId(),
+                slot.getStartAt(),
+                slot.getEndAt(),
+                slot.getSessionType(),
+                slot.getLocationAddress(),
+                isBookable);
+    }
+
+    /**
+     * Slot projection for the owning doctor.
+     *
+     * @param bookedAppointmentId the id of the active appointment of the slot, or null
+     */
+    public DoctorSlotResponse toDoctorSlotResponse(AvailabilitySlot slot, boolean isBookable,
+                                                   Long bookedAppointmentId) {
+        return new DoctorSlotResponse(
+                slot.getId(),
+                slot.getStartAt(),
+                slot.getEndAt(),
+                slot.getSessionType(),
+                slot.getLocationAddress(),
+                isBookable,
+                slot.getMeetingUrl(),
+                slot.isOpen(),
+                bookedAppointmentId);
+    }
+
+    /**
+     * Builds a new slot.
+     *
+     * @param resolvedMeetingUrl the final meeting URL: the requested one, or the server-generated
+     *                           room for VIRTUAL and BOTH slots
+     */
+    public AvailabilitySlot toNewSlot(CreateSlotRequest request, Doctor doctor,
+                                      String resolvedMeetingUrl) {
+        AvailabilitySlot slot = new AvailabilitySlot(doctor, request.startAt(), request.endAt(),
+                request.sessionType());
+        slot.setLocationAddress(request.locationAddress());
+        slot.setMeetingUrl(resolvedMeetingUrl);
+        return slot;
+    }
+
+    /**
+     * Applies a partial slot edit; null components leave the current value unchanged. The service
+     * must first reject time or sessionType changes while an active appointment exists (API 3.4.12).
+     */
+    public void applySlotUpdate(AvailabilitySlot slot, UpdateSlotRequest request) {
+        if (request.startAt() != null) {
+            slot.setStartAt(request.startAt());
+        }
+        if (request.endAt() != null) {
+            slot.setEndAt(request.endAt());
+        }
+        if (request.sessionType() != null) {
+            slot.setSessionType(request.sessionType());
+        }
+        if (request.locationAddress() != null) {
+            slot.setLocationAddress(request.locationAddress());
+        }
+        if (request.meetingUrl() != null) {
+            slot.setMeetingUrl(request.meetingUrl());
+        }
+        if (request.isOpen() != null) {
+            slot.setOpen(request.isOpen());
+        }
+    }
+}
