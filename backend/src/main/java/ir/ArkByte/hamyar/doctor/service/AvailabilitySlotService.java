@@ -1,0 +1,334 @@
+package ir.ArkByte.hamyar.doctor.service;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
+import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
+import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
+import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
+import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotQueryParams;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
+import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
+import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
+import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
+import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
+import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
+
+/**
+ * Availability slots published by doctors (Sprint 3: 3.4.4, 3.4.5, 3.4.9-3.4.13; FR-04).
+ *
+ * <p>Only a {@code VERIFIED} doctor may publish availability ({@code 403 AUTH-011}), and an open
+ * window never overlaps another open window of the same doctor ({@code 409 BIZ-003}, API 3.4.9).
+ * A slot referenced by any appointment is immutable in its time and session type and cannot be
+ * deleted (API 3.4.12, 3.4.13), which keeps a booked appointment self-consistent.</p>
+ */
+@Service
+@Transactional(readOnly = true)
+public class AvailabilitySlotService {
+
+    /** Statuses that keep a slot busy: PENDING and CONFIRMED appointments are active bookings. */
+    private static final List<AppointmentStatus> ACTIVE_STATUSES =
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+
+    /** Default window of the public slot list when the caller sent no {@code to}. */
+    private static final int DEFAULT_PUBLIC_WINDOW_DAYS = 14;
+
+    /** Safety cap for the recurring generator; a longer range is a client mistake. */
+    private static final int MAX_BULK_RANGE_DAYS = 366;
+
+    /** Default horizon of the recurring generator when {@code effectiveTo} is omitted. */
+    private static final int DEFAULT_BULK_WEEKS = 4;
+
+    /** Candidate window read for next-available, so booked slots can be skipped. */
+    private static final int FREE_CANDIDATE_PAGE = 20;
+
+    private final AvailabilitySlotRepository slotRepository;
+    private final DoctorRepository doctorRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final DoctorMapper doctorMapper;
+    private final MeetingUrlGenerator meetingUrlGenerator;
+    private final Clock clock;
+    private final ZoneId zone;
+
+    public AvailabilitySlotService(AvailabilitySlotRepository slotRepository,
+                                   DoctorRepository doctorRepository,
+                                   AppointmentRepository appointmentRepository,
+                                   DoctorMapper doctorMapper,
+                                   MeetingUrlGenerator meetingUrlGenerator,
+                                   Clock clock, ZoneId zone) {
+        this.slotRepository = slotRepository;
+        this.doctorRepository = doctorRepository;
+        this.appointmentRepository = appointmentRepository;
+        this.doctorMapper = doctorMapper;
+        this.meetingUrlGenerator = meetingUrlGenerator;
+        this.clock = clock;
+        this.zone = zone;
+    }
+
+    /** Sprint 3: POST /doctors/me/slots - publish a single window. */
+    @Transactional
+    public DoctorSlotResponse create(Long userId, CreateSlotRequest request) {
+        Doctor doctor = requireVerifiedDoctor(userId);
+        Instant now = clock.instant();
+        if (!request.endAt().isAfter(request.startAt())) {
+            throw new BusinessRuleViolationException("پایان بازه باید بعد از شروع آن باشد");
+        }
+        if (!request.startAt().isAfter(now)) {
+            throw new BusinessRuleViolationException("زمان شروع بازه باید در آینده باشد");
+        }
+        if (slotRepository.existsOpenOverlapping(doctor.getId(), request.startAt(), request.endAt())) {
+            throw ConflictException.overlap("این بازه با یکی از بازه‌های باز شما هم‌پوشانی دارد");
+        }
+        String meetingUrl = resolveMeetingUrl(request.sessionType(), request.meetingUrl());
+        AvailabilitySlot slot = doctorMapper.toNewSlot(request, doctor, meetingUrl);
+        return doctorMapper.toDoctorSlotResponse(slotRepository.save(slot), true, null);
+    }
+
+    /**
+     * Sprint 3: POST /doctors/me/slots/bulk - repeat a weekly window between {@code effectiveFrom}
+     * and {@code effectiveTo} (defaults to four weeks).
+     *
+     * <p>Windows overlapping an existing slot of the doctor, and windows already in the past, are
+     * skipped rather than failing the whole batch; only true overlaps are reported back (API
+     * 3.4.10 {@code skippedConflicts}).</p>
+     */
+    @Transactional
+    public BulkCreateSlotsResponse bulkCreate(Long userId, BulkCreateSlotsRequest request) {
+        Doctor doctor = requireVerifiedDoctor(userId);
+        Instant now = clock.instant();
+
+        LocalDate from = request.effectiveFrom();
+        LocalDate to = request.effectiveTo() == null
+                ? from.plusWeeks(DEFAULT_BULK_WEEKS) : request.effectiveTo();
+        if (to.isBefore(from)) {
+            throw new BusinessRuleViolationException("پایان بازه تکرار نباید قبل از شروع آن باشد");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > MAX_BULK_RANGE_DAYS) {
+            throw new BusinessRuleViolationException("بازه تکرار حداکثر می‌تواند یک سال باشد");
+        }
+
+        Duration length = Duration.between(request.startTime(), request.endTime());
+        List<Instant> candidates = weeklyStarts(request, from, to);
+        if (candidates.isEmpty()) {
+            return doctorMapper.toBulkCreateResponse(0, 0);
+        }
+
+        Instant rangeStart = candidates.getFirst();
+        Instant rangeEnd = candidates.getLast().plus(length);
+        List<AvailabilitySlot> occupied = new ArrayList<>(
+                slotRepository.findOverlapping(doctor.getId(), rangeStart, rangeEnd));
+        String meetingUrl = resolveMeetingUrl(request.sessionType(), request.meetingUrl());
+
+        List<AvailabilitySlot> created = new ArrayList<>();
+        int skipped = 0;
+        for (Instant start : candidates) {
+            Instant end = start.plus(length);
+            if (!start.isAfter(now)) {
+                continue; // the recurring window already passed; nothing to publish
+            }
+            if (overlapsAny(occupied, start, end)) {
+                skipped++;
+                continue;
+            }
+            CreateSlotRequest single = new CreateSlotRequest(start, end, request.sessionType(),
+                    request.locationAddress(), request.meetingUrl());
+            AvailabilitySlot slot = doctorMapper.toNewSlot(single, doctor, meetingUrl);
+            created.add(slot);
+            occupied.add(slot);
+        }
+        slotRepository.saveAll(created);
+        return doctorMapper.toBulkCreateResponse(created.size(), skipped);
+    }
+
+    /** Sprint 3: GET /doctors/{id}/slots - open future slots of a VERIFIED doctor. */
+    public List<SlotResponse> listPublicSlots(Long doctorId, SlotQueryParams params) {
+        Doctor doctor = doctorRepository.findByIdAndVerificationStatus(doctorId,
+                        DoctorVerificationStatus.VERIFIED)
+                .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, zone);
+        LocalDate from = params == null || params.from() == null ? today : params.from();
+        LocalDate to = params == null || params.to() == null
+                ? from.plusDays(DEFAULT_PUBLIC_WINDOW_DAYS) : params.to();
+
+        List<AvailabilitySlot> slots = slotRepository.findOpenSlots(doctor.getId(),
+                from.atStartOfDay(zone).toInstant(),
+                to.plusDays(1).atStartOfDay(zone).toInstant(),
+                params == null ? null : SlotTypes.of(params.sessionType()),
+                now);
+        return slots.stream()
+                .map(slot -> doctorMapper.toSlotResponse(slot, isFree(slot.getId())))
+                .toList();
+    }
+
+    /** Sprint 3: GET /doctors/me/slots - own slots, with the meeting URL and booking state. */
+    public List<DoctorSlotResponse> listOwnSlots(Long userId, SlotQueryParams params, boolean onlyOpen) {
+        Doctor doctor = requireDoctor(userId);
+        Instant from = params == null || params.from() == null
+                ? null : params.from().atStartOfDay(zone).toInstant();
+        Instant to = params == null || params.to() == null
+                ? null : params.to().plusDays(1).atStartOfDay(zone).toInstant();
+
+        return slotRepository.findOwnSlots(doctor.getId(), from, to, onlyOpen).stream()
+                .map(slot -> {
+                    boolean free = isFree(slot.getId());
+                    return doctorMapper.toDoctorSlotResponse(slot, free, null);
+                })
+                .toList();
+    }
+
+    /**
+     * Sprint 3: GET /doctors/{id}/next-available - the earliest open slot of the requested session
+     * type, or empty so the controller answers {@code 204} (API 3.4.5).
+     */
+    public Optional<SlotResponse> nextAvailable(Long doctorId, ir.ArkByte.hamyar.appointment.domain.ConsultationType sessionType) {
+        doctorRepository.findByIdAndVerificationStatus(doctorId, DoctorVerificationStatus.VERIFIED)
+                .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
+        List<AvailabilitySlot> candidates = slotRepository.findNextOpen(doctorId, clock.instant(),
+                SlotTypes.serving(sessionType), PageRequest.of(0, FREE_CANDIDATE_PAGE));
+        return candidates.stream()
+                .filter(slot -> isFree(slot.getId()))
+                .findFirst()
+                .map(slot -> doctorMapper.toSlotResponse(slot, true));
+    }
+
+    /** Sprint 3: PUT /doctors/me/slots/{slotId} - partial edit of an own slot. */
+    @Transactional
+    public DoctorSlotResponse update(Long userId, Long slotId, UpdateSlotRequest request) {
+        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
+
+        Instant startAt = request.startAt() == null ? slot.getStartAt() : request.startAt();
+        Instant endAt = request.endAt() == null ? slot.getEndAt() : request.endAt();
+        SlotSessionType sessionType = request.sessionType() == null
+                ? slot.getSessionType() : request.sessionType();
+        if (!endAt.isAfter(startAt)) {
+            throw new BusinessRuleViolationException("پایان بازه باید بعد از شروع آن باشد");
+        }
+
+        boolean active = isActive(slotId);
+        boolean structuralChange = !startAt.equals(slot.getStartAt())
+                || !endAt.equals(slot.getEndAt())
+                || sessionType != slot.getSessionType();
+        if (active && structuralChange) {
+            throw ConflictException.invalidState(
+                    "این بازه نوبت فعال دارد؛ زمان و نوع جلسه قابل تغییر نیست");
+        }
+        if (!active && (request.startAt() != null || request.endAt() != null)
+                && !startAt.isAfter(clock.instant())) {
+            throw new BusinessRuleViolationException("زمان شروع بازه باید در آینده باشد");
+        }
+        boolean willBeOpen = request.isOpen() == null ? slot.isOpen() : request.isOpen();
+        if (willBeOpen && overlapsAnotherOpenSlot(slotId, slot.getDoctor().getId(), startAt, endAt)) {
+            throw ConflictException.overlap("این بازه با یکی از بازه‌های باز شما هم‌پوشانی دارد");
+        }
+
+        doctorMapper.applySlotUpdate(slot, request);
+        normalizeDeliveryDetails(slot);
+        return doctorMapper.toDoctorSlotResponse(slotRepository.save(slot), !active, null);
+    }
+
+    /** Sprint 3: DELETE /doctors/me/slots/{slotId} - a booked slot cannot be removed. */
+    @Transactional
+    public void delete(Long userId, Long slotId) {
+        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
+        if (appointmentRepository.existsBySlotId(slot.getId())) {
+            throw ConflictException.invalidState("این بازه دارای نوبت است و قابل حذف نیست");
+        }
+        slotRepository.delete(slot);
+    }
+
+    /** The caller's doctor profile; the slot endpoints work for pending doctors too. */
+    Doctor requireDoctor(Long userId) {
+        return doctorRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("پروفایل پزشک یافت نشد"));
+    }
+
+    /** Publishing availability is reserved to verified doctors (API 3.4.9, {@code AUTH-011}). */
+    private Doctor requireVerifiedDoctor(Long userId) {
+        Doctor doctor = requireDoctor(userId);
+        if (doctor.getVerificationStatus() != DoctorVerificationStatus.VERIFIED) {
+            throw new ForbiddenOperationException("حساب پزشکی شما هنوز تایید نشده است");
+        }
+        return doctor;
+    }
+
+    private boolean isFree(Long slotId) {
+        return !isActive(slotId);
+    }
+
+    private boolean isActive(Long slotId) {
+        return appointmentRepository.existsBySlotIdAndStatusIn(slotId, ACTIVE_STATUSES);
+    }
+
+    /**
+     * The final meeting URL of a slot: none for {@code IN_PERSON}, otherwise the requested link or
+     * a freshly generated room ({@code VIRTUAL} and {@code BOTH}, ERD D5).
+     */
+    private String resolveMeetingUrl(SlotSessionType sessionType, String requestedUrl) {
+        if (sessionType == SlotSessionType.IN_PERSON) {
+            return null;
+        }
+        return requestedUrl == null || requestedUrl.isBlank()
+                ? meetingUrlGenerator.generate() : requestedUrl;
+    }
+
+    /**
+     * Re-validates the merged delivery data after a partial edit: in-person visits need a physical
+     * address and carry no room, virtual ones always have a room.
+     */
+    private void normalizeDeliveryDetails(AvailabilitySlot slot) {
+        if (slot.getSessionType() == SlotSessionType.IN_PERSON) {
+            slot.setMeetingUrl(null);
+        } else if (slot.getMeetingUrl() == null || slot.getMeetingUrl().isBlank()) {
+            slot.setMeetingUrl(meetingUrlGenerator.generate());
+        }
+        if (slot.getSessionType() != SlotSessionType.VIRTUAL
+                && (slot.getLocationAddress() == null || slot.getLocationAddress().isBlank())) {
+            throw new BusinessRuleViolationException("برای جلسه حضوری، آدرس محل لازم است");
+        }
+    }
+
+    /** Whether another open slot of the doctor (never the edited one) overlaps the window. */
+    private boolean overlapsAnotherOpenSlot(Long slotId, Long doctorId, Instant startAt, Instant endAt) {
+        return slotRepository.findOverlapping(doctorId, startAt, endAt).stream()
+                .anyMatch(other -> other.isOpen() && !other.getId().equals(slotId));
+    }
+
+    private static boolean overlapsAny(List<AvailabilitySlot> slots, Instant startAt, Instant endAt) {
+        return slots.stream().anyMatch(s -> s.getStartAt().isBefore(endAt) && s.getEndAt().isAfter(startAt));
+    }
+
+    /** Every start instant of the requested weekday inside {@code [from, to]}. */
+    private List<Instant> weeklyStarts(BulkCreateSlotsRequest request, LocalDate from, LocalDate to) {
+        List<Instant> starts = new ArrayList<>();
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            if (date.getDayOfWeek().name().equals(request.dayOfWeek().name())) {
+                starts.add(date.atTime(request.startTime()).atZone(zone).toInstant());
+            }
+        }
+        return starts;
+    }
+}
