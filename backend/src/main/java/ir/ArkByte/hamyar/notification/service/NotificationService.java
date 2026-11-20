@@ -23,7 +23,7 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
  * publish events into it (booking, reschedule, cancellation, completion, doctor verification,
  * family test messages).
  *
- * <p>The feed is the MVP's only user-facing channel (ERD D29); family e-mail/SMS delivery is a
+ * <p>The feed is the in-app channel (ERD D29); family delivery by email is a
  * simulated event recorded in {@code notification_deliveries} and is out of the request path.</p>
  */
 @Service

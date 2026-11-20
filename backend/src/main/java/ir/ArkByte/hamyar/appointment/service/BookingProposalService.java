@@ -2,6 +2,7 @@ package ir.ArkByte.hamyar.appointment.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookingProposalResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.ConfirmBookingProposalRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.UpdateBookingProposalRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.VoiceBookingRequest;
@@ -23,6 +25,7 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.BookingProposal;
 import ir.ArkByte.hamyar.appointment.domain.BookingProposalStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
+import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
@@ -34,6 +37,7 @@ import ir.ArkByte.hamyar.common.integration.SpeechToTextClient;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
+import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
@@ -252,7 +256,8 @@ public class BookingProposalService {
         Instant from = now;
         Instant to = null;
         List<Doctor> doctors = doctorRepository.searchVerified(specialty.getId(),
-                SlotTypes.of(sessionType), null, from, to, now, PageRequest.of(0, 20)).getContent();
+                SlotTypes.of(sessionType), null, from, to, null, null, null, now,
+                PageRequest.of(0, 20)).getContent();
         for (Doctor doctor : doctors) {
             List<AvailabilitySlot> slots = slotRepository.findOpenSlots(doctor.getId(), from, to,
                     SlotTypes.of(sessionType), now);

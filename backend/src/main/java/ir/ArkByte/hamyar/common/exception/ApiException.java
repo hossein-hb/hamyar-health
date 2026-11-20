@@ -1,6 +1,6 @@
 package ir.ArkByte.hamyar.common.exception;
 
-import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 
 /**
  * Base class of every expected business failure. Subclasses fix the HTTP status and the API v2
@@ -8,16 +8,16 @@ import org.springframework.http.HttpStatus;
  */
 public abstract class ApiException extends RuntimeException {
 
-    private final HttpStatus status;
+    private final HttpStatusCode status;
     private final String code;
 
-    protected ApiException(HttpStatus status, String code, String message) {
+    protected ApiException(HttpStatusCode status, String code, String message) {
         super(message);
         this.status = status;
         this.code = code;
     }
 
-    public HttpStatus getStatus() {
+    public HttpStatusCode getStatus() {
         return status;
     }
 

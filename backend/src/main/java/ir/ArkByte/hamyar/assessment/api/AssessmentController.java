@@ -1,6 +1,8 @@
 package ir.ArkByte.hamyar.assessment.api;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -57,6 +59,8 @@ public class AssessmentController {
     /** 4.1.3 (S4) - own history, newest first. */
     @GetMapping
     public PageResponse<AssessmentResponse> history(@AuthenticationPrincipal HamyarPrincipal principal,
+                                                    @PageableDefault(size = 20, sort = "createdAt",
+                                                            direction = Sort.Direction.DESC)
                                                     Pageable pageable) {
         return assessmentService.history(principal.id(), pageable);
     }

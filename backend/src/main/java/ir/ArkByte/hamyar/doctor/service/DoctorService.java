@@ -29,6 +29,8 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.location.domain.Address;
+import ir.ArkByte.hamyar.location.service.AddressService;
 
 /**
  * Doctor discovery and self-service profile (Sprint 3: 3.4.1-3.4.3, 3.4.6-3.4.8; FR-03).
@@ -49,16 +51,18 @@ public class DoctorService {
     private final SpecialtyRepository specialtyRepository;
     private final DoctorReviewRepository doctorReviewRepository;
     private final DoctorMapper doctorMapper;
+    private final AddressService addressService;
     private final Clock clock;
     private final ZoneId zone;
 
     public DoctorService(DoctorRepository doctorRepository, SpecialtyRepository specialtyRepository,
                          DoctorReviewRepository doctorReviewRepository, DoctorMapper doctorMapper,
-                         Clock clock, ZoneId zone) {
+                         AddressService addressService, Clock clock, ZoneId zone) {
         this.doctorRepository = doctorRepository;
         this.specialtyRepository = specialtyRepository;
         this.doctorReviewRepository = doctorReviewRepository;
         this.doctorMapper = doctorMapper;
+        this.addressService = addressService;
         this.clock = clock;
         this.zone = zone;
     }
@@ -66,14 +70,15 @@ public class DoctorService {
     /** Sprint 3: GET /doctors - VERIFIED doctors filtered by specialty, session type, name and day. */
     public PageResponse<DoctorProfileResponse> search(DoctorSearchParams params, Pageable pageable) {
         DoctorSearchParams filters = params == null
-                ? new DoctorSearchParams(null, null, null, null) : params;
+                ? new DoctorSearchParams(null, null, null, null, null, null, null) : params;
         LocalDate day = filters.date();
         Instant dayStart = day == null ? null : day.atStartOfDay(zone).toInstant();
         Instant dayEnd = day == null ? null : day.plusDays(1).atStartOfDay(zone).toInstant();
         String name = filters.name() == null || filters.name().isBlank() ? null : filters.name().trim();
 
         Page<Doctor> page = doctorRepository.searchVerified(filters.specialtyId(),
-                SlotTypes.of(filters.sessionType()), name, dayStart, dayEnd, clock.instant(), pageable);
+                SlotTypes.of(filters.sessionType()), name, dayStart, dayEnd, filters.provinceId(),
+                filters.cityId(), Address.keyOf(filters.district()), clock.instant(), pageable);
         return PageMapper.toPageResponse(page, doctor -> toProfile(doctor, null));
     }
 
@@ -136,6 +141,8 @@ public class DoctorService {
         Specialty specialty = specialtyRepository.findById(request.specialtyId())
                 .orElseThrow(() -> new ResourceNotFoundException("تخصص انتخاب‌شده وجود ندارد"));
         doctorMapper.applyProfileUpdate(doctor, request, specialty);
+        addressService.apply(doctor, request.address());
+        addressService.syncCoordinates(doctor);
         Doctor saved = doctorRepository.save(doctor);
         Rating rating = ratingOf(saved.getId());
         return doctorMapper.toOwnProfile(saved, rating.average(), rating.count(), null);

@@ -24,4 +24,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     /** API 2.1.1 / 3.1.1: {@code 409 BIZ-001} when the national id is already registered. */
     boolean existsByNationalId(String nationalId);
+
+    /** Phase 5: an access token may only act for an account that is still enabled. */
+    boolean existsByIdAndIsActiveTrue(Long id);
 }

@@ -29,7 +29,8 @@ public record RegisterRequest(
         String nationalId,
         @Pattern(regexp = "^0\\d{10}$") String phone,
         @NotNull RoleName role,
-        @Past LocalDate birthDate) {
+        @Past LocalDate birthDate,
+        @NotBlank(message = "the token of the verified e-mail is required") String signupToken) {
 
     /** Only PATIENT and ELDERLY are self-service roles. */
     @AssertTrue(message = "role must be PATIENT or ELDERLY")

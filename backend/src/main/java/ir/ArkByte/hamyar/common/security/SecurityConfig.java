@@ -20,6 +20,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.common.exception.ErrorCodes;
 import ir.ArkByte.hamyar.common.exception.ErrorResponse;
@@ -39,18 +40,33 @@ import tools.jackson.databind.ObjectMapper;
 public class SecurityConfig {
 
     private final JwtAccessTokenIssuer accessTokenIssuer;
+    private final AccessTokenStore accessTokenStore;
+    private final ActiveUserDirectory activeUserDirectory;
     private final Clock clock;
     private final ObjectMapper objectMapper;
     private final String allowedOrigin;
+    private final boolean allowCredentials;
 
-    public SecurityConfig(JwtAccessTokenIssuer accessTokenIssuer, Clock clock,
+    public SecurityConfig(JwtAccessTokenIssuer accessTokenIssuer,
+                          AccessTokenStore accessTokenStore,
+                          ActiveUserDirectory activeUserDirectory, Clock clock,
                           ObjectMapper objectMapper,
                           @Value("${hamyar.cors.allowed-origin:http://localhost:5173}")
-                          String allowedOrigin) {
+                          String allowedOrigin,
+                          @Value("${hamyar.cors.allow-credentials:true}") boolean allowCredentials) {
+        if (allowCredentials && "*".equals(allowedOrigin)) {
+            // Browsers reject `Access-Control-Allow-Origin: *` with credentials, and reflecting
+            // any origin while sending cookies/tokens is a cross-site request forgery enabler.
+            throw new IllegalStateException(
+                    "hamyar.cors.allowed-origin must not be * while credentials are allowed");
+        }
         this.accessTokenIssuer = accessTokenIssuer;
+        this.accessTokenStore = accessTokenStore;
+        this.activeUserDirectory = activeUserDirectory;
         this.clock = clock;
         this.objectMapper = objectMapper;
         this.allowedOrigin = allowedOrigin;
+        this.allowCredentials = allowCredentials;
     }
 
     /**
@@ -59,7 +75,8 @@ public class SecurityConfig {
      */
     @Bean
     public JwtAuthenticationFilter jwtAuthenticationFilter() {
-        return new JwtAuthenticationFilter(accessTokenIssuer, clock);
+        return new JwtAuthenticationFilter(accessTokenIssuer, accessTokenStore, activeUserDirectory,
+                clock);
     }
 
     @Bean
@@ -67,12 +84,30 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                // Only same-origin resources may load; the bundled page at "/" uses inline
+                // style and script, which JSON responses never reference.
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.deny())
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                        + "script-src 'self' 'unsafe-inline'; "
+                                        + "frame-ancestors 'none'")))
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
+                        // The bundled utility page that drives the three-step auth flows.
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/doctor/register",
-                                "/auth/login", "/auth/refresh").permitAll()
+                                "/auth/register/send-code", "/auth/register/verify-code",
+                                "/auth/password/send-code", "/auth/password/verify-code",
+                                "/auth/password/reset", "/auth/login", "/auth/refresh").permitAll()
+                        // A family contact has no account: it confirms or refuses by token (phase 4).
+                        .requestMatchers(HttpMethod.POST, "/contacts/verify", "/contacts/opt-out")
+                        .permitAll()
                         .requestMatchers(HttpMethod.GET, "/specialties").permitAll()
+                        // Geography reference used by the public doctor filters (phase 3.5).
+                        .requestMatchers(HttpMethod.GET, "/locations/provinces",
+                                "/locations/provinces/*/cities", "/locations/cities/*/districts").permitAll()
                         .requestMatchers("/doctors/me/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/doctors", "/doctors/nearby",
                                 "/doctors/*", "/doctors/*/slots", "/doctors/*/next-available",
@@ -98,7 +133,7 @@ public class SecurityConfig {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         configuration.setExposedHeaders(List.of("Location"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(allowCredentials);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;

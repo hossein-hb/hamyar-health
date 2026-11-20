@@ -3,7 +3,9 @@ package ir.ArkByte.hamyar.doctor.domain;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+import ir.ArkByte.hamyar.location.domain.Address;
 import ir.ArkByte.hamyar.user.domain.User;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,6 +18,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -54,8 +57,14 @@ public class Doctor {
     @Column(name = "bio", columnDefinition = "text")
     private String bio;
 
+    /** Legacy free-text address; kept so the existing API contract keeps working. */
     @Column(name = "clinic_address", columnDefinition = "text")
     private String clinicAddress;
+
+    /** Structured clinic address (phase 3.5); its coordinates feed the nearby search. */
+    @OneToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+    @JoinColumn(name = "address_id")
+    private Address address;
 
     @DecimalMin("-90.0")
     @DecimalMax("90.0")
@@ -88,6 +97,11 @@ public class Doctor {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /** Optimistic lock: concurrent profile edits surface as 409 instead of a lost update. */
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     protected Doctor() {
     }
@@ -163,6 +177,14 @@ public class Doctor {
         this.clinicAddress = clinicAddress;
     }
 
+    public Address getAddress() {
+        return address;
+    }
+
+    public void setAddress(Address address) {
+        this.address = address;
+    }
+
     public BigDecimal getLatitude() {
         return latitude;
     }
@@ -217,5 +239,9 @@ public class Doctor {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public long getVersion() {
+        return version;
     }
 }

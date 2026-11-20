@@ -50,6 +50,7 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
+import ir.ArkByte.hamyar.notification.service.FamilyNotificationService;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
 import ir.ArkByte.hamyar.reminder.domain.Reminder;
@@ -91,6 +92,7 @@ public class AppointmentService {
     private final ReminderMapper reminderMapper;
     private final MeetingUrlGenerator meetingUrlGenerator;
     private final NotificationService notificationService;
+    private final FamilyNotificationService familyNotificationService;
     private final SessionService sessionService;
     private final AuditService auditService;
     private final Clock clock;
@@ -106,6 +108,7 @@ public class AppointmentService {
                               ReminderMapper reminderMapper,
                               MeetingUrlGenerator meetingUrlGenerator,
                               NotificationService notificationService,
+                              FamilyNotificationService familyNotificationService,
                               SessionService sessionService,
                               AuditService auditService,
                               Clock clock, ZoneId zone) {
@@ -119,6 +122,7 @@ public class AppointmentService {
         this.reminderMapper = reminderMapper;
         this.meetingUrlGenerator = meetingUrlGenerator;
         this.notificationService = notificationService;
+        this.familyNotificationService = familyNotificationService;
         this.sessionService = sessionService;
         this.auditService = auditService;
         this.clock = clock;
@@ -488,6 +492,8 @@ public class AppointmentService {
                 NotificationType.APPOINTMENT_BOOKED, "نوبت جدید",
                 "نوبت جدیدی برای شما ثبت شد.", NotificationEntityType.APPOINTMENT,
                 appointment.getId());
+        // Phase 4: the same event reaches the eligible family contacts by email.
+        familyNotificationService.notifyAppointment(appointment, NotificationType.APPOINTMENT_BOOKED);
     }
 
     private void notifyBoth(Appointment appointment, NotificationType type, String title, String body) {
@@ -495,5 +501,6 @@ public class AppointmentService {
                 NotificationEntityType.APPOINTMENT, appointment.getId());
         notificationService.notify(appointment.getDoctor().getUser(), type, title, body,
                 NotificationEntityType.APPOINTMENT, appointment.getId());
+        familyNotificationService.notifyAppointment(appointment, type);
     }
 }

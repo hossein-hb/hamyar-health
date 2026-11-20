@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -26,6 +27,7 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
 
     /** API 3.5.4 / 3.5.9 / 3.5.10: the caller is the patient or the appointment's doctor. */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     @Query("""
             select a
               from Appointment a
@@ -38,9 +40,11 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
      * API 3.5.8 / 3.5.11 / 4.3.2: patient-scoped mutations (assessment sharing, reminder offsets,
      * review creation).
      */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     Optional<Appointment> findByIdAndPatientId(Long id, Long patientId);
 
     /** API 3.4.15 / 3.5.7-3.5.10: doctor-only access to one of their appointments. */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     @Query("""
             select a
               from Appointment a
@@ -54,6 +58,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
      * comma-separated list; {@code from}/{@code to} filter on {@code startAt}). Pass {@code null}
      * to disable a filter.
      */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     @Query("""
             select a
               from Appointment a
@@ -73,6 +78,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
      * converts the requested date into the {@code [dayStart, dayEnd)} window; pass {@code null} to
      * disable a filter.
      */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     @Query("""
             select a
               from Appointment a
@@ -115,5 +121,6 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
                                  @Param("endAt") Instant endAt);
 
     /** API 4.3.1: the appointment section of the personal data export. */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     List<Appointment> findByPatientIdOrderByStartAtDesc(Long patientId);
 }

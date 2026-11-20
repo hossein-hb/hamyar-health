@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 import org.springframework.stereotype.Component;
 
+import ir.ArkByte.hamyar.doctor.api.dto.AddressResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorOwnProfileResponse;
@@ -17,6 +18,7 @@ import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
+import ir.ArkByte.hamyar.location.domain.Address;
 
 /**
  * Stateless mappings of doctors, specialties and availability slots.
@@ -58,11 +60,12 @@ public class DoctorMapper {
                 doctor.getUser().getFullName(),
                 toSpecialty(doctor.getSpecialty()),
                 doctor.getBio(),
-                doctor.getClinicAddress(),
+                clinicAddressOf(doctor),
                 ratingAverage,
                 ratingCount,
                 doctor.isAcceptingBookings(),
-                distanceKm);
+                distanceKm,
+                toAddressResponse(doctor.getAddress()));
     }
 
     /** Profile of the logged-in doctor including verification and contact data. */
@@ -73,7 +76,7 @@ public class DoctorMapper {
                 doctor.getUser().getFullName(),
                 toSpecialty(doctor.getSpecialty()),
                 doctor.getBio(),
-                doctor.getClinicAddress(),
+                clinicAddressOf(doctor),
                 ratingAverage,
                 ratingCount,
                 doctor.isAcceptingBookings(),
@@ -84,7 +87,37 @@ public class DoctorMapper {
                 doctor.getVerifiedAt(),
                 doctor.getRejectionReason(),
                 doctor.getLatitude(),
-                doctor.getLongitude());
+                doctor.getLongitude(),
+                toAddressResponse(doctor.getAddress()));
+    }
+
+    /**
+     * The legacy {@code clinicAddress} string, now composed from the structured address when one
+     * exists, so old clients keep seeing a filled field. Falls back to the stored free text.
+     */
+    public String clinicAddressOf(Doctor doctor) {
+        Address address = doctor.getAddress();
+        if (address == null) {
+            return doctor.getClinicAddress();
+        }
+        String composed = address.toSingleLine();
+        return composed.isBlank() ? doctor.getClinicAddress() : composed;
+    }
+
+    /** Structured address projection; null when the doctor has none. */
+    public AddressResponse toAddressResponse(Address address) {
+        if (address == null) {
+            return null;
+        }
+        return new AddressResponse(
+                address.getCity() == null || address.getCity().getProvince() == null
+                        ? null : address.getCity().getProvince().getName(),
+                address.getCity() == null ? null : address.getCity().getName(),
+                address.getDistrict(),
+                address.getAddressLine(),
+                address.getPostalCode(),
+                address.getLatitude(),
+                address.getLongitude());
     }
 
     /**

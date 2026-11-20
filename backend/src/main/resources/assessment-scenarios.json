@@ -1,0 +1,62 @@
+[
+  {
+    "scenarioId": "AI-001",
+    "inputText": "از دیشب درد قفسه سینه و تپش قلب دارم",
+    "expectedSpecialtyId": 3,
+    "expectedEmergency": true
+  },
+  {
+    "scenarioId": "AI-002",
+    "inputText": "سردرد شدید و میگرن دارم که با نور بدتر می‌شود",
+    "expectedSpecialtyId": 4,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-003",
+    "inputText": "روی صورتم جوش زده و پوستم خارش دارد",
+    "expectedSpecialtyId": 5,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-004",
+    "inputText": "کمردرد و زانودرد دارم و نمی‌توانم راه بروم",
+    "expectedSpecialtyId": 6,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-005",
+    "inputText": "گلودرد و گرفتگی بینی دارم",
+    "expectedSpecialtyId": 7,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-006",
+    "inputText": "سوزش سر دل و درد معده بعد از غذا",
+    "expectedSpecialtyId": 8,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-007",
+    "inputText": "اضطراب و بی‌خوابی دارم",
+    "expectedSpecialtyId": 9,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-008",
+    "inputText": "تب و خستگی دارم",
+    "expectedSpecialtyId": 2,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-009",
+    "inputText": "برای چکاپ عمومی وقت می‌خواهم",
+    "expectedSpecialtyId": 1,
+    "expectedEmergency": false
+  },
+  {
+    "scenarioId": "AI-010",
+    "inputText": "کودکم تب دارد",
+    "expectedSpecialtyId": 10,
+    "expectedEmergency": false
+  }
+]

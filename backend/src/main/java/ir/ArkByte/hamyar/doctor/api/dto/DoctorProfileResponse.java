@@ -14,5 +14,6 @@ public record DoctorProfileResponse(
         BigDecimal ratingAverage,
         Long ratingCount,
         @JsonProperty("isAcceptingBookings") boolean isAcceptingBookings,
-        BigDecimal distanceKm) {
+        BigDecimal distanceKm,
+        AddressResponse address) {
 }

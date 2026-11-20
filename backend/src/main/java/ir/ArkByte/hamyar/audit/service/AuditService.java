@@ -1,10 +1,8 @@
 package ir.ArkByte.hamyar.audit.service;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-
-import javax.sql.DataSource;
-
+import org.hibernate.dialect.Dialect;
+import org.hibernate.dialect.PostgreSQLDialect;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -12,6 +10,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 
 /**
  * Application side of the audit trail.
@@ -37,12 +36,12 @@ public class AuditService {
     private static final Logger log = LoggerFactory.getLogger(AuditService.class);
 
     private final EntityManager entityManager;
-    private final DataSource dataSource;
+    private final EntityManagerFactory entityManagerFactory;
     private volatile Boolean postgres;
 
-    public AuditService(EntityManager entityManager, DataSource dataSource) {
+    public AuditService(EntityManager entityManager, EntityManagerFactory entityManagerFactory) {
         this.entityManager = entityManager;
-        this.dataSource = dataSource;
+        this.entityManagerFactory = entityManagerFactory;
     }
 
     /**
@@ -65,8 +64,11 @@ public class AuditService {
     }
 
     /**
-     * Database audit triggers and {@code set_config} are PostgreSQL-specific. The check is cached
-     * because it opens one connection per JVM, not per call.
+     * Database audit triggers and {@code set_config} are PostgreSQL-specific.
+     *
+     * <p>Detected from the Hibernate dialect instead of opening a JDBC connection, and cached for
+     * the life of the JVM: the previous version borrowed a pooled connection on every call, which
+     * put a database round trip on each sensitive write even after the result was known.</p>
      */
     private boolean isPostgres() {
         Boolean cached = postgres;
@@ -74,12 +76,13 @@ public class AuditService {
             return cached;
         }
         boolean detected = false;
-        try (Connection connection = dataSource.getConnection()) {
-            detected = connection.getMetaData().getDatabaseProductName()
-                    .toLowerCase(java.util.Locale.ROOT)
-                    .contains("postgres");
-        } catch (SQLException exception) {
-            log.debug("cannot detect the database product; audit actor will not be recorded", exception);
+        try {
+            SessionFactoryImplementor sessionFactory =
+                    entityManagerFactory.unwrap(SessionFactoryImplementor.class);
+            Dialect dialect = sessionFactory.getJdbcServices().getJdbcEnvironment().getDialect();
+            detected = dialect instanceof PostgreSQLDialect;
+        } catch (RuntimeException exception) {
+            log.debug("cannot detect the database dialect; audit actor will not be recorded", exception);
         }
         postgres = detected;
         return detected;

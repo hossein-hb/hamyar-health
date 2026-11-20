@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -18,6 +19,7 @@ import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
 public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long> {
 
     /** API 4.3.3: public reviews of a doctor, approved only; newest first via the pageable sort. */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user"})
     @Query("""
             select r
               from DoctorReview r
@@ -30,6 +32,7 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
      * API 3.7.7: moderation queue; {@code isApproved} is optional (pass {@code null} for both
      * states).
      */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user"})
     @Query("""
             select r
               from DoctorReview r
@@ -41,6 +44,7 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
     boolean existsByAppointmentId(Long appointmentId);
 
     /** API 4.3.4: only the author may delete their review. */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user"})
     Optional<DoctorReview> findByIdAndPatientId(Long id, Long patientId);
 
     /**

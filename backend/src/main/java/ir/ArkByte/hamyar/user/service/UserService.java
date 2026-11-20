@@ -24,6 +24,7 @@ import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.notification.api.dto.FamilyContactResponse;
 import ir.ArkByte.hamyar.notification.api.dto.NotificationResponse;
+import ir.ArkByte.hamyar.notification.repository.FamilyContactRepository;
 import ir.ArkByte.hamyar.notification.service.FamilyContactService;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
@@ -62,6 +63,7 @@ public class UserService {
     private final AppointmentRepository appointmentRepository;
     private final AiAssessmentRepository assessmentRepository;
     private final BookingProposalRepository proposalRepository;
+    private final FamilyContactRepository familyContactRepository;
     private final FamilyContactService familyContactService;
     private final NotificationService notificationService;
     private final PasswordEncoder passwordEncoder;
@@ -77,6 +79,7 @@ public class UserService {
                        ReminderRepository reminderRepository, AppointmentRepository appointmentRepository,
                        AiAssessmentRepository assessmentRepository,
                        BookingProposalRepository proposalRepository,
+                       FamilyContactRepository familyContactRepository,
                        FamilyContactService familyContactService,
                        NotificationService notificationService, PasswordEncoder passwordEncoder,
                        UserMapper userMapper, ReminderMapper reminderMapper,
@@ -90,6 +93,7 @@ public class UserService {
         this.appointmentRepository = appointmentRepository;
         this.assessmentRepository = assessmentRepository;
         this.proposalRepository = proposalRepository;
+        this.familyContactRepository = familyContactRepository;
         this.familyContactService = familyContactService;
         this.notificationService = notificationService;
         this.passwordEncoder = passwordEncoder;
@@ -160,6 +164,10 @@ public class UserService {
         boolean hasMedicalFootprint = doctorRepository.findByUserId(userId).isPresent()
                 || !appointmentRepository.findByPatientIdOrderByStartAtDesc(userId).isEmpty();
         if (!hasMedicalFootprint) {
+            // Deleted explicitly, before the account: family contacts own consent, settings and the
+            // delivery log, and removing them here keeps the behaviour independent of whether the
+            // schema was created by Flyway (ON DELETE CASCADE) or by Hibernate in tests.
+            familyContactRepository.deleteAll(familyContactRepository.findByUserId(userId));
             userRepository.delete(user);
             return;
         }

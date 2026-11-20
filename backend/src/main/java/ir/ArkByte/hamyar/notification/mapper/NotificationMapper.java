@@ -39,13 +39,48 @@ public class NotificationMapper {
                 setting.isIncludeDetails());
     }
 
-    /** Builds a new contact; the owner is a mandatory entity field. */
+    /**
+     * Builds a new contact; the owner is a mandatory entity field.
+     *
+     * <p>The caller normalises the email first ({@code ck_family_contact_email} requires lower
+     * case).</p>
+     */
     public FamilyContact toNewContact(FamilyContactRequest request, User user) {
         FamilyContact contact = new FamilyContact(user, request.fullName());
         contact.setRelationship(request.relationship());
         contact.setPhone(request.phone());
         contact.setEmail(request.email());
         return contact;
+    }
+
+    /**
+     * Aligns the consent timestamps with a successful verification (phase 4).
+     *
+     * <p>The owner's enable flag and the contact's confirmation are both required, so consent is
+     * recorded only while the contact is enabled; a verified but disabled contact keeps no live
+     * consent.</p>
+     */
+    public void alignConsentAfterVerification(NotificationSetting setting, Instant now) {
+        if (setting == null) {
+            return;
+        }
+        if (setting.isEnabled() && !setting.isConsentGiven()) {
+            setting.setConsentGiven(true);
+            setting.setConsentGivenAt(now);
+            setting.setConsentRevokedAt(null);
+        }
+    }
+
+    /** Withdraws the consent of a contact that opted out (phase 4). */
+    public void revokeConsent(NotificationSetting setting, Instant now) {
+        if (setting == null) {
+            return;
+        }
+        setting.setEnabled(false);
+        if (setting.isConsentGiven()) {
+            setting.setConsentGiven(false);
+            setting.setConsentRevokedAt(now);
+        }
     }
 
     /** Builds the settings row of a new contact and records consent when it starts enabled. */
@@ -104,6 +139,7 @@ public class NotificationMapper {
                 contact.getRelationship(),
                 contact.getPhone(),
                 contact.getEmail(),
+                contact.getVerificationStatus(),
                 setting == null ? null : toSettingsResponse(setting));
     }
 

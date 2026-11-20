@@ -6,6 +6,11 @@ import org.springframework.http.HttpStatus;
 public class AccountDisabledException extends ApiException {
 
     public AccountDisabledException() {
-        super(HttpStatus.UNAUTHORIZED, ErrorCodes.ACCOUNT_DISABLED, "این حساب کاربری غیرفعال است");
+        this("این حساب کاربری غیرفعال است");
+    }
+
+    /** Same 401 AUTH-004, with the reason the account may not sign in (e.g. pending approval). */
+    public AccountDisabledException(String message) {
+        super(HttpStatus.UNAUTHORIZED, ErrorCodes.ACCOUNT_DISABLED, message);
     }
 }

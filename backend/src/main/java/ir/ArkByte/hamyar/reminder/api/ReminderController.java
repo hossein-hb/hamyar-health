@@ -3,6 +3,7 @@ package ir.ArkByte.hamyar.reminder.api;
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -50,7 +51,8 @@ public class ReminderController {
     /** 2.2.2 (S2) - own reminders; drafts and rejected rows are excluded upstream. */
     @GetMapping
     public PageResponse<ReminderResponse> list(@AuthenticationPrincipal HamyarPrincipal principal,
-                                               @ModelAttribute ReminderFilterParams params,
+                                               @Valid @ModelAttribute ReminderFilterParams params,
+                                               @PageableDefault(size = 20, sort = "remindAt")
                                                Pageable pageable) {
         return reminderService.list(principal.id(), params, pageable);
     }

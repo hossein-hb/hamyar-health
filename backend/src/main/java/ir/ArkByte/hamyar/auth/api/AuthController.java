@@ -12,13 +12,25 @@ import ir.ArkByte.hamyar.auth.api.dto.AuthTokensResponse;
 import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LoginRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LogoutRequest;
+import ir.ArkByte.hamyar.auth.api.dto.MessageResponse;
+import ir.ArkByte.hamyar.auth.api.dto.OtpTokenResponse;
 import ir.ArkByte.hamyar.auth.api.dto.RefreshTokenRequest;
 import ir.ArkByte.hamyar.auth.api.dto.RegisterRequest;
+import ir.ArkByte.hamyar.auth.api.dto.ResetPasswordRequest;
+import ir.ArkByte.hamyar.auth.api.dto.SendOtpRequest;
+import ir.ArkByte.hamyar.auth.api.dto.VerifyOtpRequest;
 import ir.ArkByte.hamyar.auth.service.AuthService;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import jakarta.validation.Valid;
 
-/** Registration and session endpoints (Sprint 2: 2.1.1-2.1.4; Sprint 3: 3.1.1). */
+/**
+ * Registration, password reset and session endpoints (Sprint 2: 2.1.1-2.1.4; Sprint 3: 3.1.1).
+ *
+ * <p>Registration is three steps: {@code register/send-code} mails a code to the address,
+ * {@code register/verify-code} exchanges the matching code for a short-lived token, and
+ * {@code register} (or {@code doctor/register}) writes the account once that token is presented.
+ * The password reset repeats the same shape under {@code password/}.</p>
+ */
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
@@ -29,18 +41,51 @@ public class AuthController {
         this.authService = authService;
     }
 
-    /** 2.1.1 (S2) - register a patient or elderly user; returns tokens. */
+    /** Step 1 of 3 (2.1.1) - request the verification code; returns the request token. */
+    @PostMapping("/register/send-code")
+    public OtpTokenResponse sendRegistrationCode(@Valid @RequestBody SendOtpRequest request) {
+        return authService.sendRegistrationCode(request);
+    }
+
+    /** Step 2 of 3 (2.1.1) - verify the code; returns the sign-up token. */
+    @PostMapping("/register/verify-code")
+    public OtpTokenResponse verifyRegistrationCode(@Valid @RequestBody VerifyOtpRequest request) {
+        return authService.verifyRegistrationCode(request);
+    }
+
+    /** Step 3 of 3 (2.1.1) - register a patient or elderly user; returns tokens. */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public AuthTokensResponse register(@Valid @RequestBody RegisterRequest request) {
         return authService.register(request);
     }
 
-    /** 3.1.1 (S3) - register a doctor; the profile starts PENDING. */
+    /**
+     * Step 3 of 3 (3.1.1) - register a doctor; the profile starts PENDING, so no tokens are issued
+     * and the body only confirms that the admin must approve the account.
+     */
     @PostMapping("/doctor/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public AuthTokensResponse registerDoctor(@Valid @RequestBody DoctorRegisterRequest request) {
+    public MessageResponse registerDoctor(@Valid @RequestBody DoctorRegisterRequest request) {
         return authService.registerDoctor(request);
+    }
+
+    /** Step 1 of 3 of the password reset - request the code; returns the request token. */
+    @PostMapping("/password/send-code")
+    public OtpTokenResponse sendPasswordResetCode(@Valid @RequestBody SendOtpRequest request) {
+        return authService.sendPasswordResetCode(request);
+    }
+
+    /** Step 2 of 3 of the password reset - verify the code; returns the reset token. */
+    @PostMapping("/password/verify-code")
+    public OtpTokenResponse verifyPasswordResetCode(@Valid @RequestBody VerifyOtpRequest request) {
+        return authService.verifyPasswordResetCode(request);
+    }
+
+    /** Step 3 of 3 of the password reset - store the new password. */
+    @PostMapping("/password/reset")
+    public MessageResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        return authService.resetPassword(request);
     }
 
     /** 2.1.2 (S2) - login with the five-failure lock-out. */
