@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,14 +45,14 @@ public class DoctorController {
 
     /** 3.4.2 (S3) - search VERIFIED doctors; public. */
     @GetMapping
-    public PageResponse<DoctorProfileResponse> search(@ModelAttribute DoctorSearchParams params,
-                                                      Pageable pageable) {
+    public PageResponse<DoctorProfileResponse> search(@Valid @ModelAttribute DoctorSearchParams params,
+                                                      @PageableDefault(size = 20) Pageable pageable) {
         return doctorService.search(params, pageable);
     }
 
     /** 3.4.6 (S3) - VERIFIED doctors within a radius, by distance; public. */
     @GetMapping("/nearby")
-    public List<DoctorProfileResponse> nearby(@ModelAttribute DoctorNearbyParams params) {
+    public List<DoctorProfileResponse> nearby(@Valid @ModelAttribute DoctorNearbyParams params) {
         return doctorService.nearby(params);
     }
 
@@ -78,7 +79,7 @@ public class DoctorController {
             @RequestParam(required = false) AppointmentStatus status,
             @RequestParam(required = false) ConsultationType sessionType,
             @RequestParam(required = false) LocalDate date,
-            Pageable pageable) {
+            @PageableDefault(size = 20, sort = "startAt") Pageable pageable) {
         return appointmentService.listForDoctor(principal.id(), status, sessionType, date, pageable);
     }
 

@@ -24,5 +24,6 @@ public record DoctorOwnProfileResponse(
         Instant verifiedAt,
         String rejectionReason,
         BigDecimal latitude,
-        BigDecimal longitude) {
+        BigDecimal longitude,
+        AddressResponse address) {
 }

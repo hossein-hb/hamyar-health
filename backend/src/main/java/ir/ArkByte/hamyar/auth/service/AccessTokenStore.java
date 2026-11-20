@@ -1,0 +1,59 @@
+package ir.ArkByte.hamyar.auth.service;
+
+import java.time.Duration;
+import java.util.Set;
+
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Server-side registry of every issued access token.
+ *
+ * <p>The access token is still a signed, self-contained JWT, but its lifetime is bounded twice: by
+ * the {@code exp} claim and by this Redis entry. The authentication filter accepts a token only
+ * while its entry exists, which makes a session revocable before those fifteen minutes are over
+ * (logout of one token, or every token of an account after a password reset).</p>
+ *
+ * <p>Refresh tokens are <em>not</em> kept here; their SHA-256 hash is stored in the database by
+ * {@code refresh_tokens}.</p>
+ */
+@Component
+public class AccessTokenStore {
+
+    private static final String TOKEN_PREFIX = "hamyar:auth:access:";
+    private static final String USER_PREFIX = "hamyar:auth:access:user:";
+
+    private final StringRedisTemplate redis;
+
+    public AccessTokenStore(StringRedisTemplate redis) {
+        this.redis = redis;
+    }
+
+    /** Records one issued token for the account, expiring with the JWT itself. */
+    public void store(String token, Long userId) {
+        Duration ttl = Duration.ofSeconds(JwtAccessTokenIssuer.ACCESS_TOKEN_TTL_SECONDS);
+        redis.opsForValue().set(TOKEN_PREFIX + token, String.valueOf(userId), ttl);
+        String userKey = USER_PREFIX + userId;
+        redis.opsForSet().add(userKey, token);
+        redis.expire(userKey, ttl);
+    }
+
+    /** Whether this exact token is still live. */
+    public boolean isActive(String token) {
+        return token != null && !token.isBlank()
+                && Boolean.TRUE.equals(redis.hasKey(TOKEN_PREFIX + token));
+    }
+
+    /** Revokes every live access token of the account, e.g. after a password reset. */
+    public void revokeAllForUser(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        String userKey = USER_PREFIX + userId;
+        Set<String> tokens = redis.opsForSet().members(userKey);
+        if (tokens != null && !tokens.isEmpty()) {
+            redis.delete(tokens.stream().map(token -> TOKEN_PREFIX + token).toList());
+        }
+        redis.delete(userKey);
+    }
+}

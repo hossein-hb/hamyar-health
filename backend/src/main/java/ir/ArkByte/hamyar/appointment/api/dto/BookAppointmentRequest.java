@@ -28,4 +28,14 @@ public record BookAppointmentRequest(
     public boolean isShareSummaryConsistent() {
         return !Boolean.TRUE.equals(shareSummaryWithDoctor) || assessmentId != null;
     }
+
+    /** At most ten offsets; each must be 1…43200 minutes before the visit (checked per element). */
+    @AssertTrue(message = "at most 10 reminder offsets are allowed")
+    @JsonIgnore
+    public boolean isReminderOffsetCountAllowed() {
+        return reminderOffsetsMinutes == null || reminderOffsetsMinutes.size() <= MAX_REMINDER_OFFSETS;
+    }
+
+    /** Maximum number of reminder offsets of one appointment. */
+    public static final int MAX_REMINDER_OFFSETS = 10;
 }

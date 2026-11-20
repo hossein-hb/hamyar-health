@@ -1,6 +1,5 @@
 package ir.ArkByte.hamyar.doctor.api;
 
-import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -9,6 +8,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -66,10 +66,9 @@ public class AvailabilitySlotController {
     @GetMapping("/me/slots")
     @PreAuthorize("hasRole('DOCTOR')")
     public List<DoctorSlotResponse> ownSlots(@AuthenticationPrincipal HamyarPrincipal principal,
-                                             @RequestParam(required = false) LocalDate from,
-                                             @RequestParam(required = false) LocalDate to,
+                                             @Valid @ModelAttribute SlotQueryParams params,
                                              @RequestParam(defaultValue = "false") boolean onlyOpen) {
-        return slotService.listOwnSlots(principal.id(), new SlotQueryParams(from, to, null), onlyOpen);
+        return slotService.listOwnSlots(principal.id(), params, onlyOpen);
     }
 
     /** 3.4.12 (S3) - partial slot edit. */
@@ -93,10 +92,8 @@ public class AvailabilitySlotController {
     /** 3.4.4 (S3) - open future slots of a doctor; public and without the meeting URL. */
     @GetMapping("/{id}/slots")
     public List<SlotResponse> publicSlots(@PathVariable("id") Long doctorId,
-                                          @RequestParam(required = false) LocalDate from,
-                                          @RequestParam(required = false) LocalDate to,
-                                          @RequestParam(required = false) ConsultationType sessionType) {
-        return slotService.listPublicSlots(doctorId, new SlotQueryParams(from, to, sessionType));
+                                          @Valid @ModelAttribute SlotQueryParams params) {
+        return slotService.listPublicSlots(doctorId, params);
     }
 
     /** 3.4.5 (S3) - earliest open slot of the type, or 204 when none exists. */

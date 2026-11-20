@@ -20,9 +20,16 @@ import ir.ArkByte.hamyar.auth.api.dto.AuthTokensResponse;
 import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LoginRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LogoutRequest;
+import ir.ArkByte.hamyar.auth.api.dto.MessageResponse;
+import ir.ArkByte.hamyar.auth.api.dto.OtpTokenResponse;
 import ir.ArkByte.hamyar.auth.api.dto.RefreshTokenRequest;
 import ir.ArkByte.hamyar.auth.api.dto.RegisterRequest;
+import ir.ArkByte.hamyar.auth.api.dto.ResetPasswordRequest;
+import ir.ArkByte.hamyar.auth.api.dto.SendOtpRequest;
+import ir.ArkByte.hamyar.auth.api.dto.VerifyOtpRequest;
 import ir.ArkByte.hamyar.auth.mapper.AuthMapper;
+import ir.ArkByte.hamyar.auth.otp.OtpScope;
+import ir.ArkByte.hamyar.auth.otp.OtpService;
 import ir.ArkByte.hamyar.common.exception.AccountDisabledException;
 import ir.ArkByte.hamyar.common.exception.AccountLockedException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
@@ -30,9 +37,11 @@ import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
 import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.location.service.AddressService;
 import ir.ArkByte.hamyar.user.domain.RefreshToken;
 import ir.ArkByte.hamyar.user.domain.Role;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -46,10 +55,17 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 /**
  * Registration, login, token rotation and logout (Sprint 2: 2.1.1-2.1.4; Sprint 3: 3.1.1).
  *
+ * <p>Registration and the password reset are three-step flows, mirrored from the auth service of the
+ * project: the e-mail receives a short-lived code kept in Redis, the matching code is exchanged for
+ * a short-lived token, and that token unlocks the step that finally writes the account (or the new
+ * password). A patient or an elderly user is signed in at the end of the flow; a doctor is not,
+ * because the profile waits for the admin's verification (ERD D31).</p>
+ *
  * <p>Security rules implemented here come from ERD D15, D16 and D30: passwords are BCrypt hashes,
  * the national id is normalised to ASCII and never returned, five consecutive failures lock the
  * account for 15 minutes, and only the SHA-256 hash of a refresh token is stored so logout and
- * rotation can revoke it server-side.</p>
+ * rotation can revoke it server-side. Access tokens are additionally registered in Redis, so they
+ * can be revoked before their 15-minute lifetime ends.</p>
  */
 @Service
 public class AuthService {
@@ -73,15 +89,19 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthMapper authMapper;
     private final JwtAccessTokenIssuer accessTokenIssuer;
+    private final AccessTokenStore accessTokenStore;
+    private final OtpService otpService;
     private final AuditService auditService;
+    private final AddressService addressService;
     private final Clock clock;
 
     public AuthService(UserRepository userRepository, RoleRepository roleRepository,
                        UserPreferenceRepository userPreferenceRepository, DoctorRepository doctorRepository,
                        SpecialtyRepository specialtyRepository, RefreshTokenRepository refreshTokenRepository,
                        PasswordEncoder passwordEncoder, AuthMapper authMapper,
-                       JwtAccessTokenIssuer accessTokenIssuer, AuditService auditService,
-                       Clock clock) {
+                       JwtAccessTokenIssuer accessTokenIssuer, AccessTokenStore accessTokenStore,
+                       OtpService otpService, AuditService auditService,
+                       AddressService addressService, Clock clock) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.userPreferenceRepository = userPreferenceRepository;
@@ -91,14 +111,45 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.authMapper = authMapper;
         this.accessTokenIssuer = accessTokenIssuer;
+        this.accessTokenStore = accessTokenStore;
+        this.otpService = otpService;
         this.auditService = auditService;
+        this.addressService = addressService;
         this.clock = clock;
     }
 
-    /** Sprint 2: POST /auth/register - a PATIENT or ELDERLY account, auto-logged in. */
+    /**
+     * First step of registration: mails a code to an address that is not registered yet and returns
+     * the short-lived token of this request.
+     */
+    public OtpTokenResponse sendRegistrationCode(SendOtpRequest request) {
+        String email = normalizeEmail(request.email());
+        if (userRepository.existsByEmail(email)) {
+            throw ConflictException.duplicate("این ایمیل قبلاً ثبت شده است");
+        }
+        return otpService.sendCode(email, OtpScope.REGISTRATION);
+    }
+
+    /**
+     * Second step of registration: a matching code is exchanged for the token that unlocks the
+     * account form.
+     */
+    public OtpTokenResponse verifyRegistrationCode(VerifyOtpRequest request) {
+        String email = normalizeEmail(request.email());
+        String token = otpService.verifyCode(email, request.code(), request.requestToken(),
+                OtpScope.REGISTRATION);
+        return new OtpTokenResponse(token, "کد تایید شد؛ اطلاعات حساب را تکمیل کنید");
+    }
+
+    /**
+     * Third step of registration: a PATIENT or ELDERLY account, auto-logged in. The e-mail must
+     * carry the token of the verified code; the token is consumed once the account is written.
+     */
     @Transactional
     public AuthTokensResponse register(RegisterRequest request) {
         String email = normalizeEmail(request.email());
+        otpService.requireToken(email, request.signupToken(), OtpScope.REGISTRATION);
+
         String nationalId = normalizeDigits(request.nationalId());
         rejectDuplicateIdentity(email, nationalId);
 
@@ -107,22 +158,29 @@ public class AuthService {
         // The mapper persists the e-mail it receives, so the normalized form must be passed on.
         RegisterRequest normalizedRequest = new RegisterRequest(email, request.password(),
                 request.fullName(), nationalId, normalizeDigits(request.phone()), request.role(),
-                request.birthDate());
+                request.birthDate(), request.signupToken());
         AuthMapper.NewAccount account = authMapper.toNewUser(normalizedRequest, role,
                 passwordEncoder.encode(request.password()), nationalId,
                 normalizeDigits(request.phone()));
+        account.user().setPasswordChangedAt(clock.instant());
         User user = userRepository.save(account.user());
         userPreferenceRepository.save(account.preference());
 
         Instant now = clock.instant();
         auditService.recordActor(user.getId());
+        otpService.consumeToken(email, request.signupToken(), OtpScope.REGISTRATION);
         return issueTokens(user, now);
     }
 
-    /** Sprint 3: POST /auth/doctor/register - the profile starts PENDING (ERD D31). */
+    /**
+     * Third step of registration of a doctor: the profile starts PENDING (ERD D31) and no session is
+     * issued - the response only says that the admin must approve the account first.
+     */
     @Transactional
-    public AuthTokensResponse registerDoctor(DoctorRegisterRequest request) {
+    public MessageResponse registerDoctor(DoctorRegisterRequest request) {
         String email = normalizeEmail(request.email());
+        otpService.requireToken(email, request.signupToken(), OtpScope.REGISTRATION);
+
         String nationalId = normalizeDigits(request.nationalId());
         rejectDuplicateIdentity(email, nationalId);
         if (doctorRepository.existsByLicenseNumber(request.licenseNumber())) {
@@ -138,14 +196,64 @@ public class AuthService {
                 nationalId, role);
         user.setPhone(normalizeDigits(request.phone()));
         user.setBirthDate(request.birthDate());
+        user.setPasswordChangedAt(clock.instant());
         user = userRepository.save(user);
         userPreferenceRepository.save(new UserPreference(user));
 
         Doctor doctor = authMapper.toNewDoctor(request, user, specialty);
+        addressService.apply(doctor, request.address());
+        addressService.syncCoordinates(doctor);
         doctorRepository.save(doctor);
 
         auditService.recordActor(user.getId());
-        return issueTokens(user, clock.instant());
+        otpService.consumeToken(email, request.signupToken(), OtpScope.REGISTRATION);
+
+        return new MessageResponse(
+                "اطلاعات شما ثبت شد؛ حساب پزشکی شما پس از تایید مدیر فعال و در جست‌وجو نمایش داده می‌شود.");
+    }
+
+    /** First step of the password reset: mails a code to a registered address. */
+    public OtpTokenResponse sendPasswordResetCode(SendOtpRequest request) {
+        String email = normalizeEmail(request.email());
+        if (!userRepository.existsByEmail(email)) {
+            throw new ResourceNotFoundException("کاربری با این ایمیل یافت نشد");
+        }
+        return otpService.sendCode(email, OtpScope.PASSWORD_RESET);
+    }
+
+    /** Second step of the password reset: a matching code is exchanged for the reset token. */
+    public OtpTokenResponse verifyPasswordResetCode(VerifyOtpRequest request) {
+        String email = normalizeEmail(request.email());
+        String token = otpService.verifyCode(email, request.code(), request.requestToken(),
+                OtpScope.PASSWORD_RESET);
+        return new OtpTokenResponse(token, "کد تایید شد؛ رمز عبور جدید را وارد کنید");
+    }
+
+    /**
+     * Last step of the password reset: stores the new hash, clears the lock-out counters, revokes
+     * every refresh token (database) and every access token (Redis) of the account.
+     */
+    @Transactional
+    public MessageResponse resetPassword(ResetPasswordRequest request) {
+        String email = normalizeEmail(request.email());
+        otpService.requireToken(email, request.token(), OtpScope.PASSWORD_RESET);
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("کاربری با این ایمیل یافت نشد"));
+
+        Instant now = clock.instant();
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setPasswordChangedAt(now);
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+        userRepository.save(user);
+
+        auditService.recordActor(user.getId());
+        refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+        accessTokenStore.revokeAllForUser(user.getId());
+        otpService.consumeToken(email, request.token(), OtpScope.PASSWORD_RESET);
+
+        return new MessageResponse("رمز عبور با موفقیت تغییر کرد");
     }
 
     /** Sprint 2: POST /auth/login - lock-out after five failures (ERD D16). */
@@ -164,6 +272,12 @@ public class AuthService {
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             registerFailedAttempt(user, now);
             throw new InvalidCredentialsException();
+        }
+        // A doctor profile is only usable once an admin verified it (ERD D31). The check runs after
+        // the password, so it never tells a stranger that this address is a doctor.
+        if (user.getRole().getName() == RoleName.DOCTOR && !isVerifiedDoctor(user)) {
+            throw new AccountDisabledException(
+                    "حساب پزشکی شما هنوز تایید نشده است؛ پس از تایید مدیر می‌توانید وارد شوید");
         }
 
         user.setFailedLoginAttempts(0);
@@ -238,8 +352,16 @@ public class AuthService {
         userRepository.save(user);
     }
 
+    /** A doctor may sign in only while the admin keeps the profile verified. */
+    private boolean isVerifiedDoctor(User user) {
+        return doctorRepository.findByUserId(user.getId())
+                .map(doctor -> doctor.getVerificationStatus() == DoctorVerificationStatus.VERIFIED)
+                .orElse(false);
+    }
+
     private AuthTokensResponse issueTokens(User user, Instant now) {
         String accessToken = accessTokenIssuer.issue(user, now);
+        accessTokenStore.store(accessToken, user.getId());
         String rawRefreshToken = newRefreshToken();
         RefreshToken stored = new RefreshToken(user, hash(rawRefreshToken), now.plus(REFRESH_TOKEN_TTL));
         refreshTokenRepository.save(stored);

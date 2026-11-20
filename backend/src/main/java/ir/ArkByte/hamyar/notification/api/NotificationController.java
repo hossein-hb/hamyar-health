@@ -1,6 +1,8 @@
 package ir.ArkByte.hamyar.notification.api;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +34,8 @@ public class NotificationController {
     @GetMapping
     public PageResponse<NotificationResponse> feed(@AuthenticationPrincipal HamyarPrincipal principal,
                                                    @RequestParam(defaultValue = "false") boolean unreadOnly,
+                                                   @PageableDefault(size = 20, sort = "createdAt",
+                                                           direction = Sort.Direction.DESC)
                                                    Pageable pageable) {
         return notificationService.feed(principal.id(), unreadOnly, pageable);
     }

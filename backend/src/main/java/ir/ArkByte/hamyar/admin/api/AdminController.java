@@ -3,6 +3,8 @@ package ir.ArkByte.hamyar.admin.api;
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -46,7 +48,9 @@ public class AdminController {
     /** 3.7.1 (S3) - the doctor verification queue. */
     @GetMapping("/doctors")
     public PageResponse<AdminDoctorSummaryResponse> doctors(
-            @RequestParam(required = false) DoctorVerificationStatus status, Pageable pageable) {
+            @RequestParam(required = false) DoctorVerificationStatus status,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
         return adminService.doctors(status, pageable);
     }
 
@@ -92,7 +96,9 @@ public class AdminController {
     /** 3.7.7 (S3) - the review moderation queue. */
     @GetMapping("/reviews")
     public PageResponse<AdminReviewSummaryResponse> reviews(
-            @RequestParam(required = false) Boolean isApproved, Pageable pageable) {
+            @RequestParam(required = false) Boolean isApproved,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
         return adminService.reviews(isApproved, pageable);
     }
 

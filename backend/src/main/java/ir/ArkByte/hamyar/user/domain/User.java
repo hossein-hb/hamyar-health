@@ -77,8 +77,9 @@ public class User {
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
+    // Set by the caller from its injected Clock (AuthService), so tests can pin the instant.
     @Column(name = "password_changed_at", nullable = false)
-    private Instant passwordChangedAt = Instant.now();  // DB default now()
+    private Instant passwordChangedAt;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

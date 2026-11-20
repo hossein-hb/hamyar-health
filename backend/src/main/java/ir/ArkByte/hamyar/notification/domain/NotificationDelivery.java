@@ -19,7 +19,11 @@ import jakarta.validation.constraints.Size;
 import org.hibernate.annotations.CreationTimestamp;
 
 /**
- * Append-style log of outbound notifications sent to family contacts; table {@code notification_deliveries}.
+ * Append-style log of outbound email attempts to family contacts; table
+ * {@code notification_deliveries}.
+ *
+ * <p>One row per attempt. The reminder link is optional: verification, test and appointment
+ * messages have no reminder, and their type is stored in {@link #notificationType} instead.</p>
  */
 @Entity
 @Table(name = "notification_deliveries")
@@ -30,9 +34,8 @@ public class NotificationDelivery {
     @Column(name = "id", nullable = false)
     private Long id;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false) // DB: ON DELETE CASCADE
-    @JoinColumn(name = "reminder_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE CASCADE; null for non-reminder messages
+    @JoinColumn(name = "reminder_id")
     private Reminder reminder;
 
     @NotNull
@@ -59,6 +62,15 @@ public class NotificationDelivery {
     @Column(name = "last_attempt_at")
     private Instant lastAttemptAt;
 
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "notification_type", nullable = false, length = 30)
+    private DeliveryType notificationType = DeliveryType.REMINDER;
+
+    @Size(max = 254)
+    @Column(name = "recipient_email", length = 254)
+    private String recipientEmail;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -66,10 +78,27 @@ public class NotificationDelivery {
     protected NotificationDelivery() {
     }
 
-    public NotificationDelivery(Reminder reminder, FamilyContact familyContact, NotificationChannel channel) {
+    public NotificationDelivery(Reminder reminder, FamilyContact familyContact,
+                                NotificationChannel channel) {
         this.reminder = reminder;
         this.familyContact = familyContact;
         this.channel = channel;
+    }
+
+    /** A message that is not tied to a reminder (verification, test, appointment events). */
+    public NotificationDelivery(FamilyContact familyContact, DeliveryType notificationType) {
+        this.familyContact = familyContact;
+        this.channel = NotificationChannel.EMAIL;
+        this.notificationType = notificationType;
+        this.recipientEmail = familyContact.getEmail();
+    }
+
+    /** Records one attempt: success or a reason, bumping the counter and the timestamp. */
+    public void recordAttempt(boolean sent, String reason, Instant now) {
+        this.attemptCount = this.attemptCount == null ? 1 : this.attemptCount + 1;
+        this.lastAttemptAt = now;
+        this.status = sent ? DeliveryStatus.SENT : DeliveryStatus.FAILED;
+        this.statusReason = reason;
     }
 
     @Override
@@ -151,6 +180,22 @@ public class NotificationDelivery {
 
     public void setLastAttemptAt(Instant lastAttemptAt) {
         this.lastAttemptAt = lastAttemptAt;
+    }
+
+    public DeliveryType getNotificationType() {
+        return notificationType;
+    }
+
+    public void setNotificationType(DeliveryType notificationType) {
+        this.notificationType = notificationType;
+    }
+
+    public String getRecipientEmail() {
+        return recipientEmail;
+    }
+
+    public void setRecipientEmail(String recipientEmail) {
+        this.recipientEmail = recipientEmail;
     }
 
     public Instant getCreatedAt() {

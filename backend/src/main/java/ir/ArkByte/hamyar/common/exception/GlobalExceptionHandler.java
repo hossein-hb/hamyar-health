@@ -6,6 +6,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,12 +14,16 @@ import org.springframework.validation.FieldError;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import org.springframework.http.HttpStatusCode;
 
 import jakarta.validation.ConstraintViolationException;
 
@@ -45,8 +50,35 @@ public class GlobalExceptionHandler {
         List<FieldErrorResponse> fieldErrors = exception.getBindingResult().getFieldErrors().stream()
                 .map(this::toFieldError)
                 .toList();
-        return build(HttpStatus.valueOf(422), ErrorCodes.FIELD_VALIDATION,
-                "اطلاعات ارسالی معتبر نیست", fieldErrors);
+        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
+        "اطلاعات ارسالی معتبر نیست", fieldErrors);
+    }
+
+    /**
+     * Bean-validation failures on a bound {@code @ModelAttribute} query object (422 VAL-010); in
+     * Spring Framework 7 this no longer arrives as a MethodArgumentNotValidException.
+     */
+    @ExceptionHandler(BindException.class)
+    public ResponseEntity<ErrorResponse> handleBind(BindException exception) {
+        List<FieldErrorResponse> fieldErrors = exception.getBindingResult().getFieldErrors().stream()
+                .map(this::toFieldError)
+                .toList();
+        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
+        "اطلاعات ارسالی معتبر نیست", fieldErrors);
+    }
+
+    /** Method-level validation of query or path parameters (422 VAL-010). */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ErrorResponse> handleMethodValidation(
+            HandlerMethodValidationException exception) {
+        List<FieldErrorResponse> fieldErrors = exception.getParameterValidationResults().stream()
+                .flatMap(result -> result.getResolvableErrors().stream()
+                        .map(error -> new FieldErrorResponse(
+                                result.getMethodParameter().getParameterName(),
+                                error.getDefaultMessage())))
+                .toList();
+        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
+        "اطلاعات ارسالی معتبر نیست", fieldErrors);
     }
 
     /** Bean-validation failures on query parameters or path variables (422 VAL-010). */
@@ -56,8 +88,8 @@ public class GlobalExceptionHandler {
                 .map(violation -> new FieldErrorResponse(
                         violation.getPropertyPath().toString(), violation.getMessage()))
                 .toList();
-        return build(HttpStatus.valueOf(422), ErrorCodes.FIELD_VALIDATION,
-                "اطلاعات ارسالی معتبر نیست", fieldErrors);
+        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
+        "اطلاعات ارسالی معتبر نیست", fieldErrors);
     }
 
     /** Malformed JSON or a value of the wrong type (400 VAL-001). */
@@ -98,7 +130,7 @@ public class GlobalExceptionHandler {
     /** Multipart upload larger than the configured limit (413 VAL-003). */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException exception) {
-        return build(HttpStatus.valueOf(422), ErrorCodes.UPLOAD_TOO_LARGE,
+        return build(HttpStatusCode.valueOf(413), ErrorCodes.UPLOAD_TOO_LARGE,
                 "حجم فایل بیش از حد مجاز است", List.of());
     }
 
@@ -107,6 +139,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMediaType(HttpMediaTypeNotSupportedException exception) {
         return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCodes.UNSUPPORTED_MEDIA,
                 "نوع فایل پشتیبانی نمی‌شود", List.of());
+    }
+
+    /**
+     * Two requests changed the same row concurrently (the {@code @Version} columns of doctors,
+     * slots and appointments). The client must reload and retry, so this is a 409, not a 500.
+     */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLock(
+            ObjectOptimisticLockingFailureException exception) {
+        log.info("concurrent modification rejected: {}", exception.getMessage());
+        return build(HttpStatus.CONFLICT, ErrorCodes.INVALID_STATE,
+                "این اطلاعات هم‌زمان تغییر کرده است؛ دوباره تلاش کنید", List.of());
     }
 
     /**
@@ -132,8 +176,11 @@ public class GlobalExceptionHandler {
         return new FieldErrorResponse(fieldError.getField(), message);
     }
 
-    private static ResponseEntity<ErrorResponse> build(HttpStatus status, String code, String message,
-                                                       List<FieldErrorResponse> fieldErrors) {
+    private static ResponseEntity<ErrorResponse> build(
+        HttpStatusCode status,
+        String code,
+        String message,
+        List<FieldErrorResponse> fieldErrors) {
         return ResponseEntity.status(status)
                 .body(new ErrorResponse(Instant.now(), status.value(), code, message, fieldErrors));
     }

@@ -10,6 +10,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import jakarta.servlet.FilterChain;
@@ -23,6 +24,11 @@ import jakarta.servlet.http.HttpServletResponse;
  *
  * <p>An absent or invalid token is not an error here; the request continues unauthenticated and
  * the entry point answers {@code 401 AUTH-002}, which keeps public endpoints accessible.</p>
+ *
+ * <p>A valid signature is not enough. Since the access tokens are also registered in Redis, the
+ * token must still be live there, so a revoked session stops working before its 15 minutes are
+ * over. The account must also still be enabled, checked through {@link ActiveUserDirectory} with a
+ * short cache so a disabled account stops working.</p>
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
@@ -30,10 +36,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String PREFIX = "Bearer ";
 
     private final JwtAccessTokenIssuer accessTokenIssuer;
+    private final AccessTokenStore accessTokenStore;
+    private final ActiveUserDirectory activeUserDirectory;
     private final Clock clock;
 
-    public JwtAuthenticationFilter(JwtAccessTokenIssuer accessTokenIssuer, Clock clock) {
+    public JwtAuthenticationFilter(JwtAccessTokenIssuer accessTokenIssuer,
+                                   AccessTokenStore accessTokenStore,
+                                   ActiveUserDirectory activeUserDirectory, Clock clock) {
         this.accessTokenIssuer = accessTokenIssuer;
+        this.accessTokenStore = accessTokenStore;
+        this.activeUserDirectory = activeUserDirectory;
         this.clock = clock;
     }
 
@@ -42,13 +54,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         Optional<String> token = bearerToken(request);
         if (token.isPresent() && SecurityContextHolder.getContext().getAuthentication() == null) {
-            accessTokenIssuer.verify(token.get(), clock.instant()).ifPresent(claims -> {
-                HamyarPrincipal principal = new HamyarPrincipal(claims.userId(), claims.role());
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(principal, null,
-                                List.of(new SimpleGrantedAuthority("ROLE_" + claims.role().name())));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            });
+            accessTokenIssuer.verify(token.get(), clock.instant())
+                    .filter(claims -> accessTokenStore.isActive(token.get()))
+                    .filter(claims -> activeUserDirectory.isActive(claims.userId()))
+                    .ifPresent(claims -> {
+                        HamyarPrincipal principal = new HamyarPrincipal(claims.userId(), claims.role());
+                        UsernamePasswordAuthenticationToken authentication =
+                                new UsernamePasswordAuthenticationToken(principal, null,
+                                        List.of(new SimpleGrantedAuthority(
+                                                "ROLE_" + claims.role().name())));
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+                    });
         }
         chain.doFilter(request, response);
     }

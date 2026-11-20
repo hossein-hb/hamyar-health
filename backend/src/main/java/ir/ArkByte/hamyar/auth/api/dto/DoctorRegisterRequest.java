@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import ir.ArkByte.hamyar.doctor.api.dto.AddressRequest;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -35,7 +37,9 @@ public record DoctorRegisterRequest(
         @Size(max = 2000) String bio,
         String clinicAddress,
         @DecimalMin("-90.0") @DecimalMax("90.0") BigDecimal latitude,
-        @DecimalMin("-180.0") @DecimalMax("180.0") BigDecimal longitude) {
+        @DecimalMin("-180.0") @DecimalMax("180.0") BigDecimal longitude,
+        @Valid AddressRequest address,
+        @NotBlank(message = "the token of the verified e-mail is required") String signupToken) {
 
     /** Latitude and longitude must be supplied together or not at all (ERD D17). */
     @AssertTrue(message = "latitude and longitude must be provided together")
