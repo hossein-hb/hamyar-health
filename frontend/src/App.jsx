@@ -12,6 +12,7 @@ import EditReminderWireframe from './features/reminders/EditReminderWireframe';
 import ReminderDraftConfirmationWireframe from './features/reminders/ReminderDraftConfirmationWireframe';
 import LoginWireframe from './features/auth/LoginWireframe';
 import RegisterWireframe from './features/auth/RegisterWireframe';
+import PasswordResetWireframe from './features/auth/PasswordResetWireframe';
 
 // Doctor & Appointment Features (B1-10)
 import DoctorDashboardWireframe from './features/doctor/DoctorDashboardWireframe';
@@ -52,7 +53,8 @@ export default function App() {
     
     // Auth Flow
     { id: 'login', category: 'احراز هویت', title: 'صفحه ورود به سامانه (B1-09 D)' },
-    { id: 'register', category: 'احراز هویت', title: 'صفحه ثبت‌نام (B1-09 E)' },
+    { id: 'register', category: 'احراز هویت', title: 'صفحه ثبت‌نام ۳ مرحله‌ای با کد ایمیل (B1-09 E)' },
+    { id: 'reset-password', category: 'احراز هویت', title: 'بازیابی رمز عبور (کد یک‌بار مصرف ایمیل)' },
 
     // Doctor Flow
     { id: 'doctor-dashboard', category: 'پزشک', title: 'داشبورد و میز کار پزشک (B1-10 A)' },
@@ -120,6 +122,13 @@ export default function App() {
       case 'register':
         return (
           <RegisterWireframe
+            onNavigate={handleNavigate}
+            onRoleChange={handleRoleChange}
+          />
+        );
+      case 'reset-password':
+        return (
+          <PasswordResetWireframe
             onNavigate={handleNavigate}
             onRoleChange={handleRoleChange}
           />

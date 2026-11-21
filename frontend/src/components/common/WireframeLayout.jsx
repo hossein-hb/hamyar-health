@@ -17,7 +17,7 @@ export default function WireframeLayout({
   onToggleViewport,
   screensList = []
 }) {
-  const isAuthScreen = activeScreen === 'login' || activeScreen === 'register';
+  const isAuthScreen = activeScreen === 'login' || activeScreen === 'register' || activeScreen === 'reset-password';
 
   return (
     <div>
