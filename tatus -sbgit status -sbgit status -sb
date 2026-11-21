@@ -1,0 +1,44 @@
+*   [33m673feb7[m[33m ([m[1;31mgitlab/main[m[33m, [m[1;31mgitlab/HEAD[m[33m)[m Merge branch 'docs/B1-15-docker-setup-v2' into 'main'
+[31m|[m[32m\[m  
+* [32m\[m   [33m3f4a2b2[m Merge branch 'feat/B1-07-schema-v2' into 'main'
+[33m|[m[34m\[m [32m\[m  
+* [34m\[m [32m\[m   [33m9ebcb29[m Merge branch 'docs/B1-16-test-plan-v2' into 'main'
+[35m|[m[36m\[m [34m\[m [32m\[m  
+[35m|[m [36m|[m [34m|[m [32m|[m *   [33mbd2e11f[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m Merge pull request #20 from hossein-hb/docs/B1-15-docker-setup-v2
+[35m|[m [36m|[m [34m|[m [32m|[m [1;31m|[m[32m\[m  
+[35m|[m [36m|[m [34m|[m [32m|[m [1;31m|[m[32m/[m  
+[35m|[m [36m|[m [34m|[m [32m|[m[32m/[m[1;31m|[m   
+[35m|[m [36m|[m [34m|[m * [1;31m|[m [33mab2a74e[m[33m ([m[1;31morigin/docs/B1-15-docker-setup-v2[m[33m, [m[1;31mgitlab/docs/B1-15-docker-setup-v2[m[33m)[m docs(b1-15): list 003_catalog_check.sql in the file tree and update DB count to 99 (B1-15) ([#11](https://github.com/hossein-hb/hamyar-health/issues/11))
+[35m|[m [36m|[m[35m_[m[34m|[m[35m/[m [1;31m/[m  
+[35m|[m[35m/[m[36m|[m [34m|[m [1;31m|[m   
+[35m|[m [36m|[m [34m|[m *   [33m5ce1b8c[m Merge pull request #21 from hossein-hb/feat/B1-07-schema-v2
+[35m|[m [36m|[m [34m|[m [1;33m|[m[34m\[m  
+[35m|[m [36m|[m [34m|[m [1;33m|[m[34m/[m  
+[35m|[m [36m|[m [34m|[m[34m/[m[1;33m|[m   
+[35m|[m [36m|[m * [1;33m|[m [33m143a6cd[m[33m ([m[1;31morigin/feat/B1-07-schema-v2[m[33m, [m[1;31mgitlab/feat/B1-07-schema-v2[m[33m)[m feat(b1-07): extend schema to v2 with national ID, reviews, documents, prescriptions, and audit (B1-07) ([#10](https://github.com/hossein-hb/hamyar-health/issues/10))
+[35m|[m [36m|[m[35m/[m [1;33m/[m  
+[35m|[m[35m/[m[36m|[m [1;33m|[m   
+[35m|[m [36m|[m *   [33m94482ed[m Merge pull request #19 from hossein-hb/docs/B1-16-test-plan-v2
+[35m|[m [36m|[m [1;35m|[m[36m\[m  
+[35m|[m [36m|[m [1;35m|[m[36m/[m  
+[35m|[m [36m|[m[36m/[m[1;35m|[m   
+[35m|[m * [1;35m|[m [33mae3ce38[m[33m ([m[1;31morigin/docs/B1-16-test-plan-v2[m[33m, [m[1;31mgitlab/docs/B1-16-test-plan-v2[m[33m)[m docs(b1-16): record v2 DB test results and update cross-task review and README (B1-16) ([#12](https://github.com/hossein-hb/hamyar-health/issues/12))
+[35m|[m[35m/[m [1;35m/[m  
+[35m|[m * [33ma2850eb[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m docs: add AI feasibility study (B1-13) ([#9](https://github.com/hossein-hb/hamyar-health/issues/9))
+[35m|[m * [33mf8abe72[m docs: add user stories (B1-02) ([#2](https://github.com/hossein-hb/hamyar-health/issues/2))
+[35m|[m[35m/[m  
+*   [33mb35b226[m Merge pull request #17 from hossein-hb/feat/B1-07-schema-and-erd
+[31m|[m[32m\[m  
+[31m|[m * [33mb7f551a[m[33m ([m[1;31morigin/feat/B1-07-schema-and-erd[m[33m, [m[1;31mgitlab/feat/B1-07-schema-and-erd[m[33m)[m test(b1-07): add constraint and concurrency tests (B1-07) ([#10](https://github.com/hossein-hb/hamyar-health/issues/10))
+[31m|[m * [33m243836c[m docs(b1-07): add ERD design document (B1-07) ([#10](https://github.com/hossein-hb/hamyar-health/issues/10))
+[31m|[m * [33m01a4290[m feat(b1-07): add schema and reference data (B1-07) ([#10](https://github.com/hossein-hb/hamyar-health/issues/10))
+* [32m|[m   [33m2769d47[m Merge pull request #18 from hossein-hb/docs/B1-16-test-plan
+[32m|[m[34m\[m [32m\[m  
+[32m|[m [34m|[m[32m/[m  
+[32m|[m[32m/[m[34m|[m   
+[32m|[m * [33mc7310b3[m[33m ([m[1;31morigin/docs/B1-16-test-plan[m[33m, [m[1;31mgitlab/docs/B1-16-test-plan[m[33m)[m docs(b1-16): add test plan and cross-task review (B1-16) ([#12](https://github.com/hossein-hb/hamyar-health/issues/12))
+[32m|[m[32m/[m  
+*   [33mfeb4766[m merge: integrate remote main with local project (B1-15) ([#11](https://github.com/hossein-hb/hamyar-health/issues/11))Merge remote-tracking branch 'origin/main'
+[35m|[m[36m\[m  
+[35m|[m * [33me94eb68[m docs(MVP-documentation): fix typo
+[35m|[m * [33m36778dc[m docs: add commit conventions guide (B1-08) ([#8](https://github.com/hossein-hb/hamyar-health/issues/8))

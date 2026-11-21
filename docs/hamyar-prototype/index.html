@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>همیار | پیش‌نویس یادآور</title>
+<style>
+:root{--bg:#f3f7f6;--ink:#14302c;--card:#fff;--line:#b9cfca;--accent:#0b6b5d;--on:#fff;--warn:#8a4b00}
+@media (prefers-color-scheme:dark){:root{--bg:#10201e;--ink:#e6f2ef;--card:#18302d;--line:#2f514c;--accent:#5fd1bd;--on:#08211d;--warn:#f0b35c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.7 Vazirmatn,Tahoma,sans-serif}
+main{max-width:640px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:1.6rem;margin:0 0 4px}
+p.sub{margin:0 0 20px;opacity:.8}
+textarea,input,select{width:100%;font:inherit;padding:12px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
+textarea{min-height:110px;resize:vertical}
+button{font:inherit;font-weight:700;padding:14px 22px;border-radius:10px;border:2px solid var(--accent);background:var(--accent);color:var(--on);cursor:pointer;min-height:52px}
+button.alt{background:transparent;color:var(--accent)}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+.mic.on{background:var(--warn);border-color:var(--warn);color:#fff}
+#draft{display:none;margin-top:24px;padding:20px;background:var(--card);border:2px solid var(--line);border-radius:14px}
+#draft label{display:block;margin-top:10px;font-weight:700}
+.note{color:var(--warn);font-size:.9rem;margin-top:8px}
+#status{min-height:1.7em;font-size:.95rem;opacity:.85}
+</style>
+</head>
+<body>
+<main>
+  <h1>یادآور جدید</h1>
+  <p class="sub">بنویسید یا بگویید؛ قبل از ذخیره، پیش‌نویس را خودتان تأیید می‌کنید.</p>
+
+  <label for="text" class="sub">متن درخواست</label>
+  <textarea id="text" placeholder="مثلاً: فردا ساعت ۸ صبح قرص فشارم رو یادم بنداز"></textarea>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div class="row">
+    <button id="mic" class="mic alt" type="button">گفتن با میکروفون</button>
+    <button id="go" type="button">ساخت پیش‌نویس</button>
+  </div>
+
+  <section id="draft" aria-label="پیش‌نویس یادآور">
+    <strong>پیش‌نویس یادآور</strong>
+    <label for="f-title">عنوان</label><input id="f-title">
+    <label for="f-date">تاریخ</label><input id="f-date" type="date">
+    <label for="f-time">ساعت</label><input id="f-time" type="time">
+    <label for="f-repeat">تکرار</label>
+    <select id="f-repeat">
+      <option value="">بدون تکرار</option><option value="DAILY">هر روز</option>
+      <option value="WEEKLY">هر هفته</option><option value="MONTHLY">هر ماه</option>
+    </select>
+    <div class="note" id="note"></div>
+    <div class="row">
+      <button id="save" type="button">تأیید و ذخیره</button>
+      <button id="cancel" class="alt" type="button">لغو</button>
+    </div>
+    <pre id="saved" dir="ltr" style="display:none;white-space:pre-wrap"></pre>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const status = m => $("status").textContent = m;
+
+// ---- B2-13: speech to text (Web Speech API, fa-IR) ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+if (!SR) {
+  $("mic").disabled = true;
+  status("مرورگر شما ورودی صوتی را پشتیبانی نمی‌کند. از Chrome یا Edge استفاده کنید یا متن را تایپ کنید.");
+} else {
+  rec = new SR();
+  rec.lang = "fa-IR";
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.onresult = e => {
+    $("text").value = Array.from(e.results).map(r => r[0].transcript).join(" ");
+    if (e.results[e.results.length - 1].isFinal) parse();   // voice -> same pipeline as typed text
+  };
+  rec.onerror = e => status(e.error === "not-allowed"
+    ? "دسترسی به میکروفون داده نشد."
+    : e.error === "no-speech" ? "صدایی شنیده نشد. دوباره تلاش کنید." : "خطا در تشخیص صدا: " + e.error);
+  rec.onend = () => { listening = false; $("mic").classList.remove("on"); $("mic").textContent = "گفتن با میکروفون"; };
+  $("mic").onclick = () => {
+    if (listening) return rec.stop();
+    listening = true; $("mic").classList.add("on"); $("mic").textContent = "در حال گوش دادن… (برای توقف بزنید)";
+    status(""); rec.start();
+  };
+}
+
+// ---- B2-12: text -> reminder draft ----
+async function parse() {
+  const text = $("text").value.trim();
+  if (!text) return status("ابتدا متن را بنویسید یا بگویید.");
+  status("در حال ساخت پیش‌نویس…");
+  try {
+    const r = await fetch("/api/parse", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    $("f-title").value = d.title || "";
+    $("f-date").value = d.date || "";
+    $("f-time").value = d.time || "";
+    $("f-repeat").value = d.repeat || "";
+    const miss = {date: "تاریخ", time: "ساعت"};
+    $("note").textContent = d.missing.length ? "این مورد را کامل کنید: " + d.missing.map(k => miss[k]).join("، ") : "";
+    $("saved").style.display = "none";
+    $("draft").style.display = "block";
+    status(d.source === "llm" ? "پیش‌نویس با هوش مصنوعی ساخته شد." : "پیش‌نویس با روش ساده ساخته شد؛ لطفاً دقت کنید.");
+    $("draft").scrollIntoView({behavior: "smooth"});
+  } catch (e) { status("ساخت پیش‌نویس انجام نشد: " + e.message); }
+}
+$("go").onclick = parse;
+$("cancel").onclick = () => { $("draft").style.display = "none"; status("لغو شد. چیزی ذخیره نشد."); };
+$("save").onclick = () => {   // prototype: only shows what B2-04 / B3-04 would receive
+  const payload = {title: $("f-title").value, date: $("f-date").value || null, time: $("f-time").value || null, repeat: $("f-repeat").value || null};
+  $("saved").textContent = "POST /api/reminders\n" + JSON.stringify(payload, null, 2);
+  $("saved").style.display = "block";
+  status("تأیید شد (در نمونه اولیه ذخیره‌ای انجام نمی‌شود).");
+};
+</script>
+</body>
+</html>
