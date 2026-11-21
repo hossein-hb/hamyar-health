@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import ir.ArkByte.hamyar.auth.api.dto.AuthSessionResponse;
 import ir.ArkByte.hamyar.auth.api.dto.AuthTokensResponse;
 import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LoginRequest;
@@ -19,8 +20,12 @@ import ir.ArkByte.hamyar.auth.api.dto.RegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.ResetPasswordRequest;
 import ir.ArkByte.hamyar.auth.api.dto.SendOtpRequest;
 import ir.ArkByte.hamyar.auth.api.dto.VerifyOtpRequest;
+import ir.ArkByte.hamyar.auth.service.AuthCookieService;
 import ir.ArkByte.hamyar.auth.service.AuthService;
+import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
 /**
@@ -30,15 +35,21 @@ import jakarta.validation.Valid;
  * {@code register/verify-code} exchanges the matching code for a short-lived token, and
  * {@code register} (or {@code doctor/register}) writes the account once that token is presented.
  * The password reset repeats the same shape under {@code password/}.</p>
+ *
+ * <p>Whenever a session is created (register, login and refresh), the access and refresh tokens
+ * leave the server as HttpOnly cookies, never in the JSON body. The refresh endpoint and the
+ * logout accept the refresh token either as a cookie or from the body.</p>
  */
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthCookieService authCookies;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, AuthCookieService authCookies) {
         this.authService = authService;
+        this.authCookies = authCookies;
     }
 
     /** Step 1 of 3 (2.1.1) - request the verification code; returns the request token. */
@@ -53,11 +64,12 @@ public class AuthController {
         return authService.verifyRegistrationCode(request);
     }
 
-    /** Step 3 of 3 (2.1.1) - register a patient or elderly user; returns tokens. */
+    /** Step 3 of 3 (2.1.1) - register a patient or elderly user; sets the session cookies. */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public AuthTokensResponse register(@Valid @RequestBody RegisterRequest request) {
-        return authService.register(request);
+    public AuthSessionResponse register(@Valid @RequestBody RegisterRequest request,
+                                        HttpServletResponse response) {
+        return session(authService.register(request), response);
     }
 
     /**
@@ -88,26 +100,53 @@ public class AuthController {
         return authService.resetPassword(request);
     }
 
-    /** 2.1.2 (S2) - login with the five-failure lock-out. */
+    /** 2.1.2 (S2) - login with the five-failure lock-out; sets the session cookies. */
     @PostMapping("/login")
-    public AuthTokensResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
-    }
-
-    /** 2.1.3 (S2) - rotate the refresh token. */
-    @PostMapping("/refresh")
-    public AuthTokensResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
-        return authService.refresh(request);
+    public AuthSessionResponse login(@Valid @RequestBody LoginRequest request,
+                                     HttpServletResponse response) {
+        return session(authService.login(request), response);
     }
 
     /**
-     * 2.1.4 (S2) - revoke the presented refresh token; an absent body revokes every live token of
-     * the account.
+     * 2.1.3 (S2) - rotate the refresh token. The token is taken from the body when the body
+     * carries one, otherwise from the HttpOnly refresh cookie.
+     */
+    @PostMapping("/refresh")
+    public AuthSessionResponse refresh(@RequestBody(required = false) RefreshTokenRequest request,
+                                       HttpServletRequest httpRequest,
+                                       HttpServletResponse response) {
+        String refreshToken = request != null && hasText(request.refreshToken())
+                ? request.refreshToken()
+                : AuthCookieService.readRefreshToken(httpRequest)
+                        .orElseThrow(() -> new InvalidTokenException("توکن تازه‌سازی معتبر نیست"));
+        return session(authService.refresh(new RefreshTokenRequest(refreshToken)), response);
+    }
+
+    /**
+     * 2.1.4 (S2) - revoke the presented refresh token and expire the session cookies. An absent
+     * body and cookie revokes every live token of the account.
      */
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@AuthenticationPrincipal HamyarPrincipal principal,
-                       @RequestBody(required = false) LogoutRequest request) {
-        authService.logout(principal.id(), request);
+                       @RequestBody(required = false) LogoutRequest request,
+                       HttpServletRequest httpRequest, HttpServletResponse response) {
+        String refreshToken = request != null && hasText(request.refreshToken())
+                ? request.refreshToken()
+                : AuthCookieService.readRefreshToken(httpRequest).orElse(null);
+        // The browser is signed out even when the presented token turns out to be stale.
+        authCookies.clearTokens(response);
+        authService.logout(principal.id(),
+                refreshToken == null ? null : new LogoutRequest(refreshToken));
+    }
+
+    /** Stores the token pair as cookies and returns the token-free body. */
+    private AuthSessionResponse session(AuthTokensResponse tokens, HttpServletResponse response) {
+        authCookies.writeTokens(response, tokens);
+        return new AuthSessionResponse(tokens.user(), tokens.tokenType(), tokens.expiresIn());
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 }
