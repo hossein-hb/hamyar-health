@@ -1,0 +1,2 @@
+ALTER TABLE doctors
+ADD COLUMN verified_at TIMESTAMPTZ;
