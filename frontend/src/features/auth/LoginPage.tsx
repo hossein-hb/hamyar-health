@@ -45,7 +45,7 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
 
     setIsLoading(true);
     try {
-      const response = await authService.login({ email: email.trim(), password });
+      const response = await authService.login(email.trim(), password);
       const userRole = response.user.role === 'DOCTOR' ? 'doctor' : 'patient';
       if (onRoleChange) onRoleChange(userRole);
       onNavigate(userRole === 'doctor' ? 'doctor-dashboard' : 'patient-dashboard');
@@ -150,7 +150,7 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
 
             <Divider />
 
-            <Stack direction="row" justifyContent="center" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
               <Typography variant="body2" color="text.secondary">
                 حساب کاربری ندارید؟
               </Typography>

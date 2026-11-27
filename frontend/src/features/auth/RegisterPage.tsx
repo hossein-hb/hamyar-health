@@ -43,6 +43,9 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
+  const [signupToken, setSignupToken] = useState('');
+  const [nationalId, setNationalId] = useState('');
+
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -52,7 +55,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
     }
     setIsLoading(true);
     try {
-      await authService.sendRegistrationOtp(email.trim());
+      await authService.sendOtp(email.trim(), 'REGISTRATION');
       setStep(1);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'خطا در ارسال کد تأیید.');
@@ -70,7 +73,8 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
     }
     setIsLoading(true);
     try {
-      await authService.verifyRegistrationOtp(email.trim(), otpCode.trim());
+      const res = await authService.verifyOtp(email.trim(), otpCode.trim(), 'REGISTRATION');
+      setSignupToken(res.token);
       setStep(2);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر یا منقضی است.');
@@ -97,6 +101,8 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
         password,
         fullName: fullName.trim(),
         phone: phone.trim() || undefined,
+        nationalId: nationalId.trim() || '0000000000',
+        signupToken,
         role,
         medicalLicense: role === 'DOCTOR' ? medicalLicense.trim() : undefined,
         specialtyId: role === 'DOCTOR' ? Number(specialtyId) || 1 : undefined
@@ -261,7 +267,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
 
             <Divider />
 
-            <Stack direction="row" justifyContent="center" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
               <Typography variant="body2" color="text.secondary">
                 قبلاً ثبت‌نام کرده‌اید؟
               </Typography>

@@ -31,6 +31,8 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
+  const [resetToken, setResetToken] = useState('');
+
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -40,7 +42,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
     }
     setIsLoading(true);
     try {
-      await authService.sendPasswordResetOtp(email.trim());
+      await authService.sendOtp(email.trim(), 'PASSWORD_RESET');
       setStep(1);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'خطا در ارسال کد بازیابی.');
@@ -58,7 +60,8 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
     }
     setIsLoading(true);
     try {
-      await authService.verifyPasswordResetOtp(email.trim(), otpCode.trim());
+      const res = await authService.verifyOtp(email.trim(), otpCode.trim(), 'PASSWORD_RESET');
+      setResetToken(res.token);
       setStep(2);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر است.');
@@ -76,7 +79,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
     }
     setIsLoading(true);
     try {
-      await authService.resetPassword(email.trim(), newPassword);
+      await authService.resetPassword({ resetToken, newPassword });
       setSuccessMsg('رمز عبور شما با موفقیت تغییر یافت. اکنون می‌توانید وارد شوید.');
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'خطا در تغییر رمز عبور.');
@@ -178,7 +181,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
 
             <Divider />
 
-            <Stack direction="row" justifyContent="center">
+            <Stack direction="row" sx={{ justifyContent: 'center' }}>
               <Link
                 component="button"
                 type="button"
