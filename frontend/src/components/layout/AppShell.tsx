@@ -137,7 +137,7 @@ export function AppShell({
                 </ListItemIcon>
                 <ListItemText
                   primary={item.label}
-                  primaryTypographyProps={{ fontWeight: selected ? 700 : 500 }}
+                  slotProps={{ primary: { sx: { fontWeight: selected ? 700 : 500 } } }}
                 />
               </ListItemButton>
             </ListItem>
@@ -190,7 +190,7 @@ export function AppShell({
                 <MenuIcon />
               </IconButton>
             )}
-            <Typography variant="subtitle1" fontWeight={700} noWrap>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }} noWrap>
               {role === 'doctor' ? 'پنل پزشک' : 'پنل بیمار'}
             </Typography>
           </Box>
@@ -224,7 +224,7 @@ export function AppShell({
                   onClose={() => setAnchorEl(null)}
                 >
                   <MenuItem disabled>
-                    <Typography variant="body2" fontWeight={700}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
                       {currentUser.fullName}
                     </Typography>
                   </MenuItem>

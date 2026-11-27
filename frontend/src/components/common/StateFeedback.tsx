@@ -16,7 +16,7 @@ import { Refresh as RefreshIcon, Inbox as InboxIcon } from '@mui/icons-material'
 
 export function LoadingState({ message = 'در حال بارگذاری اطلاعات...' }: { message?: string }) {
   return (
-    <Stack alignItems="center" justifyContent="center" spacing={2} sx={{ py: 6 }}>
+    <Stack spacing={2} sx={{ py: 6, alignItems: 'center', justifyContent: 'center' }}>
       <CircularProgress color="primary" />
       <Typography variant="body2" color="text.secondary">
         {message}
