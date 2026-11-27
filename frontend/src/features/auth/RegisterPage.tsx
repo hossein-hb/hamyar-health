@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { IconButton, InputAdornment } from '@mui/material';
+import { Visibility, VisibilityOff } from '@mui/icons-material';
 import {
   Alert,
   Box,
@@ -21,6 +23,7 @@ import {
 } from '@mui/material';
 import { authService } from '../../services/authService';
 import { UserRole } from '../../types/auth';
+import HealthIllustration from './components/HealthIllustration';
 
 interface RegisterPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
@@ -36,6 +39,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<UserRole>('PATIENT');
   const [medicalLicense, setMedicalLicense] = useState('');
   const [specialtyId, setSpecialtyId] = useState('1');
@@ -122,9 +126,11 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   };
 
   return (
-    <Box sx={{ maxWidth: 560, mx: 'auto', py: { xs: 2, sm: 4 } }}>
-      <Card>
-        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+    <Box dir="rtl" sx={{ width: '100%', maxWidth: 1040, mx: 'auto', py: { xs: 1, sm: 3 } }}>
+      <Card sx={{ overflow: 'hidden', borderRadius: { xs: 4, sm: 6 }, borderColor: 'rgba(15,118,110,.13)', boxShadow: '0 24px 70px rgba(15,23,42,.09)' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 0.92fr' }, minHeight: { md: 620 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', p: { xs: 2.5, sm: 5, md: 6 } }}>
+        <CardContent sx={{ p: 0, width: '100%', maxWidth: 480, mx: 'auto' }}>
           <Stack spacing={3}>
             <Box sx={{ textAlign: 'center' }}>
               <Typography variant="h4" color="primary.main" sx={{ fontWeight: 800 }} gutterBottom>
@@ -167,6 +173,8 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="example@domain.com"
                     required
+                    autoComplete="email"
+                    slotProps={{ htmlInput: { dir: 'auto' } }}
                   />
                   <Button type="submit" variant="contained" size="large" disabled={isLoading}>
                     {isLoading ? 'در حال ارسال...' : 'ارسال کد تأیید'}
@@ -187,6 +195,8 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                     onChange={(e) => setOtpCode(e.target.value)}
                     placeholder="123456"
                     required
+                    autoComplete="one-time-code"
+                    slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'numeric', maxLength: 6 } }}
                   />
                   <Stack direction="row" spacing={1.5}>
                     <Button
@@ -232,13 +242,16 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="09123456789"
+                    slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'tel' } }}
                   />
                   <TextField
                     label="رمز عبور (حداقل ۸ کاراکتر)"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
+                    autoComplete="new-password"
+                    slotProps={{ input: { endAdornment: <InputAdornment position="end" sx={{ mr: 0, ml: 0.5 }}><IconButton aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} onClick={() => setShowPassword((visible) => !visible)} edge="end">{showPassword ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment> } }}
                   />
 
                   {role === 'DOCTOR' && (
@@ -284,6 +297,13 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
             </Stack>
           </Stack>
         </CardContent>
+        </Box>
+        <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderRight: '1px solid', borderColor: 'divider' }}>
+          <HealthIllustration />
+          <Typography variant="h5" sx={{ fontWeight: 800, textAlign: 'center', mt: 1 }}>همراه سلامت خود باشید</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 320, mt: 1 }}>با ساخت حساب، یادآورها و خدمات سلامت را در یک فضای امن و ساده دنبال کنید.</Typography>
+        </Box>
+        </Box>
       </Card>
     </Box>
   );

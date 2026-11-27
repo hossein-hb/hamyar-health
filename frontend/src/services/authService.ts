@@ -42,6 +42,7 @@ class AuthService {
 
   // Real backend by default; unit tests can call setMockMode(true)
   private useMockMode: boolean = false;
+  private static readonly developmentAuthEnabled = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_AUTH === 'true';
 
   constructor() {
     this.init();
@@ -110,6 +111,26 @@ class AuthService {
 
   public getCurrentUser(): User | null {
     return this.currentUser;
+  }
+
+  /** Revalidate the HttpOnly cookie session before rendering protected screens. */
+  public async restoreSession(): Promise<void> {
+    if (AuthService.developmentAuthEnabled && this.currentUser?.email === 'test') return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
+      if (!response.ok) { this.clearLocalSession(); return; }
+      const session = await response.json();
+      if (session?.user) this.saveAuthSession(session);
+      else this.clearLocalSession();
+    } catch {
+      this.clearLocalSession();
+    }
+  }
+
+  private clearLocalSession(): void {
+    this.accessToken = null; this.refreshToken = null; this.currentUser = null;
+    try { localStorage.removeItem(STORAGE_TOKEN_KEY); localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY); localStorage.removeItem(STORAGE_USER_KEY); } catch { /* storage may be unavailable */ }
+    this.notify();
   }
 
   public getAccessToken(): string | null {
@@ -602,9 +623,12 @@ class AuthService {
   public async login(email: string, password: string): Promise<AuthResponse> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (this.useMockMode) {
-      return this.mockLogin(normalizedEmail, password);
+    if (AuthService.developmentAuthEnabled && normalizedEmail === 'test' && password === 'test') {
+      const authData: AuthResponse = { user: { id: 0, email: 'test', fullName: 'کاربر آزمایشی', role: 'PATIENT' }, accessToken: 'development-only', refreshToken: 'development-only', tokenType: 'Bearer', expiresIn: 3600 };
+      this.saveAuthSession(authData);
+      return authData;
     }
+    if (this.useMockMode) return this.mockLogin(normalizedEmail, password);
 
     try {
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
@@ -630,7 +654,7 @@ class AuthService {
         throw err;
       }
 
-      return this.mockLogin(normalizedEmail, password);
+      throw this.createApiError(0, 'NET-001', 'ارتباط با سرور برقرار نشد. اتصال را بررسی و دوباره تلاش کنید.');
     }
   }
 
@@ -690,7 +714,10 @@ class AuthService {
   /**
    * Clear session and log out (Aligned with POST /auth/logout)
    */
-  public logout(): void {
+  public async logout(): Promise<void> {
+    if (!(AuthService.developmentAuthEnabled && this.currentUser?.email === 'test')) {
+      try { await fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
+    }
     this.accessToken = null;
     this.refreshToken = null;
     this.currentUser = null;
