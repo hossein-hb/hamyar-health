@@ -14,7 +14,7 @@ import {
 const STORAGE_TOKEN_KEY = 'hamyar_access_token';
 const STORAGE_REFRESH_TOKEN_KEY = 'hamyar_refresh_token';
 const STORAGE_USER_KEY = 'hamyar_current_user';
-const API_BASE_URL = ''; // Direct context path as configured in Spring Boot
+const API_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || '/api';
 
 interface StoredOtpData {
   code: string;
@@ -32,16 +32,16 @@ class AuthService {
   private refreshToken: string | null = null;
   private listeners: Set<AuthListener> = new Set();
 
-  // Simulated OTP cache for offline/mock development: key is email:purpose
+  // Simulated OTP cache for unit tests: key is email:purpose
   private otpStore: Map<string, StoredOtpData> = new Map();
-  // Simulated registered users in memory/localStorage for realistic mock tests
+  // Simulated registered users for unit tests
   private mockUsers: Map<string, { user: User; password: string }> = new Map();
 
-  // Active request tokens per email:purpose to seamlessly pass between Step 1 and Step 2
+  // Active request tokens per email:purpose
   private activeRequestTokens: Map<string, string> = new Map();
 
-  // By default true in prototype/wireframe and test environments, can be toggled to false when backend is active
-  private useMockMode: boolean = true;
+  // Real backend by default; unit tests can call setMockMode(true)
+  private useMockMode: boolean = false;
 
   constructor() {
     this.init();
