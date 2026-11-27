@@ -172,7 +172,7 @@ export function AppShell({
         color="inherit"
         sx={{
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
-          mr: { md: `${DRAWER_WIDTH}px` },
+          ml: { md: `${DRAWER_WIDTH}px` },
           borderBottom: '1px solid',
           borderColor: 'divider',
           bgcolor: 'background.paper'
