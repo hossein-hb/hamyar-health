@@ -1,0 +1,297 @@
+import React, { useState } from 'react';
+import {
+  AppBar,
+  Box,
+  Divider,
+  Drawer,
+  IconButton,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Toolbar,
+  Typography,
+  Avatar,
+  Menu,
+  MenuItem,
+  Chip,
+  Tooltip,
+  useMediaQuery,
+  useTheme
+} from '@mui/material';
+import {
+  Menu as MenuIcon,
+  Dashboard as DashboardIcon,
+  NotificationsActive as ReminderIcon,
+  CalendarMonth as ScheduleIcon,
+  LocalHospital as DoctorIcon,
+  MedicalServices as AssessmentIcon,
+  Settings as SettingsIcon,
+  AccessibilityNew as AccessibilityIcon,
+  Logout as LogoutIcon,
+  Login as LoginIcon,
+  Person as PersonIcon,
+  EventAvailable as AvailabilityIcon
+} from '@mui/icons-material';
+import { User } from '../../types/auth';
+
+const DRAWER_WIDTH = 272;
+
+export interface NavItem {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  roles?: ('PATIENT' | 'ELDERLY' | 'DOCTOR' | 'ADMIN')[];
+}
+
+interface AppShellProps {
+  activeScreen: string;
+  onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
+  currentUser: User | null;
+  role: 'patient' | 'doctor';
+  elderlyMode: boolean;
+  onToggleElderlyMode: () => void;
+  onLogout: () => void;
+  children: React.ReactNode;
+}
+
+export function AppShell({
+  activeScreen,
+  onNavigate,
+  currentUser,
+  role,
+  elderlyMode,
+  onToggleElderlyMode,
+  onLogout,
+  children
+}: AppShellProps) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+
+  const patientNavItems: NavItem[] = [
+    { id: 'patient-dashboard', label: 'داشبورد سلامت', icon: <DashboardIcon /> },
+    { id: 'my-schedule', label: 'برنامه روزانه من', icon: <ScheduleIcon /> },
+    { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
+    { id: 'doctors-list', label: 'جستجو و نوبت‌دهی پزشک', icon: <DoctorIcon /> },
+    { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> }
+  ];
+
+  const doctorNavItems: NavItem[] = [
+    { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
+    { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
+    { id: 'reminders-list', label: 'یادآورهای شخصی', icon: <ReminderIcon /> }
+  ];
+
+  const generalNavItems: NavItem[] = [
+    { id: 'settings', label: 'تنظیمات حساب', icon: <SettingsIcon /> },
+    { id: 'accessibility-guidelines', label: 'راهنمای دسترسی‌پذیری', icon: <AccessibilityIcon /> }
+  ];
+
+  const mainNavItems = role === 'doctor' ? doctorNavItems : patientNavItems;
+
+  const handleNavClick = (id: string) => {
+    onNavigate(id);
+    if (isMobile) setMobileOpen(false);
+  };
+
+  const drawerContent = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <Toolbar sx={{ px: 2.5, py: 2, gap: 1.5 }}>
+        <Avatar sx={{ bgcolor: 'primary.main', width: 40, height: 40, fontWeight: 700 }}>
+          هـ
+        </Avatar>
+        <Box>
+          <Typography variant="h6" color="primary.main" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
+            همیار سلامت
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            دستیار هوشمند سلامت
+          </Typography>
+        </Box>
+      </Toolbar>
+      <Divider />
+      <List sx={{ px: 1.5, py: 1.5, flexGrow: 1 }}>
+        {mainNavItems.map((item) => {
+          const selected = activeScreen === item.id;
+          return (
+            <ListItem key={item.id} disablePadding sx={{ mb: 0.5 }}>
+              <ListItemButton
+                selected={selected}
+                onClick={() => handleNavClick(item.id)}
+                sx={{
+                  borderRadius: 2.5,
+                  py: elderlyMode ? 1.5 : 1,
+                  '&.Mui-selected': {
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText',
+                    '& .MuiListItemIcon-root': { color: 'primary.contrastText' },
+                    '&:hover': { bgcolor: 'primary.dark' }
+                  }
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 40, color: selected ? 'inherit' : 'text.secondary' }}>
+                  {item.icon}
+                </ListItemIcon>
+                <ListItemText
+                  primary={item.label}
+                  primaryTypographyProps={{ fontWeight: selected ? 700 : 500 }}
+                />
+              </ListItemButton>
+            </ListItem>
+          );
+        })}
+      </List>
+      <Divider />
+      <List sx={{ px: 1.5, py: 1 }}>
+        {generalNavItems.map((item) => {
+          const selected = activeScreen === item.id;
+          return (
+            <ListItem key={item.id} disablePadding sx={{ mb: 0.5 }}>
+              <ListItemButton
+                selected={selected}
+                onClick={() => handleNavClick(item.id)}
+                sx={{ borderRadius: 2.5 }}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
+                <ListItemText primary={item.label} />
+              </ListItemButton>
+            </ListItem>
+          );
+        })}
+      </List>
+    </Box>
+  );
+
+  return (
+    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+      <AppBar
+        position="fixed"
+        color="inherit"
+        sx={{
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          mr: { md: `${DRAWER_WIDTH}px` },
+          borderBottom: '1px solid',
+          borderColor: 'divider',
+          bgcolor: 'background.paper'
+        }}
+      >
+        <Toolbar sx={{ justifyContent: 'space-between', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {isMobile && (
+              <IconButton
+                color="inherit"
+                aria-label="باز کردن منو"
+                edge="start"
+                onClick={() => setMobileOpen(!mobileOpen)}
+              >
+                <MenuIcon />
+              </IconButton>
+            )}
+            <Typography variant="subtitle1" fontWeight={700} noWrap>
+              {role === 'doctor' ? 'پنل پزشک' : 'پنل بیمار'}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Tooltip title="تغییر حالت نمایش ساده و درشت برای سالمندان">
+              <Chip
+                icon={<AccessibilityIcon />}
+                label={elderlyMode ? 'حالت ساده: فعال' : 'حالت ساده'}
+                color={elderlyMode ? 'primary' : 'default'}
+                variant={elderlyMode ? 'filled' : 'outlined'}
+                onClick={onToggleElderlyMode}
+                clickable
+              />
+            </Tooltip>
+
+            {currentUser ? (
+              <>
+                <IconButton
+                  onClick={(e) => setAnchorEl(e.currentTarget)}
+                  aria-label="حساب کاربری"
+                  size="small"
+                >
+                  <Avatar sx={{ width: 34, height: 34, bgcolor: 'secondary.main', fontSize: '0.9rem' }}>
+                    {currentUser.fullName?.[0] || <PersonIcon />}
+                  </Avatar>
+                </IconButton>
+                <Menu
+                  anchorEl={anchorEl}
+                  open={Boolean(anchorEl)}
+                  onClose={() => setAnchorEl(null)}
+                >
+                  <MenuItem disabled>
+                    <Typography variant="body2" fontWeight={700}>
+                      {currentUser.fullName}
+                    </Typography>
+                  </MenuItem>
+                  <Divider />
+                  <MenuItem
+                    onClick={() => {
+                      setAnchorEl(null);
+                      onNavigate('settings');
+                    }}
+                  >
+                    <ListItemIcon><SettingsIcon fontSize="small" /></ListItemIcon>
+                    تنظیمات حساب
+                  </MenuItem>
+                  <MenuItem
+                    onClick={() => {
+                      setAnchorEl(null);
+                      onLogout();
+                    }}
+                  >
+                    <ListItemIcon><LogoutIcon fontSize="small" color="error" /></ListItemIcon>
+                    خروج از حساب
+                  </MenuItem>
+                </Menu>
+              </>
+            ) : (
+              <Chip
+                icon={<LoginIcon />}
+                label="ورود / ثبت‌نام"
+                color="primary"
+                onClick={() => onNavigate('login')}
+                clickable
+              />
+            )}
+          </Box>
+        </Toolbar>
+      </AppBar>
+
+      <Box component="nav" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
+        <Drawer
+          variant={isMobile ? 'temporary' : 'permanent'}
+          open={isMobile ? mobileOpen : true}
+          onClose={() => setMobileOpen(false)}
+          ModalProps={{ keepMounted: true }}
+          sx={{
+            '& .MuiDrawer-paper': {
+              boxSizing: 'border-box',
+              width: DRAWER_WIDTH,
+              borderLeft: '1px solid',
+              borderColor: 'divider'
+            }
+          }}
+        >
+          {drawerContent}
+        </Drawer>
+      </Box>
+
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          p: { xs: 2, sm: 3, md: 4 },
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          mt: 8
+        }}
+      >
+        {children}
+      </Box>
+    </Box>
+  );
+}
