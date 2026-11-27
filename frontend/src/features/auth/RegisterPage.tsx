@@ -74,7 +74,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
     setIsLoading(true);
     try {
       const res = await authService.verifyOtp(email.trim(), otpCode.trim(), 'REGISTRATION');
-      setSignupToken(res.token);
+      setSignupToken(res.token || '');
       setStep(2);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر یا منقضی است.');
