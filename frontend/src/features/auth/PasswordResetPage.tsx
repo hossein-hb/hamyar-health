@@ -61,7 +61,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
     setIsLoading(true);
     try {
       const res = await authService.verifyOtp(email.trim(), otpCode.trim(), 'PASSWORD_RESET');
-      setResetToken(res.token);
+      setResetToken(res.token || '');
       setStep(2);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر است.');
@@ -79,7 +79,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
     }
     setIsLoading(true);
     try {
-      await authService.resetPassword({ resetToken, newPassword });
+      await authService.resetPassword({ email: email.trim(), token: resetToken, newPassword });
       setSuccessMsg('رمز عبور شما با موفقیت تغییر یافت. اکنون می‌توانید وارد شوید.');
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'خطا در تغییر رمز عبور.');
