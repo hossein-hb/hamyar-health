@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -34,9 +36,20 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import ir.ArkByte.hamyar.common.web.PageResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /** Appointment lifecycle (Sprint 3: 3.5.1-3.5.8, 3.5.11). */
+@Tag(name = "Appointments", description = "Booking, rescheduling, cancelling and completing "
+        + "appointments. A booking creates the appointment reminders from the patient's lead-time "
+        + "preference and notifies both parties.")
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/appointments")
 public class AppointmentController {
@@ -48,6 +61,22 @@ public class AppointmentController {
     }
 
     /** 3.5.1 (S3) - side-effect-free booking summary. */
+    @Operation(operationId = "previewAppointment", summary = "Preview a booking",
+            description = """
+                    Validates the slot and the delivery mode without writing anything and returns
+                    what the confirmation screen shows: doctor, time, session type, how the patient
+                    attends (`VIDEO` with the instant the join link becomes available, or
+                    `IN_PERSON` with the clinic address), whether an assessment summary is shared
+                    and the reminder lead time that will be used.
+
+                    Any authenticated role. Booking rules are those of `POST /appointments`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The booking summary."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the slot does not exist."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the slot belongs to another "
+                    + "doctor, is closed or past, or the session type does not fit the slot.")
+    })
     @PostMapping("/preview")
     public AppointmentPreviewResponse preview(@AuthenticationPrincipal HamyarPrincipal principal,
                                               @Valid @RequestBody AppointmentPreviewRequest request) {
@@ -55,6 +84,31 @@ public class AppointmentController {
     }
 
     /** 3.5.2 (S3) - final booking; 201 with a Location header. */
+    @Operation(operationId = "bookAppointment", summary = "Book an appointment",
+            description = """
+                    Books the slot in one transaction: the slot must be open, belong to the given
+                    doctor, start in the future and hold no active appointment; `sessionType` is
+                    required on a `BOTH` slot and must match a typed slot. A virtual booking also
+                    creates its session row, and every booking creates the appointment reminders
+                    (from the caller's `reminderLeadTimeMinutes`) plus an
+                    `APPOINTMENT_BOOKED` notification for both parties.
+
+                    Any authenticated role. `assessmentId` must be the caller's own; sharing a
+                    summary without an assessment is rejected.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "The appointment was booked; its URL "
+                    + "is returned in the `Location` header.",
+                    headers = @Header(name = "Location",
+                            description = "URL of the new appointment, `/appointments/{id}`.")),
+            @ApiResponse(responseCode = "403", description = "`AUTH-011` the doctor is not VERIFIED "
+                    + "or the caller is not allowed to book."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-002` the slot is already booked, "
+                    + "or `BIZ-003` the caller already holds an active appointment in that window."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the slot is closed, past, "
+                    + "belongs to another doctor, or the session type does not fit; also used for a "
+                    + "foreign `assessmentId`.")
+    })
     @PostMapping
     public ResponseEntity<BookAppointmentResponse> book(
             @AuthenticationPrincipal HamyarPrincipal principal,
@@ -66,24 +120,75 @@ public class AppointmentController {
     }
 
     /** 3.5.3 (S3) - own appointments with the documented filter recipes. */
+    @Operation(operationId = "listOwnAppointments", summary = "List the own appointments",
+            description = """
+                    The caller's appointments, newest slot first by default. `status` may be
+                    repeated to filter on several states at once. The documented recipes are
+                    `?status=CONFIRMED&from=<now>` for upcoming visits and
+                    `?status=COMPLETED&status=CANCELLED&to=<now>` for the history.
+
+                    Any authenticated role; a doctor sees the appointments they hold.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200",
+            description = "One page of the matching appointments."))
     @GetMapping
     public PageResponse<AppointmentSummaryResponse> listOwn(
             @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Repeatable lifecycle filter.", example = "CONFIRMED")
             @RequestParam(required = false) List<AppointmentStatus> status,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @Parameter(description = "Only appointments starting at or after this instant "
+                    + "(ISO-8601).", example = "2026-11-09T00:00:00Z")
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @Parameter(description = "Only appointments starting before this instant (ISO-8601).",
+                    example = "2026-12-09T00:00:00Z")
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @PageableDefault(size = 20, sort = "startAt") Pageable pageable) {
         return appointmentService.listOwn(principal.id(), status, from, to, pageable);
     }
 
     /** 3.5.4 (S3) - details for one of the two parties. */
+    @Operation(operationId = "getAppointment", summary = "Read one appointment",
+            description = """
+                    The details of one appointment for its patient or its doctor. The clinic
+                    address and the join URL are deliberately absent here: they come only from
+                    `GET /appointments/{id}/session`, inside the availability window.
+
+                    A patient who is not part of the appointment receives `404 RES-001`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The appointment."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the appointment does not "
+                    + "exist or the caller is not one of its parties.")
+    })
     @GetMapping("/{id}")
     public AppointmentResponse get(@AuthenticationPrincipal HamyarPrincipal principal,
+                                   @Parameter(description = "Appointment id.", example = "501")
                                    @PathVariable Long id) {
         return appointmentService.get(principal.id(), id);
     }
 
     /** 3.5.5 (S3) - reschedule to a new slot. */
+    @Operation(operationId = "rescheduleAppointment", summary = "Move an appointment",
+            description = """
+                    Moves the appointment to another slot: the old row becomes `CANCELLED` with the
+                    reason `RESCHEDULED` and a new appointment is created with `rescheduledFromId`
+                    pointing at it, the assessment link and flags inherited, and appointment
+                    reminders re-created for the new time.
+
+                    Patient or doctor of the appointment; the same slot rules as booking apply.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The new appointment."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the appointment or the new "
+                    + "slot does not exist."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-002` the new slot is taken, "
+                    + "`BIZ-003` an overlapping appointment exists, or `BIZ-004` the appointment is "
+                    + "cancelled or already started."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the slot is closed, past or "
+                    + "of an incompatible session type.")
+    })
     @PatchMapping("/{id}/reschedule")
     public AppointmentResponse reschedule(@AuthenticationPrincipal HamyarPrincipal principal,
                                           @PathVariable Long id,
@@ -92,6 +197,22 @@ public class AppointmentController {
     }
 
     /** 3.5.6 (S3) - cancel while active and before the start. */
+    @Operation(operationId = "cancelAppointment", summary = "Cancel an appointment",
+            description = """
+                    Cancels an appointment that is still `PENDING` or `CONFIRMED` and starts in the
+                    future: it records `cancelledAt`, the canceller and the optional reason, then
+                    cancels the appointment's reminders and its virtual session and notifies both
+                    parties. The body is optional.
+
+                    Patient or doctor of the appointment.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The cancelled appointment."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the appointment does not "
+                    + "exist or the caller is not a party."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-004` the appointment is not in "
+                    + "a cancellable state.")
+    })
     @PatchMapping("/{id}/cancel")
     public AppointmentResponse cancel(@AuthenticationPrincipal HamyarPrincipal principal,
                                       @PathVariable Long id,
@@ -100,6 +221,23 @@ public class AppointmentController {
     }
 
     /** 3.5.7 (S3) - the doctor marks the visit completed. */
+    @Operation(operationId = "completeAppointment", summary = "Mark a visit as completed",
+            description = """
+                    The doctor ends the visit: only a `CONFIRMED` appointment can be completed, only
+                    once it has started, and a virtual session is ended with it. Both parties are
+                    notified.
+
+                    Requires `ROLE_DOCTOR` and ownership of the appointment.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The completed appointment."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the appointment does not "
+                    + "exist or does not belong to this doctor."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-004` the appointment is not "
+                    + "`CONFIRMED`."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the visit has not started "
+                    + "yet.")
+    })
     @PatchMapping("/{id}/complete")
     @PreAuthorize("hasRole('DOCTOR')")
     public AppointmentResponse complete(@AuthenticationPrincipal HamyarPrincipal principal,
@@ -108,6 +246,24 @@ public class AppointmentController {
     }
 
     /** 3.5.8 (S3) - patient-side assessment sharing. */
+    @Operation(operationId = "shareAssessmentSummary", summary = "Share or withdraw an assessment summary",
+            description = """
+                    Lets the patient of the appointment decide whether the doctor may read one of
+                    their assessments: `shareSummaryWithDoctor = true` with an `assessmentId` links
+                    it, `false` (or a `null` id) clears the link. The doctor reads the summary
+                    through `GET /doctors/me/appointments/{id}/patient-summary`.
+
+                    Requires `ROLE_PATIENT` and ownership of the appointment. The assessment must
+                    belong to the caller.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The appointment with the new sharing "
+                    + "state."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the appointment or the "
+                    + "assessment does not exist."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` sharing was requested "
+                    + "without an assessment or with an assessment of another user.")
+    })
     @PutMapping("/{id}/share-summary")
     @PreAuthorize("hasRole('PATIENT')")
     public AppointmentResponse shareSummary(@AuthenticationPrincipal HamyarPrincipal principal,

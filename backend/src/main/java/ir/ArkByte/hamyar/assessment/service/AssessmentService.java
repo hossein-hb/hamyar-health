@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.assessment.service;
 
+import java.time.Clock;
+import java.util.List;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -48,6 +51,7 @@ public class AssessmentService {
     private final SpeechToTextClient speechToTextClient;
     private final BookingProposalService bookingProposalService;
     private final AuditService auditService;
+    private final Clock clock;
 
     public AssessmentService(AiAssessmentRepository assessmentRepository,
                              UserRepository userRepository,
@@ -56,7 +60,7 @@ public class AssessmentService {
                              SymptomAnalyzer symptomAnalyzer,
                              SpeechToTextClient speechToTextClient,
                              BookingProposalService bookingProposalService,
-                             AuditService auditService) {
+                             AuditService auditService, Clock clock) {
         this.assessmentRepository = assessmentRepository;
         this.userRepository = userRepository;
         this.specialtyRepository = specialtyRepository;
@@ -65,6 +69,7 @@ public class AssessmentService {
         this.speechToTextClient = speechToTextClient;
         this.bookingProposalService = bookingProposalService;
         this.auditService = auditService;
+        this.clock = clock;
     }
 
     /** Sprint 4: POST /assessments - analyse, persist and return the assessment. */

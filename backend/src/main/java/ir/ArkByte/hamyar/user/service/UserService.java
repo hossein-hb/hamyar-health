@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookingProposalResponse;
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
@@ -25,6 +26,7 @@ import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.notification.api.dto.NotificationResponse;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
+import ir.ArkByte.hamyar.reminder.domain.Reminder;
 import ir.ArkByte.hamyar.reminder.mapper.ReminderMapper;
 import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;

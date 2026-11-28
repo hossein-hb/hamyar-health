@@ -2,17 +2,38 @@ package ir.ArkByte.hamyar.appointment.api.dto;
 
 import java.time.Instant;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 
 /** Compact appointment projection used by list endpoints and the daily schedule (API 2.3.1, 3.5.3). */
+@Schema(description = "Compact appointment projection used by the list endpoints and the daily "
+        + "schedule.")
 public record AppointmentSummaryResponse(
+        @Schema(description = "Appointment id.", example = "501",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
+        @Schema(description = "Lifecycle state.", example = "CONFIRMED",
+                allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"},
+                requiredMode = Schema.RequiredMode.REQUIRED)
         AppointmentStatus status,
+        @Schema(description = "Concrete delivery mode.", example = "IN_PERSON",
+                allowableValues = {"IN_PERSON", "VIRTUAL"},
+                requiredMode = Schema.RequiredMode.REQUIRED)
         ConsultationType sessionType,
+        @Schema(description = "Doctor of the appointment.",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         DoctorSummaryResponse doctor,
+        @Schema(description = "Patient of the appointment; null in the patient's own view.",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         PatientSummaryResponse patient,
+        @Schema(description = "Start of the appointment (ISO-8601, UTC).",
+                example = "2026-11-12T08:00:00Z", format = "date-time",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         Instant startAt,
+        @Schema(description = "End of the appointment (ISO-8601, UTC).",
+                example = "2026-11-12T08:30:00Z", format = "date-time",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         Instant endAt) {
 }
