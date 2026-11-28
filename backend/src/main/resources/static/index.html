@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>همراه‌یار — ثبت‌نام و تغییر رمز</title>
+    <style>
+        :root { --fg: #1f2933; --muted: #616e7c; --line: #d9e2ec; --brand: #2f6feb; --err: #b42318; }
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 32px 16px; font-family: system-ui, "Segoe UI", Tahoma, sans-serif;
+               color: var(--fg); background: #f5f7fa; }
+        header, main { max-width: 900px; margin: 0 auto; }
+        h1 { font-size: 22px; margin: 0 0 4px; }
+        header p { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+        main { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+        .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+        h2 { font-size: 17px; margin: 0 0 14px; }
+        .steps { display: flex; gap: 8px; margin-bottom: 14px; font-size: 12px; color: var(--muted); }
+        .steps span { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; }
+        .steps span.on { border-color: var(--brand); color: var(--brand); }
+        label { display: block; font-size: 13px; margin: 10px 0 4px; color: var(--muted); }
+        input, select { width: 100%; padding: 9px 10px; font: inherit; border: 1px solid var(--line);
+                        border-radius: 8px; background: #fff; }
+        button { margin-top: 14px; width: 100%; padding: 10px; font: inherit; color: #fff;
+                 background: var(--brand); border: 0; border-radius: 8px; cursor: pointer; }
+        button.ghost { background: #fff; color: var(--muted); border: 1px solid var(--line); }
+        button:disabled { opacity: .6; cursor: default; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+        .error { color: var(--err); font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+        pre { grid-column: 1 / -1; margin: 0; background: #0f172a; color: #e2e8f0; border-radius: 10px;
+              padding: 14px; font-size: 12px; overflow: auto; min-height: 72px; direction: ltr;
+              text-align: left; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>همراه‌یار — پنل ساده</h1>
+    <p>ثبت‌نام سه مرحله‌ای و تغییر رمز سه مرحله‌ای. پاسخ هر درخواست پایین صفحه نمایش داده می‌شود.</p>
+</header>
+
+<main>
+    <section class="card">
+        <h2>ثبت‌نام</h2>
+        <div class="steps" id="signupSteps">
+            <span class="on">۱. ایمیل</span><span>۲. کد تایید</span><span>۳. اطلاعات حساب</span>
+        </div>
+
+        <form id="signupStep1">
+            <label for="signupEmail">ایمیل</label>
+            <input id="signupEmail" type="email" required autocomplete="email" placeholder="you@example.com">
+            <button type="submit">ارسال کد تایید</button>
+            <p class="hint">کد ۶ رقمی به ایمیل ارسال می‌شود.</p>
+            <div class="error" hidden></div>
+        </form>
+
+        <form id="signupStep2" hidden>
+            <label for="signupCode">کد تایید</label>
+            <input id="signupCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required
+                   placeholder="123456">
+            <button type="submit">تایید کد</button>
+            <button type="button" class="ghost" data-restart="signup">شروع دوباره</button>
+            <div class="error" hidden></div>
+        </form>
+
+        <form id="signupStep3" hidden>
+            <label for="signupRole">نقش</label>
+            <select id="signupRole">
+                <option value="PATIENT">بیمار</option>
+                <option value="DOCTOR">پزشک</option>
+            </select>
+            <div class="row">
+                <div><label for="signupName">نام و نام خانوادگی</label>
+                    <input id="signupName" required maxlength="100"></div>
+                <div><label for="signupNationalId">کد ملی</label>
+                    <input id="signupNationalId" required maxlength="10" inputmode="numeric"></div>
+            </div>
+            <div class="row">
+                <div><label for="signupPassword">رمز عبور</label>
+                    <input id="signupPassword" type="password" required minlength="8" maxlength="72"></div>
+                <div><label for="signupPhone">موبایل (اختیاری)</label>
+                    <input id="signupPhone" inputmode="numeric" maxlength="11" placeholder="09121234567"></div>
+            </div>
+            <label for="signupBirthDate">تاریخ تولد (اختیاری)</label>
+            <input id="signupBirthDate" type="date">
+            <div id="doctorFields" hidden>
+                <div class="row">
+                    <div><label for="signupSpecialty">شناسه تخصص</label>
+                        <input id="signupSpecialty" inputmode="numeric" value="1"></div>
+                    <div><label for="signupLicense">شماره نظام پزشکی</label>
+                        <input id="signupLicense" maxlength="20"></div>
+                </div>
+            </div>
+            <button type="submit">ثبت‌نام</button>
+            <button type="button" class="ghost" data-restart="signup">شروع دوباره</button>
+            <div class="error" hidden></div>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>تغییر رمز</h2>
+        <div class="steps" id="resetSteps">
+            <span class="on">۱. ایمیل</span><span>۲. کد تایید</span><span>۳. رمز جدید</span>
+        </div>
+
+        <form id="resetStep1">
+            <label for="resetEmail">ایمیل</label>
+            <input id="resetEmail" type="email" required autocomplete="email" placeholder="you@example.com">
+            <button type="submit">ارسال کد تایید</button>
+            <div class="error" hidden></div>
+        </form>
+
+        <form id="resetStep2" hidden>
+            <label for="resetCode">کد تایید</label>
+            <input id="resetCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required
+                   placeholder="123456">
+            <button type="submit">تایید کد</button>
+            <button type="button" class="ghost" data-restart="reset">شروع دوباره</button>
+            <div class="error" hidden></div>
+        </form>
+
+        <form id="resetStep3" hidden>
+            <label for="resetPassword">رمز عبور جدید</label>
+            <input id="resetPassword" type="password" required minlength="8" maxlength="72">
+            <button type="submit">ذخیره رمز جدید</button>
+            <button type="button" class="ghost" data-restart="reset">شروع دوباره</button>
+            <div class="error" hidden></div>
+        </form>
+    </section>
+
+    <pre id="output">پاسخ سرور اینجا نمایش داده می‌شود.</pre>
+</main>
+
+<script>
+    const output = document.getElementById('output');
+    const state = {
+        signup: { email: '', requestToken: '', signupToken: '' },
+        reset: { email: '', requestToken: '', resetToken: '' }
+    };
+
+    function show(value) {
+        output.textContent = JSON.stringify(value, null, 2);
+    }
+
+    async function api(path, body) {
+        const response = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const text = await response.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (ignored) { data = text; }
+        if (!response.ok) {
+            const detail = data && (data.message || data.code) ? (data.code ? data.code + ': ' : '') + (data.message || '') : response.status;
+            throw new Error(detail);
+        }
+        return data;
+    }
+
+    function setStep(flow, step) {
+        for (let index = 1; index <= 3; index += 1) {
+            document.getElementById(flow + 'Step' + index).hidden = index !== step;
+        }
+        document.querySelectorAll('#' + flow + 'Steps span').forEach((badge, index) => {
+            badge.classList.toggle('on', index === step - 1);
+        });
+    }
+
+    function fail(form, message) {
+        const box = form.querySelector('.error');
+        box.hidden = false;
+        box.textContent = message;
+    }
+
+    function clearError(form) {
+        const box = form.querySelector('.error');
+        box.hidden = true;
+        box.textContent = '';
+    }
+
+    document.querySelectorAll('[data-restart]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const flow = button.dataset.restart;
+            state[flow] = { email: '', requestToken: '', [flow === 'signup' ? 'signupToken' : 'resetToken']: '' };
+            setStep(flow, 1);
+        });
+    });
+
+    document.getElementById('signupRole').addEventListener('change', (event) => {
+        document.getElementById('doctorFields').hidden = event.target.value !== 'DOCTOR';
+    });
+
+    document.getElementById('signupStep1').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        clearError(form);
+        try {
+            const email = document.getElementById('signupEmail').value.trim();
+            const response = await api('/auth/register/send-code', { email });
+            state.signup.email = email;
+            state.signup.requestToken = response.token;
+            show(response);
+            setStep('signup', 2);
+        } catch (error) {
+            fail(form, error.message);
+        }
+    });
+
+    document.getElementById('signupStep2').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        clearError(form);
+        try {
+            const response = await api('/auth/register/verify-code', {
+                email: state.signup.email,
+                code: document.getElementById('signupCode').value.trim(),
+                requestToken: state.signup.requestToken
+            });
+            state.signup.signupToken = response.token;
+            show(response);
+            setStep('signup', 3);
+        } catch (error) {
+            fail(form, error.message);
+        }
+    });
+
+    document.getElementById('signupStep3').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        clearError(form);
+        const role = document.getElementById('signupRole').value;
+        const base = {
+            email: state.signup.email,
+            password: document.getElementById('signupPassword').value,
+            fullName: document.getElementById('signupName').value.trim(),
+            nationalId: document.getElementById('signupNationalId').value.trim(),
+            phone: document.getElementById('signupPhone').value.trim() || null,
+            birthDate: document.getElementById('signupBirthDate').value || null,
+            signupToken: state.signup.signupToken
+        };
+        try {
+            let response;
+            if (role === 'DOCTOR') {
+                response = await api('/auth/doctor/register', Object.assign({}, base, {
+                    specialtyId: Number(document.getElementById('signupSpecialty').value),
+                    licenseNumber: document.getElementById('signupLicense').value.trim()
+                }));
+            } else {
+                response = await api('/auth/register', Object.assign({}, base, { role }));
+            }
+            show(response);
+            setStep('signup', 1);
+            form.reset();
+        } catch (error) {
+            fail(form, error.message);
+        }
+    });
+
+    document.getElementById('resetStep1').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        clearError(form);
+        try {
+            const email = document.getElementById('resetEmail').value.trim();
+            const response = await api('/auth/password/send-code', { email });
+            state.reset.email = email;
+            state.reset.requestToken = response.token;
+            show(response);
+            setStep('reset', 2);
+        } catch (error) {
+            fail(form, error.message);
+        }
+    });
+
+    document.getElementById('resetStep2').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        clearError(form);
+        try {
+            const response = await api('/auth/password/verify-code', {
+                email: state.reset.email,
+                code: document.getElementById('resetCode').value.trim(),
+                requestToken: state.reset.requestToken
+            });
+            state.reset.resetToken = response.token;
+            show(response);
+            setStep('reset', 3);
+        } catch (error) {
+            fail(form, error.message);
+        }
+    });
+
+    document.getElementById('resetStep3').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        clearError(form);
+        try {
+            const response = await api('/auth/password/reset', {
+                email: state.reset.email,
+                token: state.reset.resetToken,
+                newPassword: document.getElementById('resetPassword').value
+            });
+            show(response);
+            setStep('reset', 1);
+            form.reset();
+        } catch (error) {
+            fail(form, error.message);
+        }
+    });
+</script>
+</body>
+</html>

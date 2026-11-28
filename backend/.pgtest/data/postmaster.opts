@@ -1,0 +1,1 @@
+/usr/lib/postgresql/18/bin/postgres "-D" ".pgtest/data" "-p" "55432" "-k" "/tmp"
