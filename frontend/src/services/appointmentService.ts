@@ -116,5 +116,90 @@ export const appointmentService = {
     apiRequest<AvailabilitySlot>('/doctors/me/slots', { method: 'POST', body: payload }),
 
   deleteDoctorSlot: (slotId: number) =>
-    apiRequest<void>(`/doctors/me/slots/${slotId}`, { method: 'DELETE' })
+    apiRequest<void>(`/doctors/me/slots/${slotId}`, { method: 'DELETE' }),
+
+  getAppointment: (id: number) =>
+    apiRequest<AppointmentSummary>(`/appointments/${id}`),
+
+  rescheduleAppointment: (id: number, payload: { newSlotId: number; reason?: string }) =>
+    apiRequest<AppointmentSummary>(`/appointments/${id}/reschedule`, {
+      method: 'PATCH',
+      body: payload
+    }),
+
+  completeAppointment: (id: number) =>
+    apiRequest<AppointmentSummary>(`/appointments/${id}/complete`, { method: 'PATCH' }),
+
+  shareAssessmentSummary: (id: number, payload: { assessmentId: number; share: boolean }) =>
+    apiRequest<AppointmentSummary>(`/appointments/${id}/share-summary`, {
+      method: 'PUT',
+      body: payload
+    }),
+
+  getSessionInfo: (id: number) =>
+    apiRequest<{ visitType: string; videoUrl?: string; clinicAddress?: string; accessible: boolean }>(
+      `/appointments/${id}/session`
+    ),
+
+  updateSessionLink: (id: number, payload: { videoUrl: string }) =>
+    apiRequest<unknown>(`/appointments/${id}/session/link`, {
+      method: 'PUT',
+      body: payload
+    }),
+
+  createReview: (id: number, payload: { rating: number; comment?: string }) =>
+    apiRequest<unknown>(`/appointments/${id}/review`, {
+      method: 'POST',
+      body: payload
+    }),
+
+  deleteReview: (id: number) =>
+    apiRequest<void>(`/reviews/${id}`, { method: 'DELETE' }),
+
+  getDoctorProfile: (id: number) =>
+    apiRequest<DoctorProfile>(`/doctors/${id}`),
+
+  findNearbyDoctors: (params: { lat: number; lng: number; radiusKm?: number; specialtyId?: number }) => {
+    const query = new URLSearchParams();
+    query.set('lat', String(params.lat));
+    query.set('lng', String(params.lng));
+    if (params.radiusKm !== undefined) query.set('radiusKm', String(params.radiusKm));
+    if (params.specialtyId !== undefined) query.set('specialtyId', String(params.specialtyId));
+    return apiRequest<DoctorProfile[]>(`/doctors/nearby?${query.toString()}`);
+  },
+
+  getNextAvailableSlot: (id: number) =>
+    apiRequest<AvailabilitySlot>(`/doctors/${id}/next-available`),
+
+  listDoctorReviews: (id: number, params: { page?: number; size?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<PageResponse<unknown>>(`/doctors/${id}/reviews${qs ? `?${qs}` : ''}`);
+  },
+
+  updateDoctorOwnProfile: (payload: Record<string, unknown>) =>
+    apiRequest<DoctorProfile>('/doctors/me/profile', {
+      method: 'PUT',
+      body: payload
+    }),
+
+  updateDoctorSlot: (
+    slotId: number,
+    payload: { startAt?: string; endAt?: string; sessionType?: 'VIRTUAL' | 'IN_PERSON' }
+  ) =>
+    apiRequest<AvailabilitySlot>(`/doctors/me/slots/${slotId}`, {
+      method: 'PUT',
+      body: payload
+    }),
+
+  createDoctorSlotsBulk: (payload: { slots: Array<{ startAt: string; endAt: string; sessionType: 'VIRTUAL' | 'IN_PERSON' }> }) =>
+    apiRequest<AvailabilitySlot[]>('/doctors/me/slots/bulk', {
+      method: 'POST',
+      body: payload
+    }),
+
+  getPatientSummary: (appointmentId: number) =>
+    apiRequest<unknown>(`/doctors/me/appointments/${appointmentId}/patient-summary`)
 };

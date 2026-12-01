@@ -32,5 +32,7 @@ export const userService = {
   updatePreferences: (payload: UserPreferences) =>
     apiRequest<UserPreferences>('/users/me/preferences', { method: 'PUT', body: payload }),
 
-  exportData: () => apiRequest<unknown>('/users/me/data-export')
+  exportData: () => apiRequest<unknown>('/users/me/data-export'),
+
+  deleteAccount: () => apiRequest<void>('/users/me', { method: 'DELETE' })
 };

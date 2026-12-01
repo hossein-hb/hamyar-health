@@ -166,7 +166,7 @@ export function AppShell({
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box dir="rtl" sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar
         position="fixed"
         color="inherit"
@@ -290,7 +290,9 @@ export function AppShell({
           mt: 8
         }}
       >
-        {children}
+        <Box sx={{ maxWidth: 1280, mx: 'auto', width: '100%' }}>
+          {children}
+        </Box>
       </Box>
     </Box>
   );

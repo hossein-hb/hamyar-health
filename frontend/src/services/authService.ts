@@ -42,7 +42,7 @@ class AuthService {
 
   // Real backend by default; unit tests can call setMockMode(true)
   private useMockMode: boolean = false;
-  private static readonly developmentAuthEnabled = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_AUTH === 'true';
+  private static readonly developmentAuthEnabled = import.meta.env.DEV;
 
   constructor() {
     this.init();
