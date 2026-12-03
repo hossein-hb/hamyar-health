@@ -9,13 +9,14 @@ export interface UserProfile {
   role: string;
 }
 
+export type FontSizeOption = 'SMALL' | 'MEDIUM' | 'LARGE';
+
 export interface UserPreferences {
-  elderlyMode?: boolean;
-  highContrast?: boolean;
-  fontSizeScale?: number;
-  notifyBySms?: boolean;
-  notifyByEmail?: boolean;
-  notifyFamilyContact?: boolean;
+  fontSize: FontSizeOption;
+  simpleMode: boolean;
+  voiceEnabled: boolean;
+  highContrast: boolean;
+  reminderLeadTimeMinutes: number;
 }
 
 export const userService = {

@@ -49,7 +49,7 @@ interface AppShellProps {
   activeScreen: string;
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
   currentUser: User | null;
-  role: 'patient' | 'doctor';
+  role: 'patient' | 'senior' | 'doctor' | 'admin';
   elderlyMode: boolean;
   onToggleElderlyMode: () => void;
   onLogout: () => void;
@@ -79,10 +79,21 @@ export function AppShell({
     { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> }
   ];
 
+  const seniorNavItems: NavItem[] = [
+    { id: 'senior-dashboard', label: 'صفحه اصلی سالمند', icon: <DashboardIcon /> },
+    { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
+    { id: 'my-schedule', label: 'برنامه من', icon: <ScheduleIcon /> },
+    { id: 'doctors-list', label: 'نوبت پزشک', icon: <DoctorIcon /> }
+  ];
+
   const doctorNavItems: NavItem[] = [
     { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
     { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
     { id: 'reminders-list', label: 'یادآورهای شخصی', icon: <ReminderIcon /> }
+  ];
+
+  const adminNavItems: NavItem[] = [
+    { id: 'admin-dashboard', label: 'مدیریت سامانه', icon: <DashboardIcon /> }
   ];
 
   const generalNavItems: NavItem[] = [
@@ -90,7 +101,14 @@ export function AppShell({
     { id: 'accessibility-guidelines', label: 'راهنمای دسترسی‌پذیری', icon: <AccessibilityIcon /> }
   ];
 
-  const mainNavItems = role === 'doctor' ? doctorNavItems : patientNavItems;
+  const mainNavItems =
+    role === 'doctor'
+      ? doctorNavItems
+      : role === 'admin'
+      ? adminNavItems
+      : role === 'senior'
+      ? seniorNavItems
+      : patientNavItems;
 
   const handleNavClick = (id: string) => {
     onNavigate(id);
@@ -191,7 +209,13 @@ export function AppShell({
               </IconButton>
             )}
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }} noWrap>
-              {role === 'doctor' ? 'پنل پزشک' : 'پنل بیمار'}
+              {role === 'doctor'
+                ? 'پنل پزشک'
+                : role === 'admin'
+                ? 'پنل مدیریت'
+                : role === 'senior'
+                ? 'پنل ویژه سالمندان'
+                : 'پنل بیمار'}
             </Typography>
           </Box>
 

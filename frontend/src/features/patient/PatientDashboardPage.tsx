@@ -22,6 +22,8 @@ import {
 import { apiRequest } from '../../services/apiClient';
 import { appointmentService, AppointmentSummary } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import CreateReminderDialog from '../reminders/CreateReminderDialog';
+import { extractErrorMessage } from '../../utils/errorUtils';
 
 interface TodayReminder {
   id: number;
@@ -40,6 +42,7 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -52,7 +55,7 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
       setTodayReminders(Array.isArray(remData) ? remData : []);
       setAppointments(apptData?.content || []);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در بارگذاری داشبورد.');
+      setError(extractErrorMessage(err, 'خطا در بارگذاری داشبورد.'));
     } finally {
       setLoading(false);
     }
@@ -67,19 +70,24 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
       await apiRequest(`/reminders/${id}/complete`, { method: 'PATCH' });
       loadDashboard();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در تکمیل یادآور.');
+      setError(extractErrorMessage(err, 'خطا در تکمیل یادآور.'));
     }
   };
 
   return (
     <Stack spacing={3}>
-      <Box>
-        <Typography variant="h4" sx={{ fontWeight: 800 }} gutterBottom>
-          داشبورد سلامت من
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          خلاصه برنامه امروز، یادآورهای دارویی و نوبت‌های پزشکی شما
-        </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 800 }} gutterBottom>
+            داشبورد سلامت من
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            خلاصه برنامه امروز، یادآورهای دارویی و نوبت‌های پزشکی شما
+          </Typography>
+        </Box>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          یادآور جدید
+        </Button>
       </Box>
 
       {/* Quick Actions */}
@@ -240,7 +248,7 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
                         >
                           <Box>
                             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                              {a.doctorName || `پزشک #${a.doctorId}`}
+                              {a.doctor?.name || a.doctorName || `نوبت #${a.id}`}
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
                               {new Date(a.startAt).toLocaleString('fa-IR')} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
@@ -261,6 +269,12 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
           </Grid>
         </Grid>
       )}
+
+      <CreateReminderDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={loadDashboard}
+      />
     </Stack>
   );
 }

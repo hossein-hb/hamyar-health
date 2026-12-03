@@ -35,14 +35,16 @@ import {
 } from '@mui/icons-material';
 import { apiRequest } from '../../services/apiClient';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
+
+type BackendReminderType = 'PREPARATION' | 'APPOINTMENT';
 
 interface BackendReminder {
   id: number;
   title: string;
   description?: string;
-  category?: string;
+  type?: BackendReminderType;
   remindAt: string;
-  repeatRule?: string;
   status?: string;
   isCompleted?: boolean;
 }
@@ -52,7 +54,13 @@ interface DraftReminder {
   title: string;
   description?: string;
   remindAt: string;
-  repeatRule?: string;
+}
+
+function toLocalDateTimeInput(isoOrDate: string | Date): string {
+  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export default function RemindersPage() {
@@ -72,7 +80,9 @@ export default function RemindersPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [remindAt, setRemindAt] = useState('');
-  const [repeatRule, setRepeatRule] = useState('NONE');
+  const [reminderType, setReminderType] = useState<BackendReminderType>('PREPARATION');
+  const [dialogError, setDialogError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   // Delete confirmation
@@ -86,7 +96,7 @@ export default function RemindersPage() {
       const list = Array.isArray(data) ? data : data.content || [];
       setReminders(list);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در دریافت لیست یادآورها.');
+      setError(extractErrorMessage(err, 'خطا در دریافت لیست یادآورها.'));
     } finally {
       setLoading(false);
     }
@@ -109,7 +119,7 @@ export default function RemindersPage() {
       setDraft(res);
       setSmartText('');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در تحلیل متن یادآور.');
+      setError(extractErrorMessage(err, 'خطا در تحلیل متن یادآور.'));
     } finally {
       setParsingText(false);
     }
@@ -123,7 +133,7 @@ export default function RemindersPage() {
       setDraft(null);
       fetchReminders();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در تأیید پیش‌نویس.');
+      setError(extractErrorMessage(err, 'خطا در تأیید پیش‌نویس.'));
     } finally {
       setSaving(false);
     }
@@ -144,8 +154,10 @@ export default function RemindersPage() {
     setEditingId(null);
     setTitle('');
     setDescription('');
-    setRemindAt(new Date(Date.now() + 3600000).toISOString().slice(0, 16));
-    setRepeatRule('NONE');
+    setRemindAt(toLocalDateTimeInput(new Date(Date.now() + 3600000)));
+    setReminderType('PREPARATION');
+    setDialogError('');
+    setFieldErrors({});
     setFormOpen(true);
   };
 
@@ -153,22 +165,41 @@ export default function RemindersPage() {
     setEditingId(r.id);
     setTitle(r.title);
     setDescription(r.description || '');
-    setRemindAt(r.remindAt ? r.remindAt.slice(0, 16) : '');
-    setRepeatRule(r.repeatRule || 'NONE');
+    setRemindAt(r.remindAt ? toLocalDateTimeInput(r.remindAt) : '');
+    setReminderType(r.type === 'APPOINTMENT' ? 'APPOINTMENT' : 'PREPARATION');
+    setDialogError('');
+    setFieldErrors({});
     setFormOpen(true);
   };
 
   const handleSaveReminder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !remindAt) return;
+    if (saving) return;
+
+    const nextFieldErrors: Record<string, string> = {};
+    if (!title.trim()) nextFieldErrors.title = 'عنوان یادآور الزامی است.';
+    const parsed = remindAt ? new Date(remindAt) : null;
+    if (!parsed || Number.isNaN(parsed.getTime())) {
+      nextFieldErrors.remindAt = 'لطفاً تاریخ و ساعت معتبر انتخاب کنید.';
+    } else if (!editingId && parsed.getTime() <= Date.now()) {
+      nextFieldErrors.remindAt = 'زمان یادآور باید در آینده باشد.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setDialogError('لطفاً خطاهای فرم را برطرف کنید.');
+      return;
+    }
+
     setSaving(true);
-    setError('');
+    setDialogError('');
+    setFieldErrors({});
     try {
       const payload = {
         title: title.trim(),
         description: description.trim() || undefined,
-        remindAt: new Date(remindAt).toISOString(),
-        repeatRule
+        remindAt: parsed!.toISOString(),
+        type: reminderType
       };
       if (editingId) {
         await apiRequest(`/reminders/${editingId}`, { method: 'PUT', body: payload });
@@ -178,7 +209,8 @@ export default function RemindersPage() {
       setFormOpen(false);
       fetchReminders();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در ذخیره یادآور.');
+      setDialogError(extractErrorMessage(err, 'خطا در ذخیره یادآور.'));
+      setFieldErrors(extractFieldErrors(err));
     } finally {
       setSaving(false);
     }
@@ -189,7 +221,7 @@ export default function RemindersPage() {
       await apiRequest(`/reminders/${id}/complete`, { method: 'PATCH' });
       fetchReminders();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در تکمیل یادآور.');
+      setError(extractErrorMessage(err, 'خطا در تکمیل یادآور.'));
     }
   };
 
@@ -201,7 +233,7 @@ export default function RemindersPage() {
       });
       fetchReminders();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در به تعویق انداختن یادآور.');
+      setError(extractErrorMessage(err, 'خطا در به تعویق انداختن یادآور.'));
     }
   };
 
@@ -212,7 +244,7 @@ export default function RemindersPage() {
       setDeleteId(null);
       fetchReminders();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در حذف یادآور.');
+      setError(extractErrorMessage(err, 'خطا در حذف یادآور.'));
     }
   };
 
@@ -376,41 +408,67 @@ export default function RemindersPage() {
       </Dialog>
 
       {/* Create / Edit Dialog */}
-      <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
-        <Box component="form" onSubmit={handleSaveReminder}>
+      <Dialog open={formOpen} onClose={() => !saving && setFormOpen(false)} maxWidth="sm" fullWidth>
+        <Box component="form" onSubmit={handleSaveReminder} noValidate>
           <DialogTitle>{editingId ? 'ویرایش یادآور' : 'ایجاد یادآور جدید'}</DialogTitle>
           <DialogContent>
             <Stack spacing={2.5} sx={{ mt: 1 }}>
+              {dialogError && (
+                <Alert severity="error" role="alert">
+                  {dialogError}
+                </Alert>
+              )}
               <TextField
                 label="عنوان یادآور"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (fieldErrors.title) setFieldErrors((p) => ({ ...p, title: '' }));
+                }}
                 required
+                disabled={saving}
+                error={Boolean(fieldErrors.title)}
+                helperText={fieldErrors.title}
               />
-              <TextField
-                label="توضیحات (اختیاری)"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                multiline
-                rows={2}
-              />
+              <FormControl fullWidth size="small">
+                <InputLabel>نوع یادآور</InputLabel>
+                <Select
+                  value={reminderType}
+                  label="نوع یادآور"
+                  disabled={saving}
+                  onChange={(e) => setReminderType(e.target.value as BackendReminderType)}
+                >
+                  <MenuItem value="PREPARATION">آماده‌سازی / دارو و آزمایش</MenuItem>
+                  <MenuItem value="APPOINTMENT">قرار پزشکی</MenuItem>
+                </Select>
+              </FormControl>
               <TextField
                 label="زمان یادآوری"
                 type="datetime-local"
                 value={remindAt}
-                onChange={(e) => setRemindAt(e.target.value)}
+                onChange={(e) => {
+                  setRemindAt(e.target.value);
+                  if (fieldErrors.remindAt) setFieldErrors((p) => ({ ...p, remindAt: '' }));
+                }}
                 required
+                disabled={saving}
+                error={Boolean(fieldErrors.remindAt)}
+                helperText={fieldErrors.remindAt}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
-              <FormControl fullWidth size="small">
-                <InputLabel>تکرار</InputLabel>
-                <Select value={repeatRule} label="تکرار" onChange={(e) => setRepeatRule(e.target.value)}>
-                  <MenuItem value="NONE">بدون تکرار</MenuItem>
-                  <MenuItem value="DAILY">روزانه</MenuItem>
-                  <MenuItem value="WEEKLY">هفتگی</MenuItem>
-                  <MenuItem value="MONTHLY">ماهانه</MenuItem>
-                </Select>
-              </FormControl>
+              <TextField
+                label="توضیحات (اختیاری)"
+                value={description}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  if (fieldErrors.description) setFieldErrors((p) => ({ ...p, description: '' }));
+                }}
+                multiline
+                rows={2}
+                disabled={saving}
+                error={Boolean(fieldErrors.description)}
+                helperText={fieldErrors.description}
+              />
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>

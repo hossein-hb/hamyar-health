@@ -10,11 +10,19 @@ import {
 } from '@mui/material';
 import { apiRequest } from '../../services/apiClient';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import { extractErrorMessage } from '../../utils/errorUtils';
 
 interface ScheduleResponse {
   date?: string;
   reminders?: Array<{ id: number; title: string; remindAt: string; status?: string }>;
-  appointments?: Array<{ id: number; doctorName?: string; startAt: string; sessionType: string; status: string }>;
+  appointments?: Array<{
+    id: number;
+    doctorName?: string;
+    doctor?: { id: number; name: string };
+    startAt: string;
+    sessionType: string;
+    status: string;
+  }>;
 }
 
 export default function MySchedulePage() {
@@ -30,7 +38,7 @@ export default function MySchedulePage() {
       const data = await apiRequest<ScheduleResponse>(`/schedule?date=${date}`);
       setSchedule(data);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در دریافت برنامه روزانه.');
+      setError(extractErrorMessage(err, 'خطا در دریافت برنامه روزانه.'));
     } finally {
       setLoading(false);
     }
@@ -80,7 +88,7 @@ export default function MySchedulePage() {
               <CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Box>
                   <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                    نوبت پزشکی: {a.doctorName || `#${a.id}`}
+                    نوبت پزشکی: {a.doctor?.name || a.doctorName || `#${a.id}`}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     ساعت {new Date(a.startAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}

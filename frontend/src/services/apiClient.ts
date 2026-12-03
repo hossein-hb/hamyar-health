@@ -1,16 +1,26 @@
+import { ApiFieldError } from '../types/auth';
+
 export const API_BASE_URL =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || '/api';
 
 export class ApiError extends Error {
   status: number;
   code?: string;
+  fieldErrors?: ApiFieldError[];
   details?: unknown;
 
-  constructor(message: string, status: number, code?: string, details?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    fieldErrors?: ApiFieldError[],
+    details?: unknown
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.fieldErrors = fieldErrors;
     this.details = details;
   }
 }
@@ -41,6 +51,15 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipAuthRefresh?: boolean;
 }
 
+function statusFallbackMessage(status: number): string {
+  if (status === 401) return 'نشست کاربری منقضی شده است. لطفاً دوباره وارد شوید.';
+  if (status === 403) return 'شما دسترسی لازم برای این عملیات را ندارید.';
+  if (status === 404) return 'مورد درخواستی یافت نشد.';
+  if (status === 422 || status === 400) return 'اطلاعات واردشده معتبر نیست. لطفاً ورودی‌ها را بررسی کنید.';
+  if (status === 503) return 'این سرویس در حال حاضر در دسترس نیست.';
+  return 'خطا در ارتباط با سرور. لطفاً دوباره تلاش کنید.';
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, headers, skipAuthRefresh = false, ...rest } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -52,43 +71,57 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 
-  let response = await fetch(url, {
-    ...rest,
-    credentials: 'include',
-    headers: requestHeaders,
-    body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...rest,
+      credentials: 'include',
+      headers: requestHeaders,
+      body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
+    });
 
-  if (response.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
-    const refreshed = await tryRefreshSession();
-    if (refreshed) {
-      response = await fetch(url, {
-        ...rest,
-        credentials: 'include',
-        headers: requestHeaders,
-        body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
-      });
+    if (response.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        response = await fetch(url, {
+          ...rest,
+          credentials: 'include',
+          headers: requestHeaders,
+          body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
+        });
+      }
     }
+  } catch {
+    throw new ApiError(
+      'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.',
+      0,
+      'NET-001'
+    );
   }
 
   if (!response.ok) {
-    let errorMessage = 'خطا در ارتباط با سرور';
+    let errorMessage = statusFallbackMessage(response.status);
     let errorCode: string | undefined;
+    let fieldErrors: ApiFieldError[] | undefined;
     let errorDetails: unknown;
 
     try {
       const data = await response.json();
-      errorMessage = data.message || data.error || errorMessage;
-      errorCode = data.code;
-      errorDetails = data.details || data.errors;
+      if (typeof data?.message === 'string' && data.message.trim()) {
+        errorMessage = data.message.trim();
+      } else if (typeof data?.error === 'string' && data.error.trim()) {
+        errorMessage = data.error.trim();
+      }
+      errorCode = typeof data?.code === 'string' ? data.code : undefined;
+      if (Array.isArray(data?.fieldErrors)) {
+        fieldErrors = data.fieldErrors;
+      }
+      errorDetails = data?.fieldErrors ?? data?.details ?? data?.errors;
     } catch {
-      if (response.status === 401) errorMessage = 'نشست کاربری منقضی شده است. لطفاً دوباره وارد شوید.';
-      else if (response.status === 403) errorMessage = 'شما دسترسی لازم برای این عملیات را ندارید.';
-      else if (response.status === 404) errorMessage = 'مورد درخواستی یافت نشد.';
-      else if (response.status === 503) errorMessage = 'این سرویس در حال حاضر در دسترس نیست.';
+      // Keep statusFallbackMessage
     }
 
-    throw new ApiError(errorMessage, response.status, errorCode, errorDetails);
+    throw new ApiError(errorMessage, response.status, errorCode, fieldErrors, errorDetails);
   }
 
   if (response.status === 204) {

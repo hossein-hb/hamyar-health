@@ -1,18 +1,36 @@
 import { createTheme, ThemeOptions } from '@mui/material/styles';
+import type { FontSizeOption } from '../services/userService';
 
 export interface HamyarThemeOptions {
   elderlyMode?: boolean;
+  fontSize?: FontSizeOption;
+  highContrast?: boolean;
 }
 
-export function createHamyarTheme({ elderlyMode = false }: HamyarThemeOptions = {}) {
-  const baseFontSize = elderlyMode ? 17 : 14;
+const FONT_SCALE: Record<FontSizeOption, number> = {
+  SMALL: 0.85,
+  MEDIUM: 1,
+  LARGE: 1.25
+};
+
+function scalePx(basePx: number, scale: number): string {
+  return `${Math.round(basePx * scale * 10) / 10}px`;
+}
+
+export function createHamyarTheme({
+  elderlyMode = false,
+  fontSize = 'MEDIUM',
+  highContrast = false
+}: HamyarThemeOptions = {}) {
+  const scale = FONT_SCALE[fontSize] ?? 1;
+  const baseFontSize = Math.round(14 * scale);
 
   const options: ThemeOptions = {
     direction: 'rtl',
     palette: {
       mode: 'light',
       primary: {
-        main: '#0F766E',
+        main: highContrast ? '#064E3B' : '#0F766E',
         light: '#14B8A6',
         dark: '#115E59',
         contrastText: '#FFFFFF'
@@ -49,53 +67,66 @@ export function createHamyarTheme({ elderlyMode = false }: HamyarThemeOptions = 
       },
       text: {
         primary: '#0F172A',
-        secondary: '#475569'
+        secondary: highContrast ? '#1E293B' : '#475569'
       },
-      divider: '#E2E8F0'
+      divider: highContrast ? '#94A3B8' : '#E2E8F0'
     },
     typography: {
       fontFamily: '"Vazirmatn", "Tahoma", "Arial", sans-serif',
       fontSize: baseFontSize,
       h1: {
         fontWeight: 800,
-        fontSize: elderlyMode ? '2.25rem' : '1.875rem',
+        fontSize: scalePx(30, scale),
         lineHeight: 1.3
       },
       h2: {
         fontWeight: 700,
-        fontSize: elderlyMode ? '1.875rem' : '1.5rem',
+        fontSize: scalePx(26, scale),
         lineHeight: 1.35
       },
       h3: {
         fontWeight: 700,
-        fontSize: elderlyMode ? '1.5rem' : '1.25rem',
+        fontSize: scalePx(23, scale),
         lineHeight: 1.4
       },
       h4: {
-        fontWeight: 600,
-        fontSize: elderlyMode ? '1.25rem' : '1.125rem',
+        fontWeight: 700,
+        fontSize: scalePx(21, scale),
         lineHeight: 1.4
       },
       h5: {
         fontWeight: 600,
-        fontSize: elderlyMode ? '1.125rem' : '1rem',
+        fontSize: scalePx(18, scale),
         lineHeight: 1.5
       },
       h6: {
         fontWeight: 600,
-        fontSize: elderlyMode ? '1rem' : '0.9375rem',
+        fontSize: scalePx(16, scale),
+        lineHeight: 1.5
+      },
+      subtitle1: {
+        fontSize: scalePx(16, scale),
+        lineHeight: 1.6
+      },
+      subtitle2: {
+        fontSize: scalePx(14, scale),
         lineHeight: 1.5
       },
       body1: {
-        fontSize: elderlyMode ? '1.0625rem' : '0.9375rem',
+        fontSize: scalePx(15, scale),
         lineHeight: 1.7
       },
       body2: {
-        fontSize: elderlyMode ? '0.9375rem' : '0.84375rem',
+        fontSize: scalePx(13.5, scale),
         lineHeight: 1.6
+      },
+      caption: {
+        fontSize: scalePx(12, scale),
+        lineHeight: 1.5
       },
       button: {
         fontWeight: 600,
+        fontSize: scalePx(14, scale),
         textTransform: 'none'
       }
     },
@@ -108,7 +139,17 @@ export function createHamyarTheme({ elderlyMode = false }: HamyarThemeOptions = 
           body: {
             direction: 'rtl',
             backgroundColor: '#F8FAFC',
-            color: '#0F172A'
+            color: '#0F172A',
+            fontSize: scalePx(15, scale)
+          },
+          '.hamyar-app': {
+            '--font-scale': scale,
+            '--font-size-xs': scalePx(13, scale),
+            '--font-size-sm': scalePx(15, scale),
+            '--font-size-base': scalePx(17, scale),
+            '--font-size-lg': scalePx(20, scale),
+            '--font-size-xl': scalePx(24, scale),
+            '--font-size-2xl': scalePx(30, scale)
           }
         }
       },
@@ -119,8 +160,15 @@ export function createHamyarTheme({ elderlyMode = false }: HamyarThemeOptions = 
         styleOverrides: {
           root: {
             borderRadius: 10,
+            fontSize: scalePx(14, scale),
             padding: elderlyMode ? '12px 22px' : '8px 18px',
             minHeight: elderlyMode ? 48 : 40
+          },
+          sizeLarge: {
+            fontSize: scalePx(15.5, scale)
+          },
+          sizeSmall: {
+            fontSize: scalePx(13, scale)
           }
         }
       },
@@ -138,7 +186,7 @@ export function createHamyarTheme({ elderlyMode = false }: HamyarThemeOptions = 
         },
         styleOverrides: {
           root: {
-            border: '1px solid #E2E8F0',
+            border: highContrast ? '1.5px solid #94A3B8' : '1px solid #E2E8F0',
             borderRadius: 14
           }
         }
@@ -155,10 +203,84 @@ export function createHamyarTheme({ elderlyMode = false }: HamyarThemeOptions = 
           size: elderlyMode ? 'medium' : 'small'
         }
       },
+      MuiInputBase: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(15, scale)
+          },
+          input: {
+            fontSize: scalePx(15, scale)
+          }
+        }
+      },
+      MuiInputLabel: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(14, scale)
+          }
+        }
+      },
+      MuiFormHelperText: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(12, scale)
+          }
+        }
+      },
+      MuiMenuItem: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(14.5, scale)
+          }
+        }
+      },
+      MuiDialogTitle: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(18, scale),
+            fontWeight: 700
+          }
+        }
+      },
+      MuiDialogContent: {
+        styleOverrides: {
+          root: { fontSize: scalePx(15, scale) }
+        }
+      },
+      MuiDialogActions: {
+        styleOverrides: {
+          root: { fontSize: scalePx(14, scale) }
+        }
+      },
+      MuiListItemText: {
+        styleOverrides: {
+          primary: {
+            fontSize: scalePx(14.5, scale)
+          },
+          secondary: {
+            fontSize: scalePx(12.5, scale)
+          }
+        }
+      },
+      MuiTab: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(14, scale)
+          }
+        }
+      },
+      MuiAlert: {
+        styleOverrides: {
+          root: {
+            fontSize: scalePx(14, scale)
+          }
+        }
+      },
       MuiChip: {
         styleOverrides: {
           root: {
             fontWeight: 600,
+            fontSize: scalePx(13, scale),
             borderRadius: 8
           }
         }

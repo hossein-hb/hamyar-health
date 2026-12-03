@@ -11,6 +11,7 @@ describe('LoginWireframe & SMS Decontamination Check', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    authService.setMockMode(true);
     authService.logout();
   });
 

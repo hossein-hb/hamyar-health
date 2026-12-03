@@ -2,20 +2,52 @@ import React, { useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, Divider, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
 import { Visibility, VisibilityOff, Login as LoginIcon, FavoriteRounded } from '@mui/icons-material';
 import { authService } from '../../services/authService';
+import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import HealthIllustration from './components/HealthIllustration';
 
-interface LoginPageProps { onNavigate: (screenId: string, params?: Record<string, unknown>) => void; onRoleChange?: (role: 'patient' | 'doctor') => void; }
+interface LoginPageProps {
+  onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
+  onRoleChange?: (role: 'patient' | 'doctor' | 'admin') => void;
+}
 
 export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) {
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [showPassword, setShowPassword] = useState(false); const [isLoading, setIsLoading] = useState(false); const [errorMsg, setErrorMsg] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault(); setErrorMsg('');
-    if (!email.trim() || !password) { setErrorMsg('لطفاً ایمیل و رمز عبور خود را وارد کنید.'); return; }
+    e.preventDefault();
+    setErrorMsg('');
+    setFieldErrors({});
+    if (!email.trim() || !password) {
+      setErrorMsg('لطفاً ایمیل و رمز عبور خود را وارد کنید.');
+      return;
+    }
     setIsLoading(true);
-    try { const response = await authService.login(email.trim(), password); const userRole = response.user.role === 'DOCTOR' ? 'doctor' : 'patient'; onRoleChange?.(userRole); onNavigate(userRole === 'doctor' ? 'doctor-dashboard' : 'patient-dashboard'); }
-    catch (err: unknown) { setErrorMsg(err instanceof Error ? err.message : 'ورود با خطا مواجه شد.'); }
-    finally { setIsLoading(false); }
+    try {
+      const response = await authService.login(email.trim(), password);
+      const userRole = response.user?.role;
+      if (userRole === 'DOCTOR') {
+        onRoleChange?.('doctor');
+        onNavigate('doctor-dashboard');
+      } else if (userRole === 'ADMIN') {
+        onRoleChange?.('admin');
+        onNavigate('admin-dashboard');
+      } else {
+        onRoleChange?.('patient');
+        onNavigate('patient-dashboard');
+      }
+    } catch (err: unknown) {
+      setErrorMsg(extractErrorMessage(err, 'ورود با خطا مواجه شد.'));
+      setFieldErrors(extractFieldErrors(err));
+    } finally {
+      setIsLoading(false);
+    }
   };
+
   return <Box dir="rtl" sx={{ width: '100%', maxWidth: 1040, mx: 'auto', py: { xs: 1, sm: 3 } }}>
     <Card sx={{ overflow: 'hidden', borderRadius: { xs: 4, sm: 6 }, borderColor: 'rgba(15,118,110,.13)', boxShadow: '0 24px 70px rgba(15,23,42,.09)' }}>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 0.92fr' }, minHeight: { md: 590 } }}>
@@ -33,8 +65,8 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
               {errorMsg && <Alert severity="error" role="alert" sx={{ textAlign: 'right', '& .MuiAlert-icon': { mr: 0, ml: 1 } }}>{errorMsg}</Alert>}
               <Box component="form" onSubmit={handleSubmit} noValidate>
                 <Stack spacing={2}>
-                  <TextField label="ایمیل یا نام کاربری" type="text" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" slotProps={{ htmlInput: { dir: 'auto' } }} />
-                  <TextField label="رمز عبور" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" slotProps={{ input: { endAdornment: <InputAdornment position="end" sx={{ mr: 0, ml: 0.5 }}><IconButton aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} onClick={() => setShowPassword((v) => !v)} edge="end">{showPassword ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment> } }} />
+                  <TextField label="ایمیل یا نام کاربری" type="text" value={email} onChange={(e) => { setEmail(e.target.value); if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' })); }} required autoComplete="username" error={Boolean(fieldErrors.email)} helperText={fieldErrors.email} slotProps={{ htmlInput: { dir: 'auto' } }} />
+                  <TextField label="رمز عبور" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => { setPassword(e.target.value); if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' })); }} required autoComplete="current-password" error={Boolean(fieldErrors.password)} helperText={fieldErrors.password} slotProps={{ input: { endAdornment: <InputAdornment position="end" sx={{ mr: 0, ml: 0.5 }}><IconButton aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} onClick={() => setShowPassword((v) => !v)} edge="end">{showPassword ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment> } }} />
                   <Box sx={{ textAlign: 'left', mt: -0.5 }}><Link component="button" type="button" variant="body2" onClick={() => onNavigate('reset-password')} underline="hover">رمز عبور خود را فراموش کرده‌اید؟</Link></Box>
                   <Button type="submit" variant="contained" size="large" fullWidth disabled={isLoading} endIcon={<LoginIcon />} sx={{ mt: 0.5, minHeight: 52, gap: 1, borderRadius: 3 }}>{isLoading ? 'در حال ورود…' : 'ورود به حساب'}</Button>
                 </Stack>

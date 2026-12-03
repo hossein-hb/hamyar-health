@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -17,17 +18,27 @@ import {
   Select,
   Stack,
   TextField,
+  Tooltip,
   Typography
 } from '@mui/material';
-import { Add as AddIcon, Delete as DeleteIcon } from '@mui/icons-material';
+import {
+  Add as AddIcon,
+  CheckCircle as CompleteIcon,
+  Delete as DeleteIcon
+} from '@mui/icons-material';
 import {
   appointmentService,
   AppointmentSummary,
   AvailabilitySlot
 } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 
-export default function DoctorDashboardPage() {
+interface DoctorDashboardPageProps {
+  initialSection?: 'overview' | 'availability';
+}
+
+export default function DoctorDashboardPage({ initialSection = 'overview' }: DoctorDashboardPageProps) {
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,7 +48,10 @@ export default function DoctorDashboardPage() {
   const [slotDialogOpen, setSlotDialogOpen] = useState(false);
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
-  const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON'>('VIRTUAL');
+  const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON' | 'BOTH'>('VIRTUAL');
+  const [locationAddress, setLocationAddress] = useState('');
+  const [dialogError, setDialogError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   const loadDoctorData = useCallback(async () => {
@@ -51,7 +65,7 @@ export default function DoctorDashboardPage() {
       setAppointments(apptsRes?.content || []);
       setSlots(Array.isArray(slotsRes) ? slotsRes : []);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در بارگذاری میز کار پزشک.');
+      setError(extractErrorMessage(err, 'خطا در بارگذاری میز کار پزشک.'));
     } finally {
       setLoading(false);
     }
@@ -61,20 +75,53 @@ export default function DoctorDashboardPage() {
     loadDoctorData();
   }, [loadDoctorData]);
 
+  const openSlotDialog = () => {
+    setDialogError('');
+    setFieldErrors({});
+    setSlotDialogOpen(true);
+  };
+
   const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!startAt || !endAt) return;
+    if (saving) return;
+
+    const nextFieldErrors: Record<string, string> = {};
+    if (!startAt) nextFieldErrors.startAt = 'زمان شروع الزامی است.';
+    if (!endAt) nextFieldErrors.endAt = 'زمان پایان الزامی است.';
+    if (startAt && endAt && new Date(endAt) <= new Date(startAt)) {
+      nextFieldErrors.endAt = 'زمان پایان باید بعد از زمان شروع باشد.';
+    }
+    if ((sessionType === 'IN_PERSON' || sessionType === 'BOTH') && !locationAddress.trim()) {
+      nextFieldErrors.locationAddress = 'برای ویزیت حضوری، نشانی مطب الزامی است.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setDialogError('لطفاً خطاهای فرم را برطرف کنید.');
+      return;
+    }
+
     setSaving(true);
+    setDialogError('');
+    setFieldErrors({});
     try {
       await appointmentService.createDoctorSlot({
         startAt: new Date(startAt).toISOString(),
         endAt: new Date(endAt).toISOString(),
-        sessionType
+        sessionType,
+        locationAddress:
+          sessionType === 'IN_PERSON' || sessionType === 'BOTH'
+            ? locationAddress.trim()
+            : undefined
       });
       setSlotDialogOpen(false);
+      setStartAt('');
+      setEndAt('');
+      setLocationAddress('');
       loadDoctorData();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در ثبت ساعت حضور.');
+      setDialogError(extractErrorMessage(err, 'خطا در ثبت ساعت حضور.'));
+      setFieldErrors(extractFieldErrors(err));
     } finally {
       setSaving(false);
     }
@@ -85,22 +132,143 @@ export default function DoctorDashboardPage() {
       await appointmentService.deleteDoctorSlot(slotId);
       loadDoctorData();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در حذف ساعت حضور.');
+      setError(extractErrorMessage(err, 'خطا در حذف ساعت حضور.'));
     }
   };
+
+  const handleCompleteAppointment = async (appointmentId: number) => {
+    try {
+      await appointmentService.completeAppointment(appointmentId);
+      loadDoctorData();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در تکمیل نوبت.'));
+    }
+  };
+
+  const appointmentsCard = (
+    <Card>
+      <CardContent>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
+          نوبت‌های رزروشده
+        </Typography>
+        {appointments.length === 0 ? (
+          <EmptyState title="نوبتی ثبت نشده است" />
+        ) : (
+          <Stack spacing={1.5}>
+            {appointments.map((a) => (
+              <Box
+                key={a.id}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 1.5
+                }}
+              >
+                <Box>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    {a.patient?.name || a.patientName || `بیمار #${a.patientId || a.id}`}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {new Date(a.startAt).toLocaleString('fa-IR')} —{' '}
+                    {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  {a.status === 'CONFIRMED' && (
+                    <Tooltip title="ثبت اتمام ویزیت">
+                      <IconButton
+                        color="success"
+                        size="small"
+                        onClick={() => handleCompleteAppointment(a.id)}
+                        aria-label="اتمام ویزیت"
+                      >
+                        <CompleteIcon />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  <Chip
+                    size="small"
+                    label={a.status}
+                    color={a.status === 'COMPLETED' ? 'success' : a.status === 'CANCELLED' ? 'default' : 'primary'}
+                  />
+                </Stack>
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </CardContent>
+    </Card>
+  );
+
+  const slotsCard = (
+    <Card>
+      <CardContent>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
+          ساعات حضور تعریف‌شده
+        </Typography>
+        {slots.length === 0 ? (
+          <EmptyState
+            title="ساعت حضوری تعریف نشده است"
+            actionLabel="افزودن ساعت حضور"
+            onAction={openSlotDialog}
+          />
+        ) : (
+          <Stack spacing={1.5}>
+            {slots.map((s) => (
+              <Box
+                key={s.id}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 1.5
+                }}
+              >
+                <Box>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    {new Date(s.startAt).toLocaleString('fa-IR')}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {s.sessionType === 'VIRTUAL'
+                      ? 'مجازی'
+                      : s.sessionType === 'BOTH'
+                      ? 'حضوری و مجازی'
+                      : 'حضوری'}
+                    {s.locationAddress ? ` — ${s.locationAddress}` : ''}
+                  </Typography>
+                </Box>
+                <IconButton color="error" onClick={() => handleDeleteSlot(s.id)} aria-label="حذف">
+                  <DeleteIcon />
+                </IconButton>
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </CardContent>
+    </Card>
+  );
 
   return (
     <Stack spacing={3}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 800 }}>
-            میز کار پزشک
+            {initialSection === 'availability' ? 'مدیریت ساعات حضور پزشک' : 'میز کار پزشک'}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            مدیریت نوبت‌های بیماران و زمان‌های آزاد ویزیت
+            مدیریت نوبت‌های بیماران و زمان‌های آزاد ویزیت حضوری و مجازی
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSlotDialogOpen(true)}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openSlotDialog}>
           افزودن ساعت حضور
         </Button>
       </Box>
@@ -109,111 +277,51 @@ export default function DoctorDashboardPage() {
 
       {loading ? (
         <LoadingState />
+      ) : initialSection === 'availability' ? (
+        slotsCard
       ) : (
         <Grid container spacing={3}>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
-                  نوبت‌های رزروشده
-                </Typography>
-                {appointments.length === 0 ? (
-                  <EmptyState title="نوبتی ثبت نشده است" />
-                ) : (
-                  <Stack spacing={1.5}>
-                    {appointments.map((a) => (
-                      <Box
-                        key={a.id}
-                        sx={{
-                          p: 1.5,
-                          borderRadius: 2,
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}
-                      >
-                        <Box>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                            {a.patientName || `بیمار #${a.patientId || a.id}`}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {new Date(a.startAt).toLocaleString('fa-IR')} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
-                          </Typography>
-                        </Box>
-                        <Chip size="small" label={a.status} color="primary" />
-                      </Box>
-                    ))}
-                  </Stack>
-                )}
-              </CardContent>
-            </Card>
-          </Grid>
-
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
-                  ساعات حضور تعریف‌شده
-                </Typography>
-                {slots.length === 0 ? (
-                  <EmptyState title="ساعت حضوری تعریف نشده است" />
-                ) : (
-                  <Stack spacing={1.5}>
-                    {slots.map((s) => (
-                      <Box
-                        key={s.id}
-                        sx={{
-                          p: 1.5,
-                          borderRadius: 2,
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}
-                      >
-                        <Box>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                            {new Date(s.startAt).toLocaleString('fa-IR')}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {s.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
-                          </Typography>
-                        </Box>
-                        <IconButton color="error" onClick={() => handleDeleteSlot(s.id)} aria-label="حذف">
-                          <DeleteIcon />
-                        </IconButton>
-                      </Box>
-                    ))}
-                  </Stack>
-                )}
-              </CardContent>
-            </Card>
-          </Grid>
+          <Grid size={{ xs: 12, md: 6 }}>{appointmentsCard}</Grid>
+          <Grid size={{ xs: 12, md: 6 }}>{slotsCard}</Grid>
         </Grid>
       )}
 
-      <Dialog open={slotDialogOpen} onClose={() => setSlotDialogOpen(false)} maxWidth="xs" fullWidth>
-        <Box component="form" onSubmit={handleCreateSlot}>
+      <Dialog open={slotDialogOpen} onClose={() => !saving && setSlotDialogOpen(false)} maxWidth="xs" fullWidth>
+        <Box component="form" onSubmit={handleCreateSlot} noValidate>
           <DialogTitle>افزودن ساعت حضور جدید</DialogTitle>
           <DialogContent>
             <Stack spacing={2.5} sx={{ mt: 1 }}>
+              {dialogError && (
+                <Alert severity="error" role="alert">
+                  {dialogError}
+                </Alert>
+              )}
               <TextField
                 label="زمان شروع"
                 type="datetime-local"
                 value={startAt}
-                onChange={(e) => setStartAt(e.target.value)}
+                onChange={(e) => {
+                  setStartAt(e.target.value);
+                  if (fieldErrors.startAt) setFieldErrors((p) => ({ ...p, startAt: '' }));
+                }}
                 required
+                disabled={saving}
+                error={Boolean(fieldErrors.startAt)}
+                helperText={fieldErrors.startAt}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
               <TextField
                 label="زمان پایان"
                 type="datetime-local"
                 value={endAt}
-                onChange={(e) => setEndAt(e.target.value)}
+                onChange={(e) => {
+                  setEndAt(e.target.value);
+                  if (fieldErrors.endAt) setFieldErrors((p) => ({ ...p, endAt: '' }));
+                }}
                 required
+                disabled={saving}
+                error={Boolean(fieldErrors.endAt)}
+                helperText={fieldErrors.endAt}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
               <FormControl fullWidth size="small">
@@ -221,16 +329,34 @@ export default function DoctorDashboardPage() {
                 <Select
                   value={sessionType}
                   label="نوع ویزیت"
-                  onChange={(e) => setSessionType(e.target.value as 'VIRTUAL' | 'IN_PERSON')}
+                  disabled={saving}
+                  onChange={(e) => setSessionType(e.target.value as 'VIRTUAL' | 'IN_PERSON' | 'BOTH')}
                 >
                   <MenuItem value="VIRTUAL">مجازی</MenuItem>
                   <MenuItem value="IN_PERSON">حضوری</MenuItem>
+                  <MenuItem value="BOTH">هر دو (حضوری و مجازی)</MenuItem>
                 </Select>
               </FormControl>
+              {(sessionType === 'IN_PERSON' || sessionType === 'BOTH') && (
+                <TextField
+                  label="نشانی مطب / مرکز درمانی"
+                  value={locationAddress}
+                  onChange={(e) => {
+                    setLocationAddress(e.target.value);
+                    if (fieldErrors.locationAddress) setFieldErrors((p) => ({ ...p, locationAddress: '' }));
+                  }}
+                  required
+                  disabled={saving}
+                  error={Boolean(fieldErrors.locationAddress)}
+                  helperText={fieldErrors.locationAddress}
+                />
+              )}
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button onClick={() => setSlotDialogOpen(false)}>انصراف</Button>
+            <Button onClick={() => setSlotDialogOpen(false)} disabled={saving}>
+              انصراف
+            </Button>
             <Button type="submit" variant="contained" disabled={saving}>
               {saving ? 'در حال ثبت...' : 'ثبت ساعت'}
             </Button>

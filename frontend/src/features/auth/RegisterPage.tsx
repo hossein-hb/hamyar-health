@@ -22,17 +22,20 @@ import {
   Typography
 } from '@mui/material';
 import { authService } from '../../services/authService';
+import { userService } from '../../services/userService';
 import { UserRole } from '../../types/auth';
+import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import HealthIllustration from './components/HealthIllustration';
 
 interface RegisterPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
   onRoleChange?: (role: 'patient' | 'doctor') => void;
+  onSeniorModeActivated?: () => void;
 }
 
 const STEPS = ['وارد کردن ایمیل', 'تأیید کد یک‌بارمصرف', 'تکمیل اطلاعات کاربری'];
 
-export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageProps) {
+export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeActivated }: RegisterPageProps) {
   const [step, setStep] = useState(0);
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -45,6 +48,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const [specialtyId, setSpecialtyId] = useState('1');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [successMsg, setSuccessMsg] = useState('');
 
   const [signupToken, setSignupToken] = useState('');
@@ -53,8 +57,10 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setFieldErrors({});
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setErrorMsg('لطفاً یک نشانی ایمیل معتبر وارد کنید.');
+      setFieldErrors({ email: 'نشانی ایمیل معتبر نیست.' });
       return;
     }
     setIsLoading(true);
@@ -62,7 +68,8 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
       await authService.sendOtp(email.trim(), 'REGISTRATION');
       setStep(1);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'خطا در ارسال کد تأیید.');
+      setErrorMsg(extractErrorMessage(err, 'خطا در ارسال کد تأیید.'));
+      setFieldErrors(extractFieldErrors(err));
     } finally {
       setIsLoading(false);
     }
@@ -71,8 +78,10 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setFieldErrors({});
     if (!otpCode.trim() || otpCode.trim().length < 4) {
       setErrorMsg('لطفاً کد تأیید ارسال‌شده به ایمیل را وارد کنید.');
+      setFieldErrors({ code: 'کد ۶ رقمی را وارد کنید.' });
       return;
     }
     setIsLoading(true);
@@ -81,7 +90,8 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
       setSignupToken(res.token || '');
       setStep(2);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر یا منقضی است.');
+      setErrorMsg(extractErrorMessage(err, 'کد تأیید نامعتبر یا منقضی است.'));
+      setFieldErrors(extractFieldErrors(err));
     } finally {
       setIsLoading(false);
     }
@@ -90,14 +100,29 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const handleCompleteRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!fullName.trim() || !password || password.length < 8) {
-      setErrorMsg('نام کامل و رمز عبور (حداقل ۸ کاراکتر) الزامی است.');
-      return;
+    setFieldErrors({});
+
+    const nextFieldErrors: Record<string, string> = {};
+    if (!fullName.trim()) nextFieldErrors.fullName = 'نام و نام خانوادگی الزامی است.';
+    if (!/^[0-9\u06F0-\u06F9\u0660-\u0669]{10}$/.test(nationalId.trim())) {
+      nextFieldErrors.nationalId = 'کد ملی باید دقیقاً ۱۰ رقم باشد.';
+    }
+    if (!password || password.length < 8) {
+      nextFieldErrors.password = 'رمز عبور باید حداقل ۸ کاراکتر باشد.';
     }
     if (role === 'DOCTOR' && !medicalLicense.trim()) {
-      setErrorMsg('شماره نظام پزشکی برای ثبت‌نام پزشک الزامی است.');
+      nextFieldErrors.licenseNumber = 'شماره نظام پزشکی برای ثبت‌نام پزشک الزامی است.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setErrorMsg('لطفاً موارد مشخص‌شده در فرم را اصلاح کنید.');
       return;
     }
+
+    const isSenior = role === 'ELDERLY';
+    const backendRole: UserRole = role === 'DOCTOR' ? 'DOCTOR' : 'PATIENT';
+
     setIsLoading(true);
     try {
       const res = await authService.register({
@@ -105,21 +130,40 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
         password,
         fullName: fullName.trim(),
         phone: phone.trim() || undefined,
-        nationalId: nationalId.trim() || '0000000000',
+        nationalId: nationalId.trim(),
         signupToken,
-        role,
-        medicalLicense: role === 'DOCTOR' ? medicalLicense.trim() : undefined,
-        specialtyId: role === 'DOCTOR' ? Number(specialtyId) || 1 : undefined
+        role: backendRole,
+        medicalLicense: backendRole === 'DOCTOR' ? medicalLicense.trim() : undefined,
+        specialtyId: backendRole === 'DOCTOR' ? Number(specialtyId) || 1 : undefined
       });
-      if (role === 'DOCTOR') {
-        setSuccessMsg('ثبت‌نام پزشک با موفقیت انجام شد. حساب شما پس از تأیید مدیر فعال خواهد شد.');
+      if (backendRole === 'DOCTOR' || res.pendingVerification) {
+        setSuccessMsg(
+          res.message || 'ثبت‌نام پزشک با موفقیت انجام شد. حساب شما پس از تأیید مدیر فعال خواهد شد.'
+        );
         return;
       }
-      const nextRole = res.user.role === 'DOCTOR' ? 'doctor' : 'patient';
-      if (onRoleChange) onRoleChange(nextRole);
-      onNavigate(nextRole === 'doctor' ? 'doctor-dashboard' : 'patient-dashboard');
+
+      if (isSenior) {
+        await userService
+          .updatePreferences({
+            fontSize: 'LARGE',
+            simpleMode: true,
+            voiceEnabled: true,
+            highContrast: false,
+            reminderLeadTimeMinutes: 60
+          })
+          .catch(() => null);
+        onSeniorModeActivated?.();
+        onRoleChange?.('patient');
+        onNavigate('senior-dashboard');
+        return;
+      }
+
+      onRoleChange?.('patient');
+      onNavigate('patient-dashboard');
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'خطا در تکمیل ثبت‌نام.');
+      setErrorMsg(extractErrorMessage(err, 'خطا در تکمیل ثبت‌نام.'));
+      setFieldErrors(extractFieldErrors(err));
     } finally {
       setIsLoading(false);
     }
@@ -234,23 +278,51 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                   <TextField
                     label="نام و نام خانوادگی"
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: '' }));
+                    }}
                     required
+                    error={Boolean(fieldErrors.fullName)}
+                    helperText={fieldErrors.fullName}
+                  />
+                  <TextField
+                    label="کد ملی (۱۰ رقمی)"
+                    value={nationalId}
+                    onChange={(e) => {
+                      setNationalId(e.target.value);
+                      if (fieldErrors.nationalId) setFieldErrors((p) => ({ ...p, nationalId: '' }));
+                    }}
+                    placeholder="0012345678"
+                    required
+                    error={Boolean(fieldErrors.nationalId)}
+                    helperText={fieldErrors.nationalId}
+                    slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'numeric', maxLength: 10 } }}
                   />
                   <TextField
                     label="شماره تماس (اختیاری)"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
+                    }}
                     placeholder="09123456789"
+                    error={Boolean(fieldErrors.phone)}
+                    helperText={fieldErrors.phone}
                     slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'tel' } }}
                   />
                   <TextField
                     label="رمز عبور (حداقل ۸ کاراکتر)"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' }));
+                    }}
                     required
                     autoComplete="new-password"
+                    error={Boolean(fieldErrors.password)}
+                    helperText={fieldErrors.password}
                     slotProps={{ input: { endAdornment: <InputAdornment position="end" sx={{ mr: 0, ml: 0.5 }}><IconButton aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} onClick={() => setShowPassword((visible) => !visible)} edge="end">{showPassword ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment> } }}
                   />
 
@@ -259,8 +331,13 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                       <TextField
                         label="شماره نظام پزشکی"
                         value={medicalLicense}
-                        onChange={(e) => setMedicalLicense(e.target.value)}
+                        onChange={(e) => {
+                          setMedicalLicense(e.target.value);
+                          if (fieldErrors.licenseNumber) setFieldErrors((p) => ({ ...p, licenseNumber: '' }));
+                        }}
                         required
+                        error={Boolean(fieldErrors.licenseNumber)}
+                        helperText={fieldErrors.licenseNumber}
                       />
                       <TextField
                         label="شناسه تخصص"

@@ -9,37 +9,60 @@ export interface Specialty {
 
 export interface DoctorProfile {
   id: number;
-  fullName: string;
-  specialtyId: number;
+  name: string;
+  fullName?: string;
+  specialty?: Specialty;
+  specialtyId?: number;
   specialtyName?: string;
+  licenseNumber?: string;
   medicalLicense?: string;
+  email?: string;
   bio?: string;
   clinicAddress?: string;
   city?: string;
   consultationFee?: number;
   supportsVirtual?: boolean;
   supportsInPerson?: boolean;
+  isAcceptingBookings?: boolean;
+  ratingAverage?: number | null;
+  ratingCount?: number | null;
   averageRating?: number;
   reviewCount?: number;
   verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  verifiedAt?: string | null;
+  rejectionReason?: string | null;
 }
 
 export interface AvailabilitySlot {
   id: number;
-  doctorId: number;
+  doctorId?: number;
   startAt: string;
   endAt: string;
-  sessionType: 'VIRTUAL' | 'IN_PERSON';
+  sessionType: 'VIRTUAL' | 'IN_PERSON' | 'BOTH';
+  locationAddress?: string | null;
+  meetingUrl?: string | null;
+  isBookable?: boolean;
+  isOpen?: boolean;
   isBooked?: boolean;
   isAvailable?: boolean;
+  bookedAppointmentId?: number | null;
 }
 
 export interface AppointmentSummary {
   id: number;
-  doctorId: number;
+  doctorId?: number;
   doctorName?: string;
+  doctor?: {
+    id: number;
+    name: string;
+    specialty?: Specialty;
+  };
   patientId?: number;
   patientName?: string;
+  patient?: {
+    id: number;
+    name: string;
+  };
   specialtyName?: string;
   startAt: string;
   endAt?: string;
@@ -112,8 +135,13 @@ export const appointmentService = {
   getDoctorOwnSlots: (onlyOpen = false) =>
     apiRequest<AvailabilitySlot[]>(`/doctors/me/slots?onlyOpen=${onlyOpen}`),
 
-  createDoctorSlot: (payload: { startAt: string; endAt: string; sessionType: 'VIRTUAL' | 'IN_PERSON' }) =>
-    apiRequest<AvailabilitySlot>('/doctors/me/slots', { method: 'POST', body: payload }),
+  createDoctorSlot: (payload: {
+    startAt: string;
+    endAt: string;
+    sessionType: 'VIRTUAL' | 'IN_PERSON' | 'BOTH';
+    locationAddress?: string;
+    meetingUrl?: string;
+  }) => apiRequest<AvailabilitySlot>('/doctors/me/slots', { method: 'POST', body: payload }),
 
   deleteDoctorSlot: (slotId: number) =>
     apiRequest<void>(`/doctors/me/slots/${slotId}`, { method: 'DELETE' }),

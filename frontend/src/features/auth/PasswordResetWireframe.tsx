@@ -101,19 +101,9 @@ export default function PasswordResetWireframe({ onNavigate, onRoleChange }: Pas
     setIsLoading(true);
     setStepError('');
     try {
-      const response = await authService.resetPassword(data);
-
-      const userRole = response.user?.role === 'DOCTOR' ? 'doctor' : 'patient';
-      if (onRoleChange) {
-        onRoleChange(userRole);
-      }
-
-      // Automatically authenticate into dashboard
-      if (userRole === 'doctor') {
-        onNavigate('doctor-dashboard');
-      } else {
-        onNavigate('patient-dashboard');
-      }
+      await authService.resetPassword(data);
+      // Backend revokes all sessions on password reset; require explicit sign-in.
+      onNavigate('login');
     } catch (err: any) {
       setStepError(err?.message || 'خطا در ثبت رمز عبور جدید.');
     } finally {

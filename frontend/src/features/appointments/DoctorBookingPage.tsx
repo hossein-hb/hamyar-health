@@ -32,6 +32,7 @@ import {
   Specialty
 } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import { extractErrorMessage } from '../../utils/errorUtils';
 
 export default function DoctorBookingPage() {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
@@ -50,6 +51,7 @@ export default function DoctorBookingPage() {
   const [notes, setNotes] = useState('');
   const [booking, setBooking] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState('');
+  const [dialogError, setDialogError] = useState('');
 
   const loadDoctors = useCallback(async () => {
     setLoading(true);
@@ -65,7 +67,7 @@ export default function DoctorBookingPage() {
       setSpecialties(Array.isArray(specs) ? specs : []);
       setDoctors(docs?.content || []);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در دریافت لیست پزشکان.');
+      setError(extractErrorMessage(err, 'خطا در دریافت لیست پزشکان.'));
     } finally {
       setLoading(false);
     }
@@ -80,21 +82,23 @@ export default function DoctorBookingPage() {
     setSelectedSlotId(null);
     setNotes('');
     setBookingSuccess('');
+    setDialogError('');
     setLoadingSlots(true);
     try {
       const data = await appointmentService.getDoctorSlots(doctor.id);
       setSlots(Array.isArray(data) ? data : []);
-    } catch {
+    } catch (err: unknown) {
       setSlots([]);
+      setDialogError(extractErrorMessage(err, 'خطا در دریافت زمان‌های آزاد پزشک.'));
     } finally {
       setLoadingSlots(false);
     }
   };
 
   const handleConfirmBooking = async () => {
-    if (!activeDoctor || !selectedSlotId) return;
+    if (!activeDoctor || !selectedSlotId || booking) return;
     setBooking(true);
-    setError('');
+    setDialogError('');
     try {
       await appointmentService.bookAppointment({
         doctorId: activeDoctor.id,
@@ -102,10 +106,10 @@ export default function DoctorBookingPage() {
         sessionType,
         notes: notes.trim() || undefined
       });
-      setBookingSuccess('نوبت شما با موفقیت ثبت شد.');
+      setBookingSuccess('نوبت شما با موفقیت ثبت شد و یادآور آن به صورت خودکار ایجاد گردید.');
       setActiveDoctor(null);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در ثبت نوبت.');
+      setDialogError(extractErrorMessage(err, 'خطا در ثبت نوبت.'));
     } finally {
       setBooking(false);
     }
@@ -176,9 +180,9 @@ export default function DoctorBookingPage() {
                   <Stack spacing={1.5}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                        {doc.fullName}
+                        {doc.name || doc.fullName}
                       </Typography>
-                      <Chip size="small" label={doc.specialtyName || 'متخصص'} color="primary" variant="outlined" />
+                      <Chip size="small" label={doc.specialty?.name || doc.specialtyName || 'متخصص'} color="primary" variant="outlined" />
                     </Box>
 
                     {doc.bio && (
@@ -212,10 +216,11 @@ export default function DoctorBookingPage() {
         </Grid>
       )}
 
-      <Dialog open={Boolean(activeDoctor)} onClose={() => setActiveDoctor(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>رزرو نوبت با {activeDoctor?.fullName}</DialogTitle>
+      <Dialog open={Boolean(activeDoctor)} onClose={() => !booking && setActiveDoctor(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>رزرو نوبت با {activeDoctor?.name || activeDoctor?.fullName}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} sx={{ mt: 1 }}>
+            {dialogError && <Alert severity="error" role="alert">{dialogError}</Alert>}
             <FormControl fullWidth size="small">
               <InputLabel>نوع ویزیت</InputLabel>
               <Select

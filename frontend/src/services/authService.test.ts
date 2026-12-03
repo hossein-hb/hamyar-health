@@ -10,6 +10,7 @@ describe('AuthService & Email OTP Flows', () => {
     } catch {
       // ignore
     }
+    authService.setMockMode(true);
     authService.logout();
   });
 
@@ -130,7 +131,7 @@ describe('AuthService & Email OTP Flows', () => {
         signupToken: 'mock_signup_token'
       });
 
-      expect(registerRes.user.email).toBe(email);
+      expect(registerRes.user?.email).toBe(email);
       expect(registerRes.accessToken).toBeDefined();
       expect(authService.isAuthenticated()).toBe(true);
       expect(authService.getAccessToken()).toBe(registerRes.accessToken);

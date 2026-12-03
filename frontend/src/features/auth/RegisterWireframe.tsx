@@ -108,17 +108,17 @@ export default function RegisterWireframe({ onNavigate, onRoleChange }: Register
     try {
       const authResponse = await authService.register(data);
 
+      if (data.role === 'DOCTOR' || authResponse.pendingVerification || !authResponse.user) {
+        onNavigate('login');
+        return;
+      }
+
       const appRole = authResponse.user.role === 'DOCTOR' ? 'doctor' : 'patient';
       if (onRoleChange) {
         onRoleChange(appRole);
       }
 
-      // Automatically log the user into the site/dashboard
-      if (appRole === 'doctor') {
-        onNavigate('doctor-dashboard');
-      } else {
-        onNavigate('patient-dashboard');
-      }
+      onNavigate('patient-dashboard');
     } catch (err: any) {
       setStepError(err?.message || 'خطا در تکمیل ثبت‌نام. لطفاً اطلاعات ورودی را بررسی نمایید.');
     } finally {

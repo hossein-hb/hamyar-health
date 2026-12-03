@@ -1,3 +1,4 @@
+import { ApiError } from './apiClient';
 import {
   User,
   UserRole,
@@ -149,14 +150,18 @@ class AuthService {
     code: string,
     message: string,
     fieldErrors: Array<{ field: string; message: string }> = []
-  ): ApiErrorResponse {
-    return {
-      timestamp: new Date().toISOString(),
-      status,
-      code,
-      message,
-      fieldErrors
-    };
+  ): ApiError {
+    return new ApiError(message, status, code, fieldErrors);
+  }
+
+  private toApiError(errJson: any, status: number, fallbackCode: string, fallbackMessage: string): ApiError {
+    const message =
+      (typeof errJson?.message === 'string' && errJson.message.trim()) ||
+      (typeof errJson?.error === 'string' && errJson.error.trim()) ||
+      fallbackMessage;
+    const code = typeof errJson?.code === 'string' ? errJson.code : fallbackCode;
+    const fieldErrors = Array.isArray(errJson?.fieldErrors) ? errJson.fieldErrors : [];
+    return new ApiError(message, errJson?.status || status, code, fieldErrors);
   }
 
   /**
@@ -198,16 +203,16 @@ class AuthService {
       }
 
       const errJson = await response.json().catch(() => null);
-      if (errJson) {
-        throw errJson;
+      throw this.toApiError(errJson, response.status, 'SRV-001', 'خطای برقراری ارتباط با سرور');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        throw err;
       }
-      throw this.createApiError(response.status, 'SRV-001', 'خطای برقراری ارتباط با سرور');
-    } catch (networkOrParsedError: any) {
-      if (networkOrParsedError && networkOrParsedError.code && networkOrParsedError.status) {
-        throw networkOrParsedError;
-      }
-
-      return this.mockSendOtp(normalizedEmail, purpose);
+      throw this.createApiError(
+        0,
+        'NET-001',
+        'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.'
+      );
     }
   }
 
@@ -309,16 +314,16 @@ class AuthService {
         };
       }
       const errJson = await response.json().catch(() => null);
-      if (errJson) {
-        throw errJson;
-      }
-      throw this.createApiError(response.status, 'AUTH-002', 'کد تأیید نامعتبر یا منقضی شده است.');
-    } catch (err: any) {
-      if (err && err.code && err.status) {
+      throw this.toApiError(errJson, response.status, 'AUTH-002', 'کد تأیید نامعتبر یا منقضی شده است.');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
         throw err;
       }
-
-      return this.mockVerifyOtp(normalizedEmail, cleanedCode, purpose);
+      throw this.createApiError(
+        0,
+        'NET-001',
+        'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.'
+      );
     }
   }
 
@@ -427,25 +432,16 @@ class AuthService {
 
       if (response.ok) {
         const resData: any = await response.json();
-        // If doctor registration, body is MessageResponse: { message }
+        // Doctor registration returns MessageResponse and creates a PENDING profile with no tokens.
         if (isDoctor) {
-          const doctorUser: User = {
-            id: 101,
-            email: normalizedEmail,
-            fullName: data.fullName.trim(),
-            role: 'DOCTOR',
-            phone: data.phone?.trim(),
-            medicalLicense: payload.licenseNumber,
-            specialtyId: payload.specialtyId,
-            createdAt: new Date().toISOString()
-          };
-          const doctorAuth: AuthResponse = {
-            user: doctorUser,
+          this.clearLocalSession();
+          return {
+            user: null,
             tokenType: 'Bearer',
-            expiresIn: 900
+            expiresIn: 0,
+            pendingVerification: true,
+            message: resData?.message || 'ثبت‌نام پزشک با موفقیت انجام شد. حساب شما پس از تأیید مدیر فعال خواهد شد.'
           };
-          this.saveAuthSession(doctorAuth);
-          return doctorAuth;
         }
 
         const authData: AuthResponse = resData;
@@ -454,16 +450,16 @@ class AuthService {
       }
 
       const errJson = await response.json().catch(() => null);
-      if (errJson) {
-        throw errJson;
-      }
-      throw this.createApiError(response.status, 'BIZ-001', 'خطا در ثبت‌نام کاربر');
-    } catch (err: any) {
-      if (err && err.code && err.status) {
+      throw this.toApiError(errJson, response.status, 'BIZ-001', 'خطا در ثبت‌نام کاربر');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
         throw err;
       }
-
-      return this.mockRegister(data);
+      throw this.createApiError(
+        0,
+        'NET-001',
+        'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.'
+      );
     }
   }
 
@@ -539,41 +535,25 @@ class AuthService {
 
       if (response.ok) {
         const msgRes = await response.json();
-        // Since backend revokes tokens on password reset, we can also auto-login or set active user
-        const existing = this.mockUsers.get(normalizedEmail);
-        const user: User = existing ? existing.user : {
-          id: 50,
-          email: normalizedEmail,
-          fullName: 'کاربر همیار',
-          role: 'PATIENT'
-        };
-
-        const result: PasswordResetResponse = {
+        // Backend revokes all tokens on password reset; user must sign in again.
+        this.clearLocalSession();
+        return {
           success: true,
-          message: msgRes.message || 'رمز عبور با موفقیت تغییر کرد',
-          user
+          message: msgRes.message || 'رمز عبور با موفقیت تغییر کرد'
         };
-
-        this.saveAuthSession({
-          user,
-          tokenType: 'Bearer',
-          expiresIn: 900
-        });
-
-        return result;
       }
 
       const errJson = await response.json().catch(() => null);
-      if (errJson) {
-        throw errJson;
-      }
-      throw this.createApiError(response.status, 'AUTH-001', 'خطا در تغییر رمز عبور');
-    } catch (err: any) {
-      if (err && err.code && err.status) {
+      throw this.toApiError(errJson, response.status, 'AUTH-001', 'خطا در تغییر رمز عبور');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
         throw err;
       }
-
-      return this.mockResetPassword(data);
+      throw this.createApiError(
+        0,
+        'NET-001',
+        'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.'
+      );
     }
   }
 
@@ -645,12 +625,9 @@ class AuthService {
       }
 
       const errJson = await response.json().catch(() => null);
-      if (errJson) {
-        throw errJson;
-      }
-      throw this.createApiError(response.status, 'AUTH-001', 'اطلاعات ورود نامعتبر است.');
-    } catch (err: any) {
-      if (err && err.code && err.status) {
+      throw this.toApiError(errJson, response.status, 'AUTH-001', 'اطلاعات ورود نامعتبر است.');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
         throw err;
       }
 
@@ -692,18 +669,26 @@ class AuthService {
    * Save session tokens and update current user
    */
   public saveAuthSession(authData: AuthResponse): void {
+    const prevUserId = this.currentUser?.id;
     this.accessToken = authData.accessToken || 'session_active';
     this.refreshToken = authData.refreshToken || null;
     this.currentUser = authData.user;
 
     try {
+      if (prevUserId && authData.user?.id && prevUserId !== authData.user.id) {
+        localStorage.removeItem('hamyar_reminders_v1');
+      }
       if (authData.accessToken) {
         localStorage.setItem(STORAGE_TOKEN_KEY, authData.accessToken);
       }
       if (authData.refreshToken) {
         localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, authData.refreshToken);
       }
-      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(authData.user));
+      if (authData.user) {
+        localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(authData.user));
+      } else {
+        localStorage.removeItem(STORAGE_USER_KEY);
+      }
     } catch {
       // Ignore
     }
@@ -726,6 +711,7 @@ class AuthService {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
       localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
       localStorage.removeItem(STORAGE_USER_KEY);
+      localStorage.removeItem('hamyar_reminders_v1');
     } catch {
       // Ignore
     }

@@ -15,6 +15,7 @@ import {
   Typography
 } from '@mui/material';
 import { authService } from '../../services/authService';
+import { extractErrorMessage } from '../../utils/errorUtils';
 
 interface PasswordResetPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
@@ -45,7 +46,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
       await authService.sendOtp(email.trim(), 'PASSWORD_RESET');
       setStep(1);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'خطا در ارسال کد بازیابی.');
+      setErrorMsg(extractErrorMessage(err, 'خطا در ارسال کد بازیابی.'));
     } finally {
       setIsLoading(false);
     }
@@ -64,7 +65,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
       setResetToken(res.token || '');
       setStep(2);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر است.');
+      setErrorMsg(extractErrorMessage(err, 'کد تأیید نامعتبر است.'));
     } finally {
       setIsLoading(false);
     }
@@ -82,7 +83,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
       await authService.resetPassword({ email: email.trim(), token: resetToken, newPassword });
       setSuccessMsg('رمز عبور شما با موفقیت تغییر یافت. اکنون می‌توانید وارد شوید.');
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'خطا در تغییر رمز عبور.');
+      setErrorMsg(extractErrorMessage(err, 'خطا در تغییر رمز عبور.'));
     } finally {
       setIsLoading(false);
     }

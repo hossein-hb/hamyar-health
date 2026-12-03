@@ -11,6 +11,7 @@ describe('RegisterWireframe 3-Step Flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    authService.setMockMode(true);
     authService.logout();
   });
 

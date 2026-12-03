@@ -20,11 +20,13 @@ export interface AuthTokens {
 }
 
 export interface AuthResponse {
-  user: User;
+  user: User | null;
   accessToken?: string;
   refreshToken?: string;
   tokenType: string;
   expiresIn: number;
+  pendingVerification?: boolean;
+  message?: string;
 }
 
 export interface ApiFieldError {

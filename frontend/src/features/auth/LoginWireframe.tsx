@@ -36,7 +36,7 @@ export default function LoginWireframe({ onNavigate, onRoleChange }: LoginWirefr
 
     try {
       const authData = await authService.login(email, password);
-      const appRole = authData.user.role === 'DOCTOR' ? 'doctor' : 'patient';
+      const appRole = authData.user?.role === 'DOCTOR' ? 'doctor' : 'patient';
 
       if (onRoleChange) {
         onRoleChange(appRole);
