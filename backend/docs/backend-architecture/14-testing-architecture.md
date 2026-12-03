@@ -1,0 +1,161 @@
+# ۱۴. معماری تست
+
+## ۱۴.۱ چیدمان و اندازه
+
+همهٔ تست‌ها در `src/test/java` هستند و **یک** ریشهٔ سورس تست وجود دارد (بدون فاز integration-test و بدون
+پیکربندی Failsafe). **۳۳ کلاس** حامل **۲۱۷ متد `@Test`** هستند (با `grep -c '@Test'` شمرده شده؛ در کنار
+آن‌ها دو فایل پشتیبان `WebMvcTestSupport` و `TestFixtures` بدون `@Test` قرار دارند، پس الگوی
+`*Test*.java` در کل ۳۵ فایل پیدا می‌کند و ۳۵ فایل کل ماژول تست است).
+
+| حوزه | پکیج | کلاس‌ها | متدهای `@Test` |
+|---|---|---|---|
+| برش کنترلر | `ir.ArkByte.hamyar.controller` | ۹ (`AuthControllerTest` ۱۵، `AvailabilitySlotControllerTest` ۷، `AppointmentControllerTest` ۶، `DoctorControllerTest` ۶، `UserControllerTest` ۶، `AdminControllerTest` ۵، `AssessmentControllerTest` ۵، `NotificationControllerTest` ۵، `EndpointRouteCoverageTest` ۱؛ به‌همراه `WebMvcTestSupport` به‌عنوان پایه، بدون تست) | ۵۶ |
+| سرویس‌ها | `ir.ArkByte.hamyar.service` | ۶ (`AppointmentServiceTest` ۱۲، `ReminderServiceTest` ۱۲، `AuthServiceTest` ۹، `AdminServiceTest` ۵، `ReviewServiceTest` ۴، `AvailabilitySlotServiceTest` ۳) | ۴۵ |
+| Mapperها | `ir.ArkByte.hamyar.mapper` | ۹ (`AppointmentMapperTest` ۱۹، `DoctorMapperTest` ۱۱، `ReminderMapperTest` ۱۰، `UserMapperTest` ۸، `AssessmentMapperTest` ۶، `AdminMapperTest` ۵، `AuthMapperTest` ۴، `NotificationMapperTest` ۲، `PageMapperTest` ۱) | ۶۶ |
+| قرارداد DTO | `ir.ArkByte.hamyar.dto` | ۳ (`DtoValidationTest` ۱۷، `DtoJsonTest` ۶، `DtoRulesTest` ۵) | ۲۸ |
+| درونیات احراز هویت | `ir.ArkByte.hamyar.auth` | ۲ (`JwtAccessTokenIssuerTest` ۹، `OtpServiceTest` ۲) | ۱۱ |
+| اعلان | `ir.ArkByte.hamyar.notification` | ۱ (`NotificationServiceTest`) | ۶ |
+| زمان‌بند | `ir.ArkByte.hamyar.reminder.service` | ۱ (`ReminderDispatchSchedulerTest`) | ۳ |
+| مدل / context | ریشه + `ir.ArkByte.hamyar` | ۲ (`EntityModelTest` ۱، `HamyarApplicationTests` ۱) | ۲ |
+
+اجرا با `./mvnw test`. هیچ `maven-failsafe-plugin`، هیچ `@Tag("integration")` و هیچ
+`src/test/resources/application-test.properties` وجود ندارد؛ تنها
+`src/test/resources/application.properties` برای **همهٔ** تست‌ها اعمال می‌شود.
+
+## ۱۴.۲ چهار سبک تستی که واقعاً استفاده می‌شود
+
+### ۱. برش کنترلر (`@WebMvcTest`)
+
+`controller/WebMvcTestSupport` پایهٔ مشترک است. یک برش `@WebMvcTest` بالا می‌آورد که `SecurityConfig` واقعی
+را import می‌کند، `JwtAuthenticationFilter` واقعی را ثبت می‌کند و بخش‌هایی که Redis یا ساعت لازم دارند را
+با mock جایگزین می‌کند (`JwtAccessTokenIssuer`، `AccessTokenStore`، `ActiveUserDirectory`، `Clock`)،
+به‌همراه `@MockitoBean` برای همکاران سرویس در هر کلاس تست.
+
+چه چیزی به دست می‌آید: قواعد URL، `@PreAuthorize`، پوشش JSON، کدهای وضعیت، هدر `Location` و رفتار
+`Set-Cookie` endpointهای احراز هویت، همه با زنجیرهٔ امنیتی **واقعی** آزموده می‌شوند — یک اشتباه تایپی در
+`@PreAuthorize` یا یک پیشوند عمومی/محافظت‌شدهٔ نادرست این تست‌ها را می‌شکند.
+
+چه چیزی به دست نمی‌آید: بدون دیتابیس، بدون Flyway، بدون Redis. `AuthControllerTest` (۱۵ مورد) گسترده‌ترین
+است و ثبت‌نام سه‌مرحله‌ای، شکست‌های OTP، ورود، تمدید، خروج (از جمله ارسال کوکی‌های پاک‌سازی در پاسخ ۴۰۱)
+و حفظ سیاست کوکی را پوشش می‌دهد.
+
+`EndpointRouteCoverageTest` یک نردهٔ محافظ مستنداتی است: مجموعهٔ `method + path` مورد انتظار از ۸۰ مسیری
+که `docs/api/Hamyar_API_Endpoints_by_Sprint.md` وعده می‌دهد را نگه می‌دارد و با مسیرهای اعلام‌شده توسط
+کنترلرها مقایسه می‌کند، پس حذف یا تغییر نام تصادفی یک هندلر گرفته می‌شود.
+
+### ۲. تست واحد سرویس (Mockito)
+
+`@ExtendWith(MockitoExtension.class)`، ریپازیتوری‌های تزریق‌شدهٔ `@Mock`، `Clock` ثابت، و assert روی
+**هم** DTO برگشتی و **هم** استثناها. نمونه‌هایی از آنچه تثبیت شده:
+
+- `AppointmentServiceTest`: قفل اسلات، ناسازگاری پزشک، الزام انتخاب در `BOTH`، هم‌پوشانی بیمار، کدهای
+  `BIZ-002`/`BIZ-003`، ساخت یادآوری، ساخت جلسهٔ مجازی.
+- `AuthServiceTest`: قفل ورود پس از ۵ شکست، پزشک غیرفعال، پزشک تأییدنشده، چرخش تمدید، بررسی مالکیت خروج.
+- `ReminderServiceTest`: پنجره‌های برنامه در `Asia/Tehran`، محدودیت‌های تعویق، علامت‌گذاری انجام‌شده،
+  بازتنظیم.
+- `AvailabilitySlotServiceTest`: اعتبارسنجی نوع/جزئیات، هم‌پوشانی `409 BIZ-003`، حذف مسدودشده توسط نوبت.
+- `ReviewServiceTest`: فقط-تکمیل‌شده، یک نظر برای هر نوبت، بازبینی.
+- `AdminServiceTest`: انتقال تأیید/رد، نگهبان تغییر وضعیت خود.
+
+### ۳. تست Mapper (JUnit ساده)
+
+نُه تست mapper موجودیت‌ها را دستی می‌سازند و فیلد به فیلد روی DTO assert می‌کنند. `AppointmentMapperTest`
+بزرگ‌ترین است (۱۹) چون `AppointmentMapper` رزرو، لغو، جابه‌جایی، نمای پزشک و بیمار را پوشش می‌دهد. این
+تست‌ها مشخصات شکل پاسخ‌ها هستند و چون `open-in-view` خاموش است، اثبات می‌کنند mapperها به associationهای
+تنبلِ مقدارنگرفته دست نمی‌زنند.
+
+### ۴. تست قرارداد و مدل (reflection، بدون context)
+
+| تست | چه چیزی را قفل می‌کند |
+|---|---|
+| `dto/DtoRulesTest` | هر DTO یک record با نام `*Request`/`*Response`/`*Params` است؛ پاسخ‌ها هرگز `passwordHash`، `tokenHash`، `nationalId`، `storageKey`، `oldData`، `newData` و … را افشا نمی‌کنند؛ `meetingUrl`/`joinUrl`/`licenseNumber`/`symptomText` فقط در نمای خودشان؛ درخواست‌ها هرگز `id`، `userId`، `patientId`، `status`، `isActive` و … را نمی‌پذیرند (با استثنای مستند `AdminUpdateUserStatusRequest.isActive`)؛ اجزا از نوع `Object`/`Double`/موجودیت نیستند و مجموعه‌ها پارامتری‌اند |
+| `dto/DtoValidationTest` | ۱۷ مورد که payload نامعتبر را به اعتبارسنج‌های واقعی می‌دهند (شکل ایمیل، ارقام کد ملی، سیاست رمز، زمان‌های اسلات، مختصات) |
+| `dto/DtoJsonTest` | سریال/دی‌سریال، از جمله اینکه اجزای record با متدهای کمکی `@JsonIgnore` (`isAddressPresent`، `isShareSummaryConsistent`) افشا نمی‌شوند |
+| `EntityModelTest` | دقیقاً ۲۴ کلاس `@Entity` روی دقیقاً همان ۲۴ جدول مورد انتظار |
+| `HamyarApplicationTests` | `@SpringBootTest` + `contextLoads()` — کل گراف bean باید قابل ساخت باشد (با datasource تست H2 و `ddl-auto=create-drop`) |
+
+`OtpServiceTest` شایستهٔ یک توضیح است: `StringRedisTemplate` و اشیای `RedisScript` کامپایل‌شده را mock می‌کند و
+assert می‌کند که کد به `NotificationService.sendOtp` می‌رسد و شکست تحویل، `redis.delete(...)` را برای آزاد
+کردن cooldown صدا می‌زند. این تست اسکریپت‌های Lua را **اجرا نمی‌کند**.
+
+## ۱۴.۳ پیکربندی تست
+
+`src/test/resources/application.properties`:
+
+| property | مقدار | دلیل |
+|---|---|---|
+| `spring.jpa.hibernate.ddl-auto` | `create-drop` | اسکیما از موجودیت‌ها، چون Flyway خاموش است |
+| `spring.flyway.enabled` | `false` | مهاجرت‌ها مخصوص PostgreSQL هستند (JSONB، `btree_gist`، plpgsql) |
+| `spring.jpa.open-in-view` | `false` | همان مقدار برنامه |
+| `spring.data.web.pageable.max-page-size` / `default-page-size` | `100` / `20` | همان مقادیر برنامه |
+| `spring.servlet.multipart.max-file-size` / `max-request-size` | `10MB` / `12MB` | همان مقادیر برنامه |
+| `hamyar.auth.jwt-secret` | یک مقدار تست ۳۲+ کاراکتری | توکن‌های قطعی |
+| `hamyar.cors.allowed-origin` | `http://localhost:5173` | `SecurityConfig` به آن نیاز دارد |
+| `hamyar.cors.allow-credentials` | `true` | همان مقدار برنامه |
+| `hamyar.time-zone` | `Asia/Tehran` | همان مقدار برنامه |
+
+نکته: این فایل **هیچ** `spring.datasource.url`، هیچ property مربوط به Redis و هیچ property مربوط به ایمیل
+تعریف نمی‌کند. دیتابیس تست، datasource درون‌حافظهٔ H2 است که Spring Boot به‌صورت خودکار می‌سازد؛ و چون هیچ
+bean در زمان راه‌اندازی به Redis یا SMTP وصل نمی‌شود (اتصال‌ها در زمان درخواست/ارسال انجام می‌شوند و
+mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نمی‌کند.
+
+پیامدهایی که هنگام خواندن نتایج تست باید بپذیرید:
+
+- **تریگرها، محدودیت‌های exclusion، ایندکس‌های یکتای جزئی و FKهای ترکیبی هرگز در تست‌ها اجرا نمی‌شوند.**
+  قاعده‌ای که فقط در SQL وجود دارد («نظر به نوبت تکمیل‌شده نیاز دارد»، «بدون هم‌پوشانی پزشک») در بهترین
+  حالت با تست سرویس پوشش دارد و در بدترین حالت هیچ.
+- H2 در حالت PostgreSQL هم در معناشناسی `TIMESTAMPTZ`، JSONB و `EXCLUDE` تفاوت دارد؛ سبز بودن مجموعه
+  اثبات کارکرد اسکیمای PostgreSQL نیست.
+- چون propertyهای تست جای فایل اصلی را می‌گیرند، کلیدهای تکراری `ddl-auto`/CORS در
+  `application.properties` برای تست‌ها نامرئی‌اند — دقیقاً همین دلیل بقای آن‌ها است.
+
+## ۱۴.۴ شکاف‌های پوشش (قابل تأیید از فهرست فایل‌ها)
+
+**سرویس‌های بدون هیچ تست واحدی:**
+
+| سرویس | ریسک در صورت شکست بی‌صدا |
+|---|---|
+| `user/service/UserService` | پروفایل، تنظیمات، خروجی داده، تغییر رمز، حذف حساب (گسترده‌ترین سرویس برنامه) |
+| `doctor/service/DoctorService` | جست‌وجوی عمومی، نزدیک‌ترین، پروفایل خود، نزدیک‌ترین نوبت، خلاصهٔ بیمار |
+| `doctor/service/SpecialtyService` | فهرست تخصص |
+| `appointment/service/SessionService` | پنجرهٔ ورود مجازی، لینک‌های جلسه |
+| `appointment/service/BookingProposalService` | چرخهٔ عمر پیش‌نویس و تأیید |
+| `appointment/service/SharedSummaryService` | دروازهٔ رضایت برای اشتراک خلاصه با پزشک |
+| `assessment/service/AssessmentService` | رد اضطراری، مالکیت، رزرو از ارزیابی |
+| `reminder/service/ReminderDraftService` و `RuleBasedReminderParser` | تحلیل زبان طبیعی و ارتقای پیش‌نویس |
+| `location/service/LocationService`، `AddressService` | فیلتر فاصله، فهرست مناطق، upsert آدرس |
+| `audit/service/AuditService` | تشخیص dialect و انتساب عامل |
+
+هیچ تستی برای `UserService`، `DoctorService`، `SessionService`، `BookingProposalService`،
+`SharedSummaryService`، `AssessmentService`، `LocationService`، `AddressService` یا `AuditService` وجود
+ندارد.
+
+**برش‌های غایب دیگر:**
+
+- **هیچ `@DataJpaTest` / تست ریپازیتوری** وجود ندارد؛ هیچ تستی assert نمی‌کند نام یک derived query حل
+  می‌شود، یک `@Query` معتبر است یا `@EntityGraph` کار می‌کند (همهٔ این‌ها فقط وقتی `contextLoads`
+  ریپازیتوری‌ها را می‌سازد بررسی می‌شوند — که خطاهای parse کوئری را می‌گیرد، اما نه بیشتر).
+- **هیچ تست یکپارچه‌سازی PostgreSQL و هیچ وابستگی Testcontainers** وجود ندارد (`pom.xml` فقط H2 و درایور
+  PostgreSQL را دارد). کامنت `V1__baseline_schema.sql` به اسکریپت‌های بررسی زیر `db/verify/` (مثلاً
+  `002_concurrency_*`) اشاره می‌کند، اما **این پوشه در این workspace وجود ندارد** — رفتار هم‌زمانی
+  محدودیت‌های exclusion توسط هیچ چیز قابل اجرا در اینجا تأیید نشده است.
+- **هیچ تستی که Flyway بتواند V1…V12 را روی یک دیتابیس تمیز اعمال کند** وجود ندارد.
+- **هیچ ماتریس منفی امنیتی** روی همهٔ ۸۸ مسیر وجود ندارد: تست‌های برشی کنترلرهای خودشان را پوشش می‌دهند و
+  `EndpointRouteCoverageTest` وجود مسیرها را بررسی می‌کند، نه اینکه هر مسیر نقش نادرست را رد کند.
+- **هیچ تستی برای شاخه‌های سطح کانتینر `GlobalExceptionHandler`** (`MaxUploadSizeExceeded`،
+  `HttpMediaTypeNotSupported`، `ObjectOptimisticLockingFailure`)، برای مسیر خرابی Redis یا برای رفتار
+  ارسال تکراری زمان‌بند در دو نمونه وجود ندارد.
+- **هیچ تستی برای کش `ActiveUserDirectory`** وجود ندارد (به‌ویژه ۳۰ ثانیه کهنگی پس از غیرفعال کردن حساب).
+- `HamyarApplicationTests.contextLoads` context را بالا می‌آورد اما چیزی assert نمی‌کند؛ فقط خطاهای
+  سیم‌کشی را می‌گیرد.
+
+## ۱۴.۵ چگونه با مجموعه تست دیباگ کنیم
+
+1. `./mvnw test -Dtest=AppointmentServiceTest#<method>` — سریع‌ترین راه دیدن کد استثنای مورد انتظار برای
+   یک قاعدهٔ کسب‌وکار.
+2. `./mvnw test -Dtest=EndpointRouteCoverageTest` — پس از افزودن یا تغییر نام یک endpoint، پیام شکست
+   مسیرهای گم‌شده/اضافه را فهرست می‌کند.
+3. `./mvnw test -Dtest=DtoRulesTest` — پس از افزودن یک DTO، این تست پیش از بازبین به شما می‌گوید نام و
+   اجزای آن قاعده‌های API را می‌شکند یا نه.
+4. `./mvnw test -Dtest='*ControllerTest'` — کل برش وب (۵۶ مورد) را در چند ثانیه روی زنجیرهٔ امنیتی واقعی
+   اجرا می‌کند.

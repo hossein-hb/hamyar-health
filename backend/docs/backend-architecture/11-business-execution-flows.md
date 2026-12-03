@@ -1,0 +1,278 @@
+# ۱۱. جریان‌های اجرایی مهم
+
+هر جریان زیر از کلاس‌ها و متدهای واقعی ردیابی شده است. جایی که یک گام «در همان تراکنش» رخ می‌دهد، داخل
+یک متد سرویس دارای `@Transactional` است.
+
+---
+
+## ۱۱.۱ رزرو نوبت (`POST /appointments`)
+
+**کلاس‌ها:** `AppointmentController.book` → `AppointmentService.book` → `AvailabilitySlotRepository`،
+`AppointmentRepository`، `AiAssessmentRepository`، `AppointmentMapper`، `SessionService`،
+`ReminderService`، `NotificationService`، `AuditService`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as بیمار
+    participant CT as AppointmentController
+    participant AS as AppointmentService
+    participant SR as AvailabilitySlotRepository
+    participant AR as AppointmentRepository
+    participant DB as PostgreSQL
+    participant SS as SessionService
+    participant RS as ReminderService
+    participant NS as NotificationService
+    participant AU as AuditService
+
+    C->>CT: POST /appointments {doctorId, slotId, sessionType?, assessmentId?, share?}
+    CT->>AS: book(userId, request)   [@Transactional]
+    AS->>DB: UserRepository.findById(userId)
+    AS->>SR: findByIdForUpdate(slotId)  [SELECT ... FOR UPDATE]
+    SR-->>AS: AvailabilitySlot (قفل‌شده)
+    AS->>AS: requireSlotDoctor (مال doctorId؟ VERIFIED؟ پذیرش نوبت؟)
+    AS->>AS: resolveType (BOTH نیاز به انتخاب صریح، اسلات نوع‌دار ناسازگاری را رد می‌کند)
+    AS->>AS: requireBookable (باز؟ آینده؟ بدون نوبت فعال؟)
+    AS->>AR: existsPatientOverlap(patient, ACTIVE, start, end)
+    AS->>DB: AiAssessmentRepository.findByIdAndUserId (اگر assessmentId)
+    AS->>AS: AppointmentMapper.toNewAppointmentFromSlot (وضعیت CONFIRMED، کپی زمان‌های اسلات)
+    AS->>AR: save(appointment)
+    AS->>SS: openIfVirtual(saved)  -> INSERT virtual_sessions وقتی VIRTUAL
+    AS->>RS: syncAppointmentReminder(saved)
+    RS->>DB: INSERT reminders (remindAt = startAt - leadTime) یا لغو وقتی گذشته
+    AS->>NS: notifyAppointment(patient) -> INSERT notifications + SMTP (best effort)
+    AS->>NS: notify(doctor) -> INSERT notifications
+    AS->>AU: recordActor(userId) -> set_config('hamyar.user_id', ...)
+    DB-->>AS: تریگر audit، audit_logs را می‌نویسد
+    AS-->>CT: BookAppointmentResponse(+reminderIds)
+    CT-->>C: 201 Location: /appointments/{id}
+```
+
+چه چیزی می‌تواند خطا بدهد و کجا:
+
+| وضعیت | تشخیص‌دهنده | نتیجه |
+|---|---|---|
+| شناسهٔ اسلات ناشناس | `findByIdForUpdate` خالی | `404 RES-001` |
+| اسلات متعلق به پزشک دیگر | `requireSlotDoctor` | `422 BIZ-010` |
+| پزشک تأییدنشده / نپذیرندهٔ نوبت | `requireSlotDoctor` | `403 AUTH-011` / `422 BIZ-010` |
+| اسلات `BOTH` بدون انتخاب | `resolveType` | `422 BIZ-010` |
+| اسلات بسته یا گذشته | `requireBookable` | `422 BIZ-010` |
+| اسلات قبلاً رزرو شده | `existsBySlotIdAndStatusIn` | `409 BIZ-002` |
+| بیمار رزرو هم‌پوشان دارد | `existsPatientOverlap` | `409 BIZ-003` |
+| ارزیابی متعلق به دیگری | `requireOwnAssessment` | `422 BIZ-010` |
+| دو بیمار برای یک اسلات مسابقه می‌دهند | قفل ردیف آن‌ها را سریال می‌کند؛ بازنده `BIZ-002` می‌بیند؛ محدودیت‌های exclusion دیتابیس سد نهایی هستند | `409` |
+
+اثرهای جانبی در همان تراکنش: یک ردیف `appointments`، یک ردیف `virtual_sessions` (فقط مجازی)، یک ردیف
+`reminders`، دو ردیف `notifications`، ردیف‌های audit که تریگرها می‌نویسند.
+
+---
+
+## ۱۱.۲ جابه‌جایی نوبت (`PATCH /appointments/{id}/reschedule`)
+
+**کلاس‌ها:** `AppointmentController.reschedule` → `AppointmentService.reschedule`.
+
+1. `findByIdForParty` → فراخوان باید بیمار یا پزشک باشد (در غیر این صورت ۴۰۴).
+2. `requireReschedulable`: وضعیت باید `PENDING`/`CONFIRMED` **و** `startAt` در آینده باشد
+   (`409 BIZ-004`).
+3. قفل اسلات جدید با `findByIdForUpdate`؛ باید متعلق به **همان پزشک** باشد (`422 BIZ-010`).
+4. نوع جلسه: مقدار درخواست، وگرنه مقدار نوبت قبلی؛ `resolveType` آن را اعتبارسنجی می‌کند.
+5. `requireBookable` + `existsPatientOverlap` روی پنجرهٔ جدید.
+6. ردیف **قدیمی** در جای خود لغو می‌شود: `AppointmentMapper.applyCancellation(previous,
+   CancelAppointmentRequest("RESCHEDULED"), actor, now)` → وضعیت `CANCELLED`، `cancelledAt`،
+   `cancelledBy`، `cancellationReason = "RESCHEDULED"`.
+7. `reminderService.cancelAppointmentReminders(previous)` (یادآوری‌ها لغو می‌شوند، هرگز حذف نمی‌شوند) و
+   `sessionService.end(previous, CANCELLED)`.
+8. یک نوبت **جدید** با `rescheduledFromId = previous.id` ساخته می‌شود که پیوند ارزیابی و پرچم
+   اشتراک‌گذاری را به ارث می‌برد (`toRescheduledAppointment`).
+9. یادآوری جدید، جلسهٔ مجازی جدید اگر مجازی باشد، سپس `notifyBoth(APPOINTMENT_RESCHEDULED)`،
+   `auditService.recordActor`، و پاسخ همان نوبت **جدید** در نمای فراخوان است.
+
+هیچ کوئری «تاریخچهٔ جابه‌جایی» وجود ندارد؛ تاریخچه همان زنجیرهٔ `rescheduled_from_id` است.
+
+---
+
+## ۱۱.۳ لغو و تکمیل
+
+**لغو** (`AppointmentService.cancel`): بررسی طرف بودن → وضعیت `PENDING`/`CONFIRMED` **و** `startAt` در
+آینده، وگرنه `409 BIZ-004` → لغو در جای خود با دلیل اختیاری → لغو یادآوری‌ها → پایان جلسهٔ مجازی
+(`CANCELLED`) → اگر آدرس جلسهٔ اسلات خودکار ساخته شده بود (`MeetingUrlGenerator.isGenerated`)، با یک اتاق
+تازه جایگزین می‌شود تا بیمارِ دوباره‌رزروکننده لینک قدیمی را نگیرد → اطلاع به هر دو طرف → audit.
+
+**تکمیل** (`AppointmentService.complete`): جست‌وجوی فقط-پزشک (`findByIdAndDoctorUserId`) → وضعیت باید
+`CONFIRMED` باشد (`409`) → `startAt` باید در گذشته باشد (`422 BIZ-010`) → وضعیت `COMPLETED` → پایان جلسهٔ
+مجازی به‌صورت `COMPLETED` → بیمار یک اعلان `APPOINTMENT_COMPLETED` با دعوت به ثبت نظر می‌گیرد → audit.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CONFIRMED: book
+    CONFIRMED --> CANCELLED: cancel / reschedule (ردیف قدیمی)
+    CONFIRMED --> COMPLETED: complete (پزشک، پس از شروع)
+    PENDING --> CANCELLED: cancel
+    PENDING --> CONFIRMED: (هیچ مسیر کدی PENDING -> CONFIRMED را تنظیم نمی‌کند)
+    CANCELLED --> [*]
+    COMPLETED --> [*]
+```
+
+نکته: `PENDING` در enum و پیش‌فرض DDL وجود دارد، اما `AppointmentMapper.toNewAppointmentFromSlot` همیشه
+`CONFIRMED` می‌سازد و **هیچ چیزی در کد `PENDING → CONFIRMED` را انجام نمی‌دهد**. در عمل نوبت‌ها
+`CONFIRMED` متولد می‌شوند.
+
+---
+
+## ۱۱.۴ ارسال یادآوری‌ها (job زمان‌بندی‌شده → ایمیل)
+
+**کلاس‌ها:** `ReminderDispatchScheduler.dispatchDueReminders` → `ReminderRepository.findDueForNotification`
+→ `NotificationService.notifyReminder` → `ReminderService.markNotificationSent`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant T as زمان‌بند Spring
+    participant D as ReminderDispatchScheduler
+    participant RR as ReminderRepository
+    participant DB as PostgreSQL
+    participant NS as NotificationService
+    participant SMTP as سرور SMTP
+    participant RS as ReminderService
+
+    T->>D: هر ۶۰ ثانیه (پس از تأخیر اولیهٔ ۶۰ ثانیه)
+    D->>RR: findDueForNotification(now, PageRequest(0,100))
+    RR->>DB: SELECT ... WHERE status=CONFIRMED AND remind_at <= now<br/>AND notification_sent_at IS NULL (ایندکس جزئی)
+    RR-->>D: حداکثر ۱۰۰ یادآوری (کاربر با @EntityGraph fetch می‌شود)
+    loop هر یادآوری
+        D->>NS: notifyReminder(user, id, title, remindAt)
+        NS->>DB: INSERT notifications (type REMINDER_DUE)
+        NS->>SMTP: ایمیل یادآوری (best effort)
+        D->>RS: markNotificationSent(id)
+        RS->>DB: UPDATE reminders SET notification_sent_at = now
+        Note over D: هر RuntimeException گرفته و لاگ می‌شود؛<br/>ردیف برای poll بعدی ارسال‌نشده می‌ماند
+    end
+```
+
+چرا «به‌قدر کافی idempotent» است: poll روی `notification_sent_at IS NULL` فیلتر می‌کند و نشانگر پس از
+اعلان نوشته می‌شود. قفل توزیع‌شده وجود ندارد، پس دو نمونهٔ اپلیکیشن هر دو همان دسته را برمی‌دارند و دو بار
+می‌فرستند؛ طراحی تک‌نمونه‌ای را فرض می‌کند.
+
+`Reminder.notificationSentAt` هر بار که وقوع جابه‌جا می‌شود (ویرایش، تعویق، جابه‌جایی نوبت) پاک می‌شود، پس
+یادآوری جابه‌جاشده دوباره اعلان می‌دهد.
+
+---
+
+## ۱۱.۵ از متن علائم تا نوبت رزروشده
+
+سه endpoint، دو جدول و یک سرویس مشترک.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as بیمار
+    participant AC as AssessmentController
+    participant AS as AssessmentService
+    participant RA as RuleBasedSymptomAnalyzer
+    participant DB as PostgreSQL
+    participant BC as BookingProposalController
+    participant BS as BookingProposalService
+    participant AP as AppointmentService
+
+    C->>AC: POST /assessments {text}
+    AC->>AS: create(userId, request)
+    AS->>RA: analyze(text)
+    RA-->>AS: Analysis(specialtyName, emergency)
+    AS->>DB: SpecialtyRepository.findByNameIgnoreCase
+    AS->>DB: INSERT ai_assessments (engine RULE_BASED, is_emergency)
+    AS-->>C: 201 AssessmentResponse(+emergencyMessage, disclaimer, nextStep)
+
+    C->>AC: POST /assessments/{id}/book?sessionType=VIRTUAL
+    AC->>AS: book(userId, id, sessionType)
+    AS->>AS: requireOwn + رد در حالت اضطراری (422 BIZ-010)
+    AS->>BS: createFromAssessment(userId, assessment, sessionType)
+    BS->>DB: INSERT booking_proposals (DRAFT, specialty, assessment)
+    BS->>BS: prefill: searchVerified(specialty) + اولین اسلات باز آزاد
+    BS-->>C: 201 BookingProposalResponse
+
+    C->>BC: PUT /voice-assistant/appointments/{id} (اصلاح)
+    C->>BC: POST /voice-assistant/appointments/{id}/confirm
+    BC->>BS: confirm(userId, id, request)
+    BS->>BS: requireDraft، وجود اسلات/پزشک، هنوز آزاد بودن اسلات
+    BS->>AP: book(userId, BookAppointmentRequest(...))
+    AP-->>BS: BookAppointmentResponse
+    BS->>DB: proposal.status = CONFIRMED، appointment_id مقدار می‌گیرد
+    BS-->>C: 201 Location: /appointments/{id}
+```
+
+`prefill` بهترین تلاش است: اگر هیچ پزشک تأییدشدهٔ آن تخصص اسلات آزاد نداشته باشد، پیشنهاد فقط تخصص را
+نگه می‌دارد و کلاینت آن را اصلاح می‌کند (همین دلیل است که پیشنهاد همیشه ماندگار می‌شود).
+
+---
+
+## ۱۱.۶ تأیید پزشک و نخستین ورود
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant D as پزشک
+    participant AC as AuthController
+    participant AS as AuthService
+    participant DB as PostgreSQL
+    participant A as مدیر
+    participant AD as AdminController
+    participant ADS as AdminService
+    participant NS as NotificationService
+
+    D->>AC: POST /auth/register/send-code + verify-code
+    D->>AC: POST /auth/doctor/register
+    AC->>AS: registerDoctor(...)
+    AS->>DB: INSERT users (نقش DOCTOR)، user_preferences، INSERT doctors (PENDING)، addresses
+    AS-->>D: 201 MessageResponse (بدون نشست)
+
+    A->>AD: GET /admin/doctors?status=PENDING
+    AD->>ADS: doctors(status, pageable)
+    ADS-->>A: صف
+
+    A->>AD: PATCH /admin/doctors/{id}/verify
+    AD->>ADS: verify(adminId, doctorId)
+    ADS->>DB: verification_status=VERIFIED، verified_at=now، rejection_reason=null
+    ADS->>NS: notify(doctor, DOCTOR_VERIFIED)
+    ADS-->>A: 200 AdminDoctorSummaryResponse
+
+    D->>AC: POST /auth/login
+    AC->>AS: login(...)
+    AS->>DB: رمز درست، سپس پروفایل پزشک VERIFIED؟ بله
+    AS-->>D: 200 + کوکی‌ها
+```
+
+رد متقارن است (`PATCH /admin/doctors/{id}/reject` با دلیل الزامی، اعلان `DOCTOR_REJECTED`)، و پزشک
+رد‌شده تا تأیید نمی‌تواند وارد شود؛ پزشک `VERIFIED` از این endpoint قابل رد نیست (`409 BIZ-004`).
+
+---
+
+## ۱۱.۷ برنامهٔ روز (`GET /schedule`) و نمای امروز
+
+`ReminderService.schedule(userId, date)`:
+
+1. `day = date != null ? date : LocalDate.ofInstant(clock.instant(), zone)`؛ `dayStart`/`dayEnd` مرزهای
+   تقویم محلی تبدیل‌شده به `Instant` هستند.
+2. `ReminderRepository.findRelevantForDay(userId, dayStart, dayEnd)` — یادآوری‌های تأییدشده‌ای که
+   `remindAt` آن‌ها داخل روز است، مرتب‌شده بر اساس زمان.
+3. `AppointmentRepository.findPatientAppointments(userId, [PENDING, CONFIRMED, COMPLETED],
+   dayStart, dayEnd, PageRequest.of(0, 100))`.
+4. `ReminderMapper.toSchedule(day, occurrences, appointments)` مقدار
+   `ScheduleResponse{date, reminders, appointments}` را می‌سازد.
+
+`GET /reminders/today` همان کوئری یادآوری بدون بخش نوبت است، که با
+`ReminderMapper.toOccurrence(reminder, remindAt, now)` map می‌شود و پرچم `overdue` را هم محاسبه می‌کند.
+
+---
+
+## ۱۱.۸ وجه مشترک همهٔ جریان‌های نوشتن
+
+1. مالکیت/نقش **در کوئری** حل می‌شود (`findByIdAndUserId`، `findByIdForParty`، `findByIdAndDoctorUserId`،
+   `findByIdAndPatientId`)، هرگز با مقایسهٔ id پس از load.
+2. انتقال وضعیت پیش از تغییر بررسی می‌شود، با پیام مشخص `409 BIZ-004`.
+3. قواعد زمان همیشه از `Clock` تزریق‌شده استفاده می‌کنند؛ مرزهای روز همیشه از `ZoneId` تزریق‌شده؛ هیچ
+   `Instant.now()` یا `LocalDate.now()` در سرویس‌ها نیست.
+4. موجودیت از طریق mapper تغییر می‌کند، صریحاً ذخیره می‌شود و داخل تراکنش به DTO برمی‌گردد (تا
+   associationهای تنبل هنوز مقدار داشته باشند).
+5. `AuditService.recordActor` پیش از نوشتن حساس فراخوانی می‌شود در: ثبت‌نام، بازیابی رمز، ورود، رزرو،
+   جابه‌جایی، لغو، تکمیل، ایجاد نظر، ایجاد ارزیابی و هر تغییر توسط مدیر.
+6. اعلان‌ها در همان تراکنش نوشته می‌شوند؛ شکست ایمیل هرگز آن را rollback نمی‌کند (به‌جز OTP).
