@@ -29,9 +29,12 @@ public class AccessTokenStore {
         this.redis = redis;
     }
 
-    /** Records one issued token for the account, expiring with the JWT itself. */
-    public void store(String token, Long userId) {
-        Duration ttl = Duration.ofSeconds(JwtAccessTokenIssuer.ACCESS_TOKEN_TTL_SECONDS);
+    /**
+     * Records one issued token for the account.
+     *
+     * @param ttl the token's remaining lifetime, so the entry expires with the JWT itself
+     */
+    public void store(String token, Long userId, Duration ttl) {
         redis.opsForValue().set(TOKEN_PREFIX + token, String.valueOf(userId), ttl);
         String userKey = USER_PREFIX + userId;
         redis.opsForSet().add(userKey, token);

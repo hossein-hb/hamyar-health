@@ -3,11 +3,9 @@ package ir.ArkByte.hamyar.auth.service;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 
@@ -74,11 +72,6 @@ public class AuthService {
     static final int MAX_FAILED_ATTEMPTS = 5;
     /** Lock duration after the fifth failure (ERD D16). */
     static final Duration LOCK_DURATION = Duration.ofMinutes(15);
-    /** Refresh-token lifetime documented by API v2. */
-    static final Duration REFRESH_TOKEN_TTL = Duration.ofDays(7);
-
-    private static final SecureRandom RANDOM = new SecureRandom();
-    private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -89,6 +82,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthMapper authMapper;
     private final JwtAccessTokenIssuer accessTokenIssuer;
+    private final JwtRefreshTokenIssuer refreshTokenIssuer;
     private final AccessTokenStore accessTokenStore;
     private final OtpService otpService;
     private final AuditService auditService;
@@ -99,7 +93,8 @@ public class AuthService {
                        UserPreferenceRepository userPreferenceRepository, DoctorRepository doctorRepository,
                        SpecialtyRepository specialtyRepository, RefreshTokenRepository refreshTokenRepository,
                        PasswordEncoder passwordEncoder, AuthMapper authMapper,
-                       JwtAccessTokenIssuer accessTokenIssuer, AccessTokenStore accessTokenStore,
+                       JwtAccessTokenIssuer accessTokenIssuer,
+                       JwtRefreshTokenIssuer refreshTokenIssuer, AccessTokenStore accessTokenStore,
                        OtpService otpService, AuditService auditService,
                        AddressService addressService, Clock clock) {
         this.userRepository = userRepository;
@@ -111,6 +106,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.authMapper = authMapper;
         this.accessTokenIssuer = accessTokenIssuer;
+        this.refreshTokenIssuer = refreshTokenIssuer;
         this.accessTokenStore = accessTokenStore;
         this.otpService = otpService;
         this.auditService = auditService;
@@ -292,12 +288,22 @@ public class AuthService {
     @Transactional
     public AuthTokensResponse refresh(RefreshTokenRequest request) {
         Instant now = clock.instant();
+        // The presented value must be a signed, unexpired refresh JWT of this issuer and audience
+        // first; the database row of its hash then says whether that exact token was revoked or
+        // already rotated. Signature validation alone must never mint a new session, because the
+        // database is what makes rotation and logout effective.
+        JwtRefreshTokenIssuer.RefreshClaims claims = refreshTokenIssuer
+                .verify(request.refreshToken(), now)
+                .orElseThrow(() -> new InvalidTokenException("توکن تازه‌سازی معتبر نیست"));
         RefreshToken stored = refreshTokenRepository.findByTokenHash(hash(request.refreshToken()))
                 .orElseThrow(() -> new InvalidTokenException("توکن تازه‌سازی معتبر نیست"));
         if (stored.getRevokedAt() != null || !stored.getExpiresAt().isAfter(now)) {
             throw new InvalidTokenException("توکن تازه‌سازی منقضی یا باطل شده است");
         }
         User user = stored.getUser();
+        if (!user.getId().equals(claims.userId())) {
+            throw new InvalidTokenException("توکن تازه‌سازی معتبر نیست");
+        }
         if (!user.isActive()) {
             throw new AccountDisabledException();
         }
@@ -359,13 +365,18 @@ public class AuthService {
                 .orElse(false);
     }
 
+    /**
+     * Mints one access/refresh pair: the access token is registered in Redis so it stays revocable
+     * for its whole lifetime, and only the hash of the refresh token reaches the database.
+     */
     private AuthTokensResponse issueTokens(User user, Instant now) {
         String accessToken = accessTokenIssuer.issue(user, now);
-        accessTokenStore.store(accessToken, user.getId());
-        String rawRefreshToken = newRefreshToken();
-        RefreshToken stored = new RefreshToken(user, hash(rawRefreshToken), now.plus(REFRESH_TOKEN_TTL));
+        accessTokenStore.store(accessToken, user.getId(), accessTokenIssuer.ttl());
+        String rawRefreshToken = refreshTokenIssuer.issue(user, now);
+        RefreshToken stored = new RefreshToken(user, hash(rawRefreshToken),
+                now.plus(refreshTokenIssuer.ttl()));
         refreshTokenRepository.save(stored);
-        return authMapper.toTokens(user, accessToken, JwtAccessTokenIssuer.ACCESS_TOKEN_TTL_SECONDS,
+        return authMapper.toTokens(user, accessToken, accessTokenIssuer.ttlSeconds(),
                 rawRefreshToken);
     }
 
@@ -414,9 +425,4 @@ public class AuthService {
         }
     }
 
-    private static String newRefreshToken() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return BASE64_URL.encodeToString(bytes);
-    }
 }
