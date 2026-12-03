@@ -3,11 +3,13 @@ package ir.ArkByte.hamyar.common.security;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -40,34 +42,75 @@ import tools.jackson.databind.ObjectMapper;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /** Loopback front-end origins that the {@code dev} profile always trusts. */
+    private static final List<String> DEV_ORIGINS =
+            List.of("http://localhost:5173", "http://127.0.0.1:5173");
+
     private final JwtAccessTokenIssuer accessTokenIssuer;
     private final AccessTokenStore accessTokenStore;
     private final ActiveUserDirectory activeUserDirectory;
     private final Clock clock;
     private final ObjectMapper objectMapper;
-    private final String allowedOrigin;
+    private final List<String> allowedOrigins;
     private final boolean allowCredentials;
 
     public SecurityConfig(JwtAccessTokenIssuer accessTokenIssuer,
                           AccessTokenStore accessTokenStore,
                           ActiveUserDirectory activeUserDirectory, Clock clock,
                           ObjectMapper objectMapper,
-                          @Value("${hamyar.cors.allowed-origin:http://localhost:5173}")
-                          String allowedOrigin,
+                          Environment environment,
+                          @Value("${hamyar.cors.allowed-origin:http://localhost:5173,http://127.0.0.1:5173}")
+                          String allowedOriginsProperty,
                           @Value("${hamyar.cors.allow-credentials:true}") boolean allowCredentials) {
-        if (allowCredentials && "*".equals(allowedOrigin)) {
-            // Browsers reject `Access-Control-Allow-Origin: *` with credentials, and reflecting
-            // any origin while sending cookies/tokens is a cross-site request forgery enabler.
-            throw new IllegalStateException(
-                    "hamyar.cors.allowed-origin must not be * while credentials are allowed");
-        }
         this.accessTokenIssuer = accessTokenIssuer;
         this.accessTokenStore = accessTokenStore;
         this.activeUserDirectory = activeUserDirectory;
         this.clock = clock;
         this.objectMapper = objectMapper;
-        this.allowedOrigin = allowedOrigin;
+        this.allowedOrigins = parseAllowedOrigins(allowedOriginsProperty,
+                environment.matchesProfiles("dev"));
         this.allowCredentials = allowCredentials;
+    }
+
+    /**
+     * The comma-separated {@code hamyar.cors.allowed-origin} list as exact origins, in declaration
+     * order. The {@code dev} profile adds both loopback front-ends so a local Vite server works
+     * whichever host name it is opened under.
+     *
+     * <p>A wildcard is refused outright: browsers reject it together with credentials, and
+     * reflecting any origin while sending cookies or tokens is a cross-site request forgery
+     * enabler. An empty list is refused too, because it would silently break every browser
+     * client.</p>
+     */
+    private static List<String> parseAllowedOrigins(String property, boolean devProfileActive) {
+        List<String> origins = new ArrayList<>();
+        if (property != null) {
+            for (String candidate : property.split(",")) {
+                String origin = candidate.trim();
+                if (origin.isEmpty()) {
+                    continue;
+                }
+                if ("*".equals(origin)) {
+                    throw new IllegalStateException(
+                            "hamyar.cors.allowed-origin must not be * while credentials are allowed");
+                }
+                if (!origins.contains(origin)) {
+                    origins.add(origin);
+                }
+            }
+        }
+        if (devProfileActive) {
+            for (String origin : DEV_ORIGINS) {
+                if (!origins.contains(origin)) {
+                    origins.add(origin);
+                }
+            }
+        }
+        if (origins.isEmpty()) {
+            throw new IllegalStateException(
+                    "hamyar.cors.allowed-origin must list at least one front-end origin");
+        }
+        return List.copyOf(origins);
     }
 
     /**
@@ -131,7 +174,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(allowedOrigin));
+        configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         configuration.setExposedHeaders(List.of("Location"));
