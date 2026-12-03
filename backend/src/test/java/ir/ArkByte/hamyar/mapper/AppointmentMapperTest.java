@@ -25,7 +25,6 @@ import ir.ArkByte.hamyar.appointment.api.dto.ReviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionInfoResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.SharedSummaryResponse;
-import ir.ArkByte.hamyar.appointment.api.dto.UpdateBookingProposalRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.BookingProposal;

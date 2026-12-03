@@ -2,12 +2,15 @@ package ir.ArkByte.hamyar.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.assessment.api.AssessmentController;
+import ir.ArkByte.hamyar.assessment.api.dto.AssessmentResponse;
+import ir.ArkByte.hamyar.assessment.api.dto.NextStepSuggestion;
 import ir.ArkByte.hamyar.assessment.service.AssessmentService;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.IntegrationUnavailableException;
@@ -37,12 +42,21 @@ class AssessmentControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("4.1.1 a text assessment returns 201")
     void createReturnsCreated() throws Exception {
-        when(assessmentService.create(eq(USER_ID), any())).thenReturn(null);
+        AssessmentResponse response = new AssessmentResponse(77L, "درد قفسه سینه دارم", null,
+                false, null, "این نتیجه جایگزین معاینه پزشک نیست.",
+                NextStepSuggestion.BOOK_APPOINTMENT, null,
+                Instant.parse("2026-12-03T20:00:00Z"));
+        when(assessmentService.create(eq(USER_ID), any())).thenReturn(response);
 
         mockMvc.perform(post("/assessments").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"درد قفسه سینه دارم\"}"))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(77))
+                .andExpect(jsonPath("$.text").value("درد قفسه سینه دارم"))
+                .andExpect(jsonPath("$.nextStepSuggestion").value("BOOK_APPOINTMENT"));
+
+        verify(assessmentService).create(eq(USER_ID), any());
     }
 
     @Test

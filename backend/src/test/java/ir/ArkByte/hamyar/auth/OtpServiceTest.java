@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -46,7 +47,8 @@ class OtpServiceTest {
     @Test
     @DisplayName("the generated code is handed to the notification service")
     void codeGoesThroughTheNotificationService() {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                anyList(), any(), any(), any(), any()))
                 .thenReturn(1L);
 
         OtpTokenResponse response = otpService.sendCode(EMAIL, OtpScope.REGISTRATION);
@@ -60,7 +62,8 @@ class OtpServiceTest {
     @Test
     @DisplayName("a failed mail releases the cooldown so the user can retry")
     void failedDeliveryReleasesTheCooldown() {
-        when(redis.execute(any(RedisScript.class), anyList(), any(), any(), any(), any()))
+        when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(),
+                anyList(), any(), any(), any(), any()))
                 .thenReturn(1L);
         doThrow(new NotificationDeliveryException("mail down")).when(notificationService)
                 .sendOtp(anyString(), anyString());
