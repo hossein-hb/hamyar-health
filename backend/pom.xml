@@ -30,6 +30,8 @@
 		<java.version>25</java.version>
 		<!-- springdoc 3.x is the line built for Spring Boot 4; 3.2.1 is built on 4.1.2. -->
 		<springdoc.version>3.2.1</springdoc.version>
+		<!-- JJWT 0.13.0 is the current release; it runs on Java 7+ bytecode, i.e. on Java 25. -->
+		<jjwt.version>0.13.0</jjwt.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -68,6 +70,21 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
+		<!-- JWT issuing and verification (HS256 access and refresh tokens). Only jjwt-api is a
+		     compile dependency; the implementation is runtime-only, as JJWT documents. The JSON
+		     adapter is the project's Jackson 3 (jjwt-jackson still targets Jackson 2), so a custom
+		     Serializer/Deserializer is passed to the builder and the parser. -->
+		<dependency>
+			<groupId>io.jsonwebtoken</groupId>
+			<artifactId>jjwt-api</artifactId>
+			<version>${jjwt.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.jsonwebtoken</groupId>
+			<artifactId>jjwt-impl</artifactId>
+			<version>${jjwt.version}</version>
+			<scope>runtime</scope>
 		</dependency>
 		<!-- SMTP transport for the verification codes and family-contact emails. -->
 		<dependency>
