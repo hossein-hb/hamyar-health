@@ -9,13 +9,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
-import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 
 /**
  * Persistence access for {@link Appointment} bookings.
@@ -24,7 +25,13 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
  * cannot be bypassed by a client-supplied id.</p>
  */
 @Repository
-public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
+public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
+        JpaSpecificationExecutor<Appointment> {
+
+    /** Same fetch graph as the fixed queries, applied to the specification-based search. */
+    @Override
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
+    Page<Appointment> findAll(Specification<Appointment> spec, Pageable pageable);
 
     /** API 3.5.4 / 3.5.9 / 3.5.10: the caller is the patient or the appointment's doctor. */
     @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
@@ -52,47 +59,6 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
                and a.doctor.user.id = :userId
             """)
     Optional<Appointment> findByIdAndDoctorUserId(@Param("id") Long id, @Param("userId") Long userId);
-
-    /**
-     * API 3.5.3: own appointments with the documented filter recipes ({@code status} may be a
-     * comma-separated list; {@code from}/{@code to} filter on {@code startAt}). Pass {@code null}
-     * to disable a filter.
-     */
-    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
-    @Query("""
-            select a
-              from Appointment a
-             where a.patient.id = :userId
-               and (:statuses is null or a.status in :statuses)
-               and (:from is null or a.startAt >= :from)
-               and (:to is null or a.startAt < :to)
-            """)
-    Page<Appointment> findPatientAppointments(@Param("userId") Long userId,
-                                              @Param("statuses") Collection<AppointmentStatus> statuses,
-                                              @Param("from") Instant from,
-                                              @Param("to") Instant to,
-                                              Pageable pageable);
-
-    /**
-     * API 3.4.14: a doctor's appointments filtered by status, session type and day. The service
-     * converts the requested date into the {@code [dayStart, dayEnd)} window; pass {@code null} to
-     * disable a filter.
-     */
-    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
-    @Query("""
-            select a
-              from Appointment a
-             where a.doctor.id = :doctorId
-               and (:status is null or a.status = :status)
-               and (:sessionType is null or a.sessionType = :sessionType)
-               and (:dayStart is null or (a.startAt >= :dayStart and a.startAt < :dayEnd))
-            """)
-    Page<Appointment> findDoctorAppointments(@Param("doctorId") Long doctorId,
-                                             @Param("status") AppointmentStatus status,
-                                             @Param("sessionType") ConsultationType sessionType,
-                                             @Param("dayStart") Instant dayStart,
-                                             @Param("dayEnd") Instant dayEnd,
-                                             Pageable pageable);
 
     /** API 3.4.13: a slot that is referenced by any appointment cannot be deleted. */
     boolean existsBySlotId(Long slotId);

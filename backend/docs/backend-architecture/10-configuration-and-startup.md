@@ -1,0 +1,204 @@
+# ۱۰. پیکربندی و راه‌اندازی اپلیکیشن
+
+## ۱۰.۱ نقطهٔ ورود
+
+`src/main/java/ir/ArkByte/hamyar/HamyarApplication.java`
+
+```java
+@SpringBootApplication
+public class HamyarApplication {
+    public static void main(String[] args) {
+        Dotenv dotenv = Dotenv.configure().ignoreIfMissing().load();
+        dotenv.entries().forEach(entry -> System.setProperty(entry.getKey(), entry.getValue()));
+        SpringApplication.run(HamyarApplication.class, args);
+    }
+}
+```
+
+دو چیز پیش از وجود Spring رخ می‌دهد:
+
+1. فایل `.env` در پوشهٔ کاری خوانده می‌شود (در صورت نبودن نادیده گرفته می‌شود) و هر ورودی به یک
+   **system property در JVM** کپی می‌شود.
+2. `SpringApplication.run` context را بالا می‌آورد.
+
+چون ورودی‌های `.env` به system property تبدیل می‌شوند، بر **متغیرهای محیطی سیستم‌عامل** و بر
+`application.properties` اولویت دارند؛ `--key=value` در خط فرمان همچنان بر همه چیز اولویت دارد. این را
+هنگامی که «مقداری تغییر نمی‌کند» به یاد داشته باشید: ویرایش `.env` همیشه بر متغیر export‌شده برنده است و
+یک run configuration در IDE که `-D` می‌گذارد `.env` را شکست می‌دهد.
+
+هیچ XML، هیچ `@ImportResource` و هیچ `SpringApplicationBuilder` برنامه‌نویسی‌شده وجود ندارد: پیکربندی یک
+فایل properties به‌همراه annotationها است.
+
+## ۱۰.۲ ترتیب راه‌اندازی
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as main()
+    participant D as dotenv-java
+    participant S as SpringApplication
+    participant E as Environment
+    participant F as Flyway
+    participant H as Hibernate
+    participant B as کارخانهٔ bean
+    participant T as زمان‌بند
+
+    M->>D: بارگذاری .env (ignoreIfMissing)
+    D-->>M: ورودی‌ها
+    M->>M: System.setProperty(key, value)
+    M->>S: run(HamyarApplication, args)
+    S->>E: ساخت منابع property
+    E->>E: حل ${DB_URL}، ${REDIS_HOST}، ${HAMYAR_AUTH_JWT_SECRET}، ...
+    Note over E: placeholder الزامی گم‌شده => PlaceholderResolutionException،<br/>context پیش از ساخت هر bean شکست می‌خورد
+    S->>B: ساخت beanها به ترتیب وابستگی
+    B->>B: JwtAccessTokenIssuer (خواندن کلید، شاید تولید کلید موقت)
+    B->>B: AccessTokenStore، ActiveUserDirectory(Clock, UserRepository)
+    B->>B: SecurityConfig (اعتبارسنجی origin در CORS، ساخت فیلتر + زنجیره)
+    B->>B: PasswordConfig، TimeConfig (Clock، ZoneId)، WebConfig، SchedulingConfig
+    B->>B: MailConfig (فقط اگر spring.mail.host تنظیم شده باشد)
+    B->>B: JwtSecretGuard (فقط prod: پرتاب برای کلید ضعیف/غایب)
+    S->>F: اجرای مهاجرت‌ها (spring.flyway.enabled=true)
+    F->>F: V1..V12 روی DB_URL
+    S->>H: ساخت EntityManagerFactory (ddl-auto، §۱۰.۶)
+    S->>B: ریپازیتوری‌ها، سرویس‌ها، کنترلرها، mapperها، advice خطا
+    S->>T: ثبت ReminderDispatchScheduler با @Scheduled (اولین اجرا پس از ۶۰ ثانیه)
+    S-->>M: context آماده، Tomcat روی server.port (پیش‌فرض ۸۰۸۰)
+```
+
+پیامدهای ترتیب:
+
+- **دسترسی به PostgreSQL در راه‌اندازی الزامی است** (Flyway + Hibernate). مقداردهی تنبل اسکیما وجود
+  ندارد.
+- **Redis در راه‌اندازی تماس نمی‌گیرد**؛ نبودن Redis فقط درخواست‌هایی را می‌شکند که از آن استفاده می‌کنند
+  (ثبت‌نام، ورود، اعتبارسنجی توکن).
+- **SMTP در راه‌اندازی تماس نمی‌گیرد**؛ رمز اشتباه فقط در اولین ارسال خود را نشان می‌دهد.
+- `JwtAccessTokenIssuer` هرگز شکست نمی‌خورد: بدون کلید یک هشدار لاگ می‌کند و کلید موقت می‌سازد (توکن‌ها
+  با ری‌استارت می‌میرند). در `prod`، `JwtSecretGuard` است که این را به شکست راه‌اندازی تبدیل می‌کند.
+
+## ۱۰.۳ پیکربندی مؤثر (`application.properties`)
+
+| property | مقدار | نکات |
+|---|---|---|
+| `spring.application.name` | `hamyar` | |
+| `spring.profiles.default` | `dev` | فقط روی beanهای `@Profile` اثر دارد؛ §۱۰.۵ |
+| `spring.datasource.url` | `${DB_URL}` | **بدون پیش‌فرض** |
+| `spring.datasource.username` | `${DB_USERNAME}` | بدون پیش‌فرض |
+| `spring.datasource.password` | `${DB_PASSWORD}` | بدون پیش‌فرض |
+| `spring.flyway.enabled` | `true` | مهاجرت‌ها در هر شروع اجرا می‌شوند |
+| `logging.level.ir.ArkByte.hamyar` | `INFO` | |
+| `spring.jpa.hibernate.ddl-auto` | `validate` **سپس** `update` (تکراری) | مقدار مؤثر: **`update`** |
+| `spring.jpa.open-in-view` | `false` | mapperها به `@EntityGraph` تکیه دارند |
+| `spring.data.web.pageable.max-page-size` | `100` | |
+| `spring.data.web.pageable.default-page-size` | `20` | |
+| `spring.servlet.multipart.max-file-size` | `10MB` | آپلود صدا |
+| `spring.servlet.multipart.max-request-size` | `12MB` | |
+| `hamyar.cors.allowed-origin` | `http://localhost:5173` **سپس** `${HAMYAR_CORS_ALLOWED_ORIGIN}` | مقدار مؤثر: متغیر محیطی، **بدون پیش‌فرض** |
+| `hamyar.cors.allow-credentials` | `true` | `SecurityConfig` در برابر `*` همراه credentials خطا می‌دهد |
+| `hamyar.time-zone` | `Asia/Tehran` | bean `ZoneId`؛ روزهای تقویمی، تولید اسلات |
+| `spring.data.redis.host/port/password/database` | `${REDIS_*}` | بدون پیش‌فرض |
+| `spring.jpa.show-sql` | `true` (خط آخر) | لاگ SQL به‌طور پیش‌فرض روشن است |
+| `hamyar.auth.jwt-secret` | `${HAMYAR_AUTH_JWT_SECRET}` | در dev تهی مجاز، در prod کشنده |
+| `server.error.include-message` | `never` | بدنه‌های خطا فقط از advice می‌آیند |
+| `server.error.include-stacktrace` | `never` | |
+| `server.forward-headers-strategy` | `native` | `Location`/redirect درست پشت پروکسی |
+| `spring.mail.host` | `smtp.gmail.com` | مقدار ثابت، قابل بازنویسی با env/sysprop |
+| `spring.mail.port` | `587` | |
+| `spring.mail.username` | `${MAIL_USERNAME}` | بدون پیش‌فرض |
+| `spring.mail.password` | `${MAIL_PASSWORD}` | بدون پیش‌فرض |
+
+propertyهایی که با `@Value` خوانده می‌شوند اما در `application.properties` **نیستند** (همه در کد پیش‌فرض
+دارند): `hamyar.auth.cookie-secure` (`false`)، `hamyar.auth.cookie-same-site` (`Lax`)،
+`spring.mail.from` (تهی)، `hamyar.reminder.dispatch-interval-ms` (`60000`)،
+`hamyar.reminder.dispatch-initial-delay-ms` (`60000`).
+
+### متغیرهای محیطی الزامی
+
+`DB_URL`، `DB_USERNAME`، `DB_PASSWORD`، `REDIS_HOST`، `REDIS_PORT`، `REDIS_PASSWORD`، `REDIS_DATABASE`،
+`MAIL_USERNAME`، `MAIL_PASSWORD`، `HAMYAR_AUTH_JWT_SECRET`، `HAMYAR_CORS_ALLOWED_ORIGIN`.
+
+نبودن هر یک، راه‌اندازی را در مرحلهٔ حل placeholder متوقف می‌کند (خطا نام placeholder را می‌گوید، مثلاً
+`Could not resolve placeholder 'DB_URL'`).
+
+## ۱۰.۴ پیکربندی beanها بر اساس موضوع
+
+| موضوع | کلاس پیکربندی / کامپوننت | beanهای تعریف‌شده |
+|---|---|---|
+| رمزها | `common/config/PasswordConfig` | `PasswordEncoder` → `BCryptPasswordEncoder` |
+| زمان | `common/config/TimeConfig` | `Clock.systemUTC()`، `ZoneId` از `hamyar.time-zone` |
+| زمان‌بندی | `common/config/SchedulingConfig` | فعال‌سازی `@Scheduled` (یک job) |
+| MVC | `common/config/WebConfig` | ثبت `SortWhitelistArgumentResolver` در موقعیت ۰ |
+| امنیت | `common/security/SecurityConfig` | `JwtAuthenticationFilter`، `SecurityFilterChain`، `CorsConfigurationSource` |
+| مستندات API | `common/config/OpenApiConfig`، `ApiErrorResponsesCustomizer` | bean `OpenAPI`، پاسخ‌های خطای مشترک |
+| انتقال ایمیل | `notification/email/MailConfig` | `JavaMailSender` (مشروط به `spring.mail.host`) |
+| Audit | `audit/service/AuditService` | از `EntityManager`/`EntityManagerFactory` استفاده می‌کند، bean اختصاصی ندارد |
+| بقیه | `@Service`، `@Component`، `@Repository` | اسکن کامپوننت زیر `ir.ArkByte.hamyar` |
+
+تزریق وابستگی **همه‌جا با constructor** است — حتی یک `@Autowired` روی فیلد وجود ندارد. همین دلیل است که
+یک وابستگی چرخه‌ای تصادفی در راه‌اندازی سریع شکست می‌خورد، نه اینکه بی‌صدا با تزریق فیلد حل شود.
+
+## ۱۰.۵ پروفایل‌ها: چه هست و چه نیست
+
+- فقط `src/main/resources/application.properties` وجود دارد. هیچ `application-dev.properties`،
+  `application-prod.properties` یا `application-test.properties` نیست (ماژول تست فایل
+  `src/test/resources/application.properties` خودش را دارد که در classpath تست جای فایل اصلی را می‌گیرد).
+- بنابراین `spring.profiles.default=dev` پروفایلی به نام `dev` را فعال می‌کند که **فایل property ندارد**.
+  تنها اثرش روی beanهای `@Profile` است:
+  - `LoggingEmailNotificationSender` با `@Profile("!prod")` → در `dev` و در اجرای پیش‌فرض فعال است.
+  - `JwtSecretGuard` با `@Profile("prod")` → غیرفعال است مگر `-Dspring.profiles.active=prod` (یا
+    `SPRING_PROFILES_ACTIVE=prod`) داده شود.
+- اجرا با `--spring.profiles.active=prod` سه چیز را تغییر می‌دهد: stub ایمیل لاگ حذف می‌شود (فقط آداپتور
+  SMTP)، نگهبان کلید JWT روی کلید ضعیف کشنده می‌شود، و **هیچ property مخصوص production بار نمی‌شود** —
+  همان URLها، لاگ SQL و `ddl-auto` اعمال می‌شوند.
+
+## ۱۰.۶ ایرادهای پیکربندی که باید بدانید
+
+این‌ها از خود فایل تأیید شده‌اند، نه سلیقهٔ سبک‌نویسی:
+
+1. **`spring.jpa.hibernate.ddl-auto` دو بار اعلان شده است** (`validate` سپس `update`). مقدار آخر برنده
+   است، پس Hibernate در راه‌اندازی **اسکیما را تغییر می‌دهد** در حالی که Flyway هم مالک آن است. روی
+   PostgreSQL این می‌تواند ستون/ایندکس‌هایی اضافه کند که Flyway هرگز ثبت نکرده؛ کامنت فایل خلاف این را
+   می‌گوید.
+2. **`spring.jpa.show-sql=true`** در انتهای فایل روشن شده است، پس لاگ SQL برای همهٔ محیط‌ها فعال است و
+   هیچ پروفایلی آن را خاموش نمی‌کند.
+3. **`hamyar.cors.allowed-origin` دو بار اعلان شده است**؛ اعلان دوم پیش‌فرض ندارد، پس fallback
+   localhost مرده است و برنامه بدون `HAMYAR_CORS_ALLOWED_ORIGIN` بالا نمی‌آید.
+4. **`spring.mail.host` سخت‌کد** به `smtp.gmail.com` است. هر ارائه‌دهندهٔ دیگر به بازنویسی محیطی
+   (`SPRING_MAIL_HOST`) نیاز دارد و منطق STARTTLS در `MailConfig` به پورت ۵۸۷ گره خورده است.
+5. **هیچ فایل property مخصوص پروفایل نیست** در حالی که `spring.profiles.default=dev` وجود دارد و کد روی
+   `prod` شاخه می‌زند — سازوکار پروفایل نیمه‌سیم‌کشی شده است (§۱۰.۵).
+6. **`server.port` تنظیم نشده**، پس پیش‌فرض ۸۰۸۰ اعمال می‌شود و باید به‌ازای محیط بازنویسی شود (مثلاً
+   `--server.port=`).
+7. **بدون Actuator**، پس هیچ endpoint سلامت برای probe آمادگی دیتابیس، Redis یا ایمیل وجود ندارد.
+
+## ۱۰.۷ اجرای محلی
+
+```bash
+# ۱. PostgreSQL 16 با btree_gist، Redis، و متغیرهای §۱۰.۳ در .env یا export‌شده
+./mvnw spring-boot:run
+```
+
+برای یک اجرای یک‌بارمصرف بدون PostgreSQL باید هم Flyway و هم مهاجرت‌ها را بی‌اثر کنید، چون آن‌ها از
+`btree_gist`، `EXCLUDE`، JSONB و plpgsql استفاده می‌کنند که H2 نمی‌تواند اجرا کند:
+
+```bash
+DB_URL='jdbc:h2:mem:hamyar;DB_CLOSE_DELAY=-1' DB_USERNAME=sa DB_PASSWORD= \
+REDIS_HOST=localhost REDIS_PORT=6379 REDIS_PASSWORD= REDIS_DATABASE=0 \
+MAIL_USERNAME=dev@example.com MAIL_PASSWORD=dev \
+HAMYAR_AUTH_JWT_SECRET=dev-only-secret-key-0123456789abcdef \
+HAMYAR_CORS_ALLOWED_ORIGIN=http://localhost:5173 \
+./mvnw spring-boot:run \
+  -Dspring-boot.run.arguments="--spring.flyway.enabled=false --spring.jpa.hibernate.ddl-auto=create-drop"
+```
+
+مجموعهٔ تست دقیقاً همین راهبرد H2 را به کار می‌برد (`src/test/resources/application.properties`) و همین
+دلیل است که تریگرها و محدودیت‌های مخصوص PostgreSQL توسط تست‌ها پوشش داده نمی‌شوند.
+
+## ۱۰.۸ پورت‌ها و URLها پس از اجرا
+
+| URL | محتوا |
+|---|---|
+| `http://localhost:8080/v3/api-docs` | OpenAPI JSON |
+| `http://localhost:8080/v3/api-docs.yaml` | OpenAPI YAML |
+| `http://localhost:8080/swagger-ui/index.html` | Swagger UI |
+| `http://localhost:8080/` | صفحهٔ ابزاری درون‌بسته (`src/main/resources/static/index.html`) |
+| `http://localhost:8080/actuator/**` | **در دسترس نیست** (وابستگی Actuator وجود ندارد) |

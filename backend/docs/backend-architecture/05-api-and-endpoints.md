@@ -1,0 +1,357 @@
+# ۵. معماری API و endpointها
+
+## ۵.۱ قراردادهایی که برای هر endpoint برقرار است
+
+| موضوع | قاعده | محل پیاده‌سازی |
+|---|---|---|
+| آدرس پایه | بدون context path؛ مسیرها همان‌هایی هستند که در ادامه می‌آید | `application.properties` (بدون `server.servlet.context-path`) |
+| نوع محتوا | پیش‌فرض `application/json`؛ دو مسیر multipart (`POST /assessments/voice`، `POST /voice-assistant/appointments`) | کنترلرها |
+| احراز هویت | `Authorization: Bearer <jwt>` **یا** کوکی HttpOnly به نام `hamyar_access_token`؛ هدر اولویت دارد | `JwtAuthenticationFilter` |
+| عمر توکن | ۹۰۰ ثانیه (۱۵ دقیقه) برای دسترسی، ۷ روز برای تمدید | `hamyar.auth.access-token-ttl`، `hamyar.auth.refresh-token-ttl` (`JwtAccessTokenIssuer`، `JwtRefreshTokenIssuer`) |
+| مسیرهای عمومی | endpointهای احراز هویت (به‌جز logout)، `GET /specialties`، سطح عمومی پزشک، جغرافیا، OpenAPI/Swagger، `GET /` | `SecurityConfig.apiSecurity` |
+| قواعد نقش | `@PreAuthorize` روی کلاس یا متد کنترلر (`hasRole('DOCTOR'|'PATIENT'|'ADMIN')`) | کنترلرها |
+| قواعد مالکیت | با **کوئری‌های مقید ریپازیتوری** (`findByIdAndUserId`، `findByIdForParty`، …) اعمال می‌شود، نه با مقایسهٔ id پس از خواندن | ریپازیتوری‌ها |
+| اعتبارسنجی | `@Valid` روی بدنه‌ها، `@Valid @ModelAttribute` روی اشیای کوئری، محدودیت‌ها روی recordهای DTO | DTOها + `GlobalExceptionHandler` |
+| پوشش صفحه | `{ content, page, size, totalElements, totalPages }`؛ `?page=&size=&sort=field,dir`، حداکثر ۱۰۰، پیش‌فرض ۲۰ | `PageResponse`، `PageMapper`، `application.properties` |
+| ایمنی مرتب‌سازی | فقط propertyهای مجاز؛ بقیه `400 VAL-001` (`InvalidSortPropertyException`) | `SortWhitelistArgumentResolver` |
+| بدنهٔ خطا | `{ timestamp, status, code, message, fieldErrors }` | `ErrorResponse` |
+| کدهای موفقیت | `200` خواندن/به‌روزرسانی، `201` ایجاد (با `Location` وقتی آدرس منبع معنا دارد)، `204` حذف/عملیات تکمیلی | کنترلرها |
+
+**شکست اعتبارسنجی فیلد** به‌صورت `422 VAL-010` است (نه ۴۰۰). JSON بدشکل، پارامتر کوئری گم‌شده یا نوع
+پارامتر نادرست `400 VAL-001` است. این عدم‌تقارن آگاهانه است و در `GlobalExceptionHandler` دیده می‌شود.
+
+## ۵.۲ فهرست کلی
+
+اپلیکیشن **۱۷ کنترلر REST**، **۸۹ متد هندلر** و **۸۸ مسیر یکتا بر اساس متد+مسیر** ارائه می‌دهد (دو هندلر
+`POST /voice-assistant/appointments` — JSON و multipart — یک مسیر را به اشتراک می‌گذارند). ۲۱ مسیر عمومی
+است (۲ صفحهٔ ایستا، ۹ POST عمومی احراز هویت، ۱ تخصص، ۳ جغرافیا و ۶ GET پزشک)؛ بقیه توکن لازم دارند و
+۲۲ هندلر افزون بر آن قاعدهٔ نقش دارند (۱۱ مورد سطح متد `DOCTOR`، ۲ مورد `PATIENT` و ۹ هندلر
+`/admin/**` زیر قاعدهٔ سطح کلاس `ADMIN`).
+
+| کنترلر | مسیر پایه | هندلرها | تگ OpenAPI |
+|---|---|---|---|
+| `AuthController` | `/auth` | ۱۰ | Authentication |
+| `UserController` | `/users/me` | ۷ | Account |
+| `SpecialtyController` | `/specialties` | ۱ | Specialties |
+| `DoctorController` | `/doctors` | ۶ | Doctors |
+| `AvailabilitySlotController` | `/doctors` | ۷ | Doctor Availability |
+| `AppointmentController` | `/appointments` | ۸ | Appointments |
+| `SessionController` | `/appointments` | ۲ | Appointment Sessions |
+| `BookingProposalController` | `/voice-assistant/appointments` | ۶ | Booking Proposals |
+| `ReviewController` | `/appointments`، `/doctors`، `/reviews` | ۳ | Reviews |
+| `SharedSummaryController` | `/doctors/me/appointments` | ۱ | Shared Summaries |
+| `ReminderController` | `/reminders` | ۶ | Reminders |
+| `ScheduleController` | `/schedule` | ۱ | Schedule |
+| `NotificationController` | `/notifications` | ۳ | Notifications |
+| `AssessmentController` | `/assessments` | ۷ | Assessments |
+| `AdminController` | `/admin` | ۹ | Administration |
+| `LocationController` | `/locations` | ۳ | Locations |
+
+`EndpointRouteCoverageTest` بررسی می‌کند که ۸۰ endpoint مستندشده (شماره‌گذاری Sprint 2–4) هنوز map
+شده‌اند. مسیرهای باقی‌مانده افزوده‌های پس از آن سند هستند: سه مسیر `/auth/password/*`، دو گام OTP
+ثبت‌نام و سه مسیر `/locations`.
+
+---
+
+## ۵.۳ endpointهای احراز هویت — `auth/api/AuthController.java`
+
+همه عمومی هستند به‌جز `logout`. توکن‌ها روی endpointهای ایجادکنندهٔ نشست **هرگز** در بدنهٔ JSON نیستند:
+`AuthCookieService` آن‌ها را به‌صورت `ResponseCookie` می‌سازد و کنترلر هر یک را به‌عنوان هدر `Set-Cookie`
+روی `ResponseEntity` می‌گذارد (helper خصوصی `withCookies`).
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `POST /auth/register/send-code` | گام ۱: ارسال کد ۶ رقمی و بازگرداندن request token | عمومی | `SendOtpRequest{email}` | `OtpTokenResponse{token,message}` | ۲۰۰ | ۴۰۹ `BIZ-001` ایمیل گرفته / `BIZ-004` cooldown، ۵۰۳ `SRV-003` شکست ایمیل |
+| `POST /auth/register/verify-code` | گام ۲: تبدیل کد به sign-up token | عمومی | `VerifyOtpRequest{email,code,requestToken}` | `OtpTokenResponse` | ۲۰۰ | ۴۰۱ `AUTH-002` نادرست/منقضی، ۴۰۹ `BIZ-004` تعداد تلاش |
+| `POST /auth/register` | گام ۳: ساخت `PATIENT` و ورود | عمومی | `RegisterRequest` | `AuthSessionResponse{user,tokenType,expiresIn}` + ۲ کوکی | ۲۰۱ | ۴۰۱ `AUTH-002` signup token نامعتبر، ۴۰۹ `BIZ-001`، ۴۲۲ `VAL-010` |
+| `POST /auth/doctor/register` | گام ۳ (پزشک): ساخت `DOCTOR` + پروفایل `PENDING`، **بدون نشست** | عمومی | `DoctorRegisterRequest` | `MessageResponse` | ۲۰۱ | ۴۰۱ `AUTH-002`، ۴۰۴ `RES-001` تخصص/شهر، ۴۰۹ `BIZ-001` ایمیل/کد ملی/شماره نظام |
+| `POST /auth/password/send-code` | گام ۱ بازیابی | عمومی | `SendOtpRequest` | `OtpTokenResponse` | ۲۰۰ | ۴۰۴ `RES-001` ایمیل ناشناس، ۴۰۹ `BIZ-004`، ۵۰۳ `SRV-003` |
+| `POST /auth/password/verify-code` | گام ۲ بازیابی | عمومی | `VerifyOtpRequest` | `OtpTokenResponse` | ۲۰۰ | ۴۰۱ `AUTH-002`، ۴۰۹ `BIZ-004` |
+| `POST /auth/password/reset` | گام ۳: ذخیرهٔ هش، پاک کردن قفل، ابطال همهٔ توکن‌ها | عمومی | `ResetPasswordRequest{email,token,newPassword}` | `MessageResponse` | ۲۰۰ | ۴۰۱ `AUTH-002`، ۴۰۴ `RES-001` |
+| `POST /auth/login` | اعتبارنامه → کوکی‌های نشست | عمومی | `LoginRequest{email,password}` | `AuthSessionResponse` + ۲ کوکی | ۲۰۰ | ۴۰۱ `AUTH-001` اعتبارنامهٔ اشتباه، `AUTH-003` قفل، `AUTH-004` غیرفعال/پزشک تأییدنشده |
+| `POST /auth/refresh` | چرخش توکن تمدید | عمومی | `RefreshTokenRequest` اختیاری یا کوکی `hamyar_refresh_token` | `AuthSessionResponse` + کوکی‌ها | ۲۰۰ | ۴۰۱ `AUTH-002`، `AUTH-004` |
+| `POST /auth/logout` | ابطال توکن(های) تمدید و منقضی‌کردن کوکی‌ها | احرازشده | `LogoutRequest` اختیاری یا کوکی | — | ۲۰۴ | ۴۰۱ `AUTH-002` |
+
+**نکتهٔ مسیر خطای خروج:** کوکی‌های پاک‌سازی پیش از فراخوانی سرویس ساخته و در request attribute
+`LogoutCookieAdvice.CLEARED_COOKIES` گذاشته می‌شوند. اگر سرویس توکن را رد کند و پاسخ `401` با بدنهٔ
+`ErrorResponse` تولید شود، `LogoutCookieAdvice` همان دو هدر `Set-Cookie` (`Max-Age=0`) را به آن پاسخ
+اضافه می‌کند؛ بنابراین مرورگر در هر دو حالت بیرون می‌رود. در مسیر ۲۰۴ هم همان دو کوکی روی
+`ResponseEntity` نوشته می‌شوند.
+
+---
+
+## ۵.۴ endpointهای حساب — `user/api/UserController.java`
+
+`@SecurityRequirement` و پیشوند `/users/me` در سطح کلاس؛ هر عملیات فقط روی فراخوان عمل می‌کند.
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `GET /users/me` | پروفایل خود (کد ملی هرگز برنمی‌گردد) | هر نقش | — | `UserProfileResponse` | ۲۰۰ | ۴۰۱، ۴۰۴ `RES-001` |
+| `PUT /users/me` | جایگزینی `fullName`، `phone`، `birthDate` | هر نقش | `UpdateProfileRequest` | `UserProfileResponse` | ۲۰۰ | ۴۰۱، ۴۲۲ `VAL-010` |
+| `PUT /users/me/password` | بررسی رمز فعلی، ذخیرهٔ هش جدید، ابطال توکن‌های تمدید | هر نقش | `ChangePasswordRequest` | — | ۲۰۴ | ۴۰۱ `AUTH-001` رمز فعلی اشتباه |
+| `DELETE /users/me` | حذف سخت (بدون ردپای پزشکی) یا غیرفعال‌سازی | هر نقش | — | — | ۲۰۴ | ۴۰۱ |
+| `GET /users/me/preferences` | تنظیمات؛ پیش‌فرض‌ها در اولین خواندن ساخته می‌شوند | هر نقش | — | `UserPreferencesResponse` | ۲۰۰ | ۴۰۱ |
+| `PUT /users/me/preferences` | به‌روزرسانی کل شیء + بازتنظیم زمان یادآوری‌های آینده | هر نقش | `UpdatePreferencesRequest` | `UserPreferencesResponse` | ۲۰۰ | ۴۰۱، ۴۲۲ `VAL-010` |
+| `GET /users/me/data-export` | پروفایل، تنظیمات، یادآوری‌ها، نوبت‌ها، ارزیابی‌ها، پیشنهادها، اعلان‌ها | هر نقش | — | `UserDataExportResponse` | ۲۰۰ | ۴۰۱ |
+
+---
+
+## ۵.۵ دادهٔ مرجع و کشف پزشک — `doctor/api/*.java`
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `GET /specialties` | انتخابگر تخصص به ترتیب الفبا | عمومی | — | `List<SpecialtyResponse>` | ۲۰۰ | — |
+| `GET /doctors` | جست‌وجوی پزشکان `VERIFIED` | عمومی | `DoctorSearchParams` (`specialtyId`، `sessionType`، `name`، `date`، `provinceId`، `cityId`، `district`) + pageable | `PageResponse<DoctorProfileResponse>` | ۲۰۰ | ۴۲۲ در bind نامعتبر |
+| `GET /doctors/nearby` | پزشکان `VERIFIED` با اسلات حضوری باز در یک شعاع | عمومی | `DoctorNearbyParams` (`lat`، `lng`، `radiusKm` پیش‌فرض ۱۰، حداکثر ۱۰۰) | `List<DoctorProfileResponse>` | ۲۰۰ | ۴۲۲ `BIZ-010` مختصات/شعاع نامعتبر |
+| `GET /doctors/{id}` | پروفایل عمومی پزشک `VERIFIED` | عمومی | path `id` | `DoctorProfileResponse` | ۲۰۰ | ۴۰۴ `RES-001` |
+| `GET /doctors/me/profile` | پروفایل خود شامل وضعیت تأیید، ایمیل، شماره نظام | `ROLE_DOCTOR` | — | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001` |
+| `PUT /doctors/me/profile` | به‌روزرسانی تخصص، بیو، آدرس، مختصات، پذیرش نوبت | `ROLE_DOCTOR` | `UpdateDoctorProfileRequest` | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۴ تخصص، ۴۲۲ قواعد آدرس |
+| `GET /doctors/me/appointments` | برنامهٔ خود پزشک | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
+| `GET /doctors/{id}/slots` | اسلات‌های باز و آینده، بدون آدرس جلسه | عمومی | `SlotQueryParams` (`from`، `to`، `sessionType`) | `List<SlotResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
+| `GET /doctors/{id}/next-available` | زودترین اسلات باز یک نوع | عمومی | `sessionType` اختیاری | `SlotResponse` | ۲۰۰ | **۲۰۴ وقتی وجود ندارد**، ۴۰۴ |
+| `POST /doctors/me/slots` | انتشار یک پنجره | `ROLE_DOCTOR` | `CreateSlotRequest` | `DoctorSlotResponse` | ۲۰۱ | ۴۰۳ `AUTH-011` تأییدنشده، ۴۰۹ `BIZ-003` هم‌پوشانی، ۴۲۲ past/آدرس |
+| `POST /doctors/me/slots/bulk` | تولید پنجره‌های هفتگی تکرارشونده | `ROLE_DOCTOR` | `BulkCreateSlotsRequest` | `BulkCreateSlotsResponse{createdCount,skippedConflicts}` | ۲۰۱ | ۴۰۳، ۴۲۲ بازهٔ بیش از یک سال / زمان نامعتبر |
+| `GET /doctors/me/slots` | اسلات‌های خود شامل بسته + آدرس جلسه | `ROLE_DOCTOR` | `SlotQueryParams`، `onlyOpen` (پیش‌فرض false) | `List<DoctorSlotResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
+| `PUT /doctors/me/slots/{slotId}` | ویرایش جزئی اسلات خود | `ROLE_DOCTOR` | `UpdateSlotRequest` | `DoctorSlotResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نوبت فعال / `BIZ-003` هم‌پوشانی، ۴۲۲ |
+| `DELETE /doctors/me/slots/{slotId}` | حذف اسلات بدون ارجاع | `ROLE_DOCTOR` | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` اسلات نوبت دارد |
+
+---
+
+## ۵.۶ نوبت‌ها — `appointment/api/AppointmentController.java`
+
+`@SecurityRequirement` در سطح کلاس؛ همهٔ مسیرها `authenticated` هستند، با قاعدهٔ نقش سطح متد روی سه
+مورد.
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار |
+| `POST /appointments` | رزرو اسلات | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران |
+| `GET /appointments` | نوبت‌های خود | هر نقش | `status` تکرارشدنی، `from`، `to`، pageable (پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۱ |
+| `GET /appointments/{id}` | جزئیات برای طرفین | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
+| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004`، ۴۲۲ |
+| `PATCH /appointments/{id}/cancel` | لغو تا وقتی فعال و پیش از شروع | فقط طرفین | `CancelAppointmentRequest` اختیاری | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `PATCH /appointments/{id}/complete` | بستن ویزیت توسط پزشک | `ROLE_DOCTOR` + مالک | — | `AppointmentResponse` (نمای پزشک) | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نه `CONFIRMED`، ۴۲۲ هنوز شروع نشده |
+| `PUT /appointments/{id}/share-summary` | بیمار ارزیابی را وصل/قطع می‌کند | `ROLE_PATIENT` + مالک | `ShareSummaryRequest` | `AppointmentResponse` (نمای بیمار) | ۲۰۰ | ۴۰۴، ۴۲۲ `BIZ-010` ارزیابی متعلق به خودش نیست |
+
+---
+
+## ۵.۷ جلسات، پیشنهادها، نظرات، خلاصهٔ به‌اشتراک‌گذاشته
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `GET /appointments/{id}/session` | جزئیات حضور؛ آدرس ورود فقط داخل پنجره | فقط طرفین | — | `SessionInfoResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`/`AUTH-012` بیرون پنجره، ۴۰۴، ۴۰۹ `BIZ-004` لغو/تکمیل‌شده |
+| `PUT /appointments/{id}/session/link` | پزشک لینک ویدیوی اسلات را جایگزین می‌کند | `ROLE_DOCTOR` + مالک | `SessionLinkRequest{joinUrl}` | `SessionInfoResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004`، ۴۲۲ حضوری |
+| `POST /voice-assistant/appointments` (JSON) | تحلیل متن به پیشنهاد `DRAFT` | هر نقش | `VoiceBookingRequest{text}` | `VoiceBookingResponse{transcript,proposal}` | ۲۰۱ | ۴۲۲ `BIZ-010` متن خالی |
+| `POST /voice-assistant/appointments` (multipart، part با نام `audio`) | تبدیل گفتار سپس تحلیل | هر نقش | فایل `audio` | `VoiceBookingResponse` | ۲۰۱ | ۴۱۳ `VAL-003`، ۴۱۵ `VAL-002`، ۴۲۲، ۵۰۳ `SRV-002` |
+| `GET /voice-assistant/appointments/{proposalId}` | خواندن یک پیشنهاد؛ پیش‌نویس کهنه `EXPIRED` می‌شود | مالک | — | `BookingProposalResponse` | ۲۰۰ | ۴۰۴ |
+| `PUT /voice-assistant/appointments/{proposalId}` | اصلاح پزشک/اسلات/نوع | مالک | `UpdateBookingProposalRequest` | `BookingProposalResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-004`، ۴۲۲ |
+| `POST /voice-assistant/appointments/{proposalId}/confirm` | رزرو اسلات پیشنهادی | مالک | `ConfirmBookingProposalRequest` اختیاری | `BookAppointmentResponse` + `Location` | ۲۰۱ | ۴۰۴، ۴۰۹، ۴۲۲ |
+| `DELETE /voice-assistant/appointments/{proposalId}` | علامت `REJECTED` روی پیشنهاد | مالک | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `POST /appointments/{id}/review` | ثبت نظر روی ویزیت تکمیل‌شده (بدون تأیید) | `ROLE_PATIENT` + مالک | `CreateReviewRequest{rating,comment}` | `ReviewResponse` | ۲۰۱ | ۴۰۴، ۴۰۹ `BIZ-001` قبلاً نظر داده، ۴۲۲ تکمیل‌نشده |
+| `GET /doctors/{id}/reviews` | نظرات تأییدشدهٔ پزشک `VERIFIED` | عمومی | pageable (پیش‌فرض `createdAt,desc`) | `PageResponse<ReviewResponse>` | ۲۰۰ | ۴۰۴ |
+| `DELETE /reviews/{id}` | حذف نظر خود نویسنده | نویسندهٔ احرازشده | — | — | ۲۰۴ | ۴۰۴ |
+| `GET /doctors/me/appointments/{id}/patient-summary` | خلاصهٔ ارزیابی به‌اشتراک‌گذاشته | `ROLE_DOCTOR` + مالک | — | `SharedSummaryResponse` | ۲۰۰ | ۴۰۳ `AUTH-011` به اشتراک گذاشته نشده، ۴۰۴ |
+
+---
+
+## ۵.۸ یادآوری‌ها، برنامه — `reminder/api/*.java`
+
+یادآور دیگر توسط کاربر ساخته نمی‌شود: با ثبت نوبت (یا تغییر زمانش) به‌صورت خودکار ساخته و فعال می‌شود،
+زمانش `شروع نوبت − مدت تنظیم‌شده` است و با لغو نوبت لغو می‌شود. تنها ویرایش کاربر، تعیین زمان اختصاصی
+همان یادآور و خاموش‌کردن اعلان آن است.
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `GET /reminders` | یادآوری‌های نوبت‌های خود با فیلتر `status`/`type`/`from`/`to` | هر نقش | `ReminderFilterParams` + pageable | `PageResponse<ReminderResponse>` | ۲۰۰ | ۴۲۲ `VAL-010` اگر `from` بعد از `to` باشد |
+| `GET /reminders/today` | وقوع‌های روز محلی | هر نقش | — | `List<ReminderOccurrenceResponse>` | ۲۰۰ | ۴۰۱ |
+| `GET /reminders/{id}` | یک یادآوری خود | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴ |
+| `PATCH /reminders/{id}/complete` | `COMPLETED` + اکشن `DONE`؛ پس از آن هیچ تغییری دوباره فعالش نمی‌کند | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `PATCH /reminders/{id}/dismiss` | خاموش‌کردن اعلان پیش از نوبت: `DISMISSED` + اکشن `DISMISS`؛ فقط `CONFIRMED` | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `PATCH /reminders/{id}/lead-time` | زمان اختصاصی همان یادآور: `remindAt = startAt − minutes`، پاک‌شدن `notificationSentAt`، بازگشت `DISMISSED` به `CONFIRMED` | مالک | `UpdateReminderLeadTimeRequest{minutes}` | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` یادآوری لغو/تکمیل‌شده، ۴۲۲ `VAL-010` خارج از محدوده (۵…۱۴۴۰) یا `BIZ-010` زمان گذشته / نوبت شروع‌شده یا لغوشده |
+| `GET /schedule` | یک روز محلی: یادآوری‌ها + نوبت‌های لغونشده | هر نقش | `date` (`YYYY-MM-DD`، پیش‌فرض امروز) | `ScheduleResponse` | ۲۰۰ | ۴۰۱ |
+
+`ReminderResponse` و `ReminderOccurrenceResponse` علاوه بر زمان یادآور، `appointmentStartAt`،
+`leadTimeMinutes` مؤثر و `leadTimeCustomized` را برمی‌گردانند تا صفحهٔ یادآوری‌ها بدون درخواست اضافه کار
+کند. نبود `leadTimeMinutes` اختصاصی یعنی «از تنظیم کلی کاربر پیروی کن» و همان ردیف‌ها با تغییر
+`PUT /users/me/preferences` دوباره محاسبه می‌شوند.
+
+---
+
+## ۵.۹ اعلان‌ها — `notification/api/NotificationController.java`
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `GET /notifications` | فید خود، جدیدترین اول | هر نقش | `unreadOnly` (پیش‌فرض false) + pageable (`createdAt,desc`) | `PageResponse<NotificationResponse>` | ۲۰۰ | ۴۰۱ |
+| `PATCH /notifications/{id}/read` | علامت‌گذاری یکی به‌عنوان خوانده (idempotent) | مالک | — | `NotificationResponse` | ۲۰۰ | ۴۰۴ |
+| `POST /notifications/read-all` | علامت‌گذاری کل فید خوانده‌نشده | هر نقش | — | — | ۲۰۴ | ۴۰۱ |
+
+---
+
+## ۵.۱۰ ارزیابی‌ها — `assessment/api/AssessmentController.java`
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `POST /assessments` | تحلیل، ذخیره و بازگرداندن با سلب مسئولیت | هر نقش | `AssessmentRequest{text}` | `AssessmentResponse` | ۲۰۱ | ۴۰۴، ۴۲۲ `VAL-010` |
+| `POST /assessments/voice` | تبدیل گفتار سپس تحلیل | هر نقش | `audio` | `VoiceAssessmentResponse` | ۲۰۱ | ۴۱۳، ۴۱۵، ۴۲۲، **۵۰۳ `SRV-002`** |
+| `GET /assessments` | تاریخچهٔ خود | هر نقش | pageable (`createdAt,desc`) | `PageResponse<AssessmentResponse>` | ۲۰۰ | ۴۰۱ |
+| `GET /assessments/{id}` | یک ارزیابی خود | مالک | — | `AssessmentResponse` | ۲۰۰ | ۴۰۴ |
+| `POST /assessments/{id}/book` | ساخت پیشنهاد پیش‌نویس از پیشنهاد تخصص | مالک | `sessionType` اختیاری | `BookingProposalResponse` | ۲۰۱ | ۴۰۴، ۴۲۲ `BIZ-010` بدون تخصص / اضطراری |
+| `POST /assessments/{id}/feedback` | امتیاز سودمندی ۱–۵، یک‌بار | مالک | `AssessmentFeedbackRequest` | `AssessmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` قبلاً امتیاز داده |
+| `DELETE /assessments/{id}` | حذف دادهٔ سلامت ذخیره‌شده | مالک | — | — | ۲۰۴ | ۴۰۴ |
+
+---
+
+## ۵.۱۱ مدیریت — `admin/api/AdminController.java`
+
+`@PreAuthorize("hasRole('ADMIN')")` در سطح کلاس.
+
+| متد + مسیر | هدف | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|
+| `GET /admin/doctors` | صف تأیید بر اساس وضعیت | `status` اختیاری، pageable (`createdAt,desc`) | `PageResponse<AdminDoctorSummaryResponse>` | ۲۰۰ | ۴۰۳ |
+| `PATCH /admin/doctors/{id}/verify` | تأیید؛ اطلاع به پزشک | — | `AdminDoctorSummaryResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` قبلاً تأیید شده |
+| `PATCH /admin/doctors/{id}/reject` | رد با دلیل؛ اطلاع به پزشک | `AdminRejectDoctorRequest` | `AdminDoctorSummaryResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` تأییدشده |
+| `PATCH /admin/users/{id}/status` | فعال/غیرفعال کردن حساب | `AdminUpdateUserStatusRequest{isActive}` | `UserSummaryResponse` | ۲۰۰ | ۴۰۴، ۴۲۲ `BIZ-010` حساب خود |
+| `POST /admin/specialties` | افزودن تخصص | `AdminSpecialtyRequest{name}` | `SpecialtyResponse` | ۲۰۱ | ۴۰۹ `BIZ-001` |
+| `PUT /admin/specialties/{id}` | تغییر نام تخصص | `AdminSpecialtyRequest` | `SpecialtyResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-001` |
+| `GET /admin/reviews` | صف بازبینی | `isApproved` اختیاری، pageable (`createdAt,desc`) | `PageResponse<AdminReviewSummaryResponse>` | ۲۰۰ | ۴۰۳ |
+| `PATCH /admin/reviews/{id}/approve` | انتشار نظر | — | `AdminReviewSummaryResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `GET /admin/assessment-scenarios` | مجموعهٔ سناریوی KPI-6 از classpath | — | `List<AssessmentScenarioResponse>` | ۲۰۰ | ۴۰۳ |
+
+---
+
+## ۵.۱۲ جغرافیا — `location/api/LocationController.java`
+
+| متد + مسیر | هدف | احراز هویت | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|
+| `GET /locations/provinces` | همهٔ استان‌ها به ترتیب الفبا | عمومی | `List<ProvinceResponse>` | ۲۰۰ | — |
+| `GET /locations/provinces/{id}/cities` | شهرهای یک استان | عمومی | `List<CityResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
+| `GET /locations/cities/{id}/districts` | مناطق پزشکان تأییدشدهٔ آن شهر | عمومی | `List<DistrictResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
+
+---
+
+## ۵.۱۳ از endpoint تا سرویس، ریپازیتوری و موجودیت
+
+این جدول کوتاه‌ترین مسیر از یک URL تا SQLی است که آن را سرو می‌کند. `AR` = `AppointmentRepository`،
+`ASR` = `AiAssessmentRepository`، `AVR` = `AvailabilitySlotRepository`، `BPR` =
+`BookingProposalRepository`، `DR` = `DoctorRepository`، `DRR` = `DoctorReviewRepository`، `NR` =
+`NotificationRepository`، `RTR` = `RefreshTokenRepository`، `REMR` = `ReminderRepository`،
+`UPR` = `UserPreferenceRepository`، `UR` = `UserRepository`، `VSR` =
+`VirtualSessionRepository`.
+
+| گروه endpoint | متد کنترلر | متد سرویس | ریپازیتوری‌ها | موجودیت‌های درگیر |
+|---|---|---|---|---|
+| `/auth/register*` | `sendRegistrationCode`، `verifyRegistrationCode`، `register` | `AuthService.*` | `UR`، `RoleRepository`، `UPR`، `RTR` | `users`، `roles`، `user_preferences`، `refresh_tokens` |
+| `/auth/doctor/register` | `registerDoctor` | `AuthService.registerDoctor` | `UR`، `RoleRepository`، `UPR`، `DR`، `SpecialtyRepository` | + `doctors`، `addresses` |
+| `/auth/password/*` | `sendPasswordResetCode`، `verifyPasswordResetCode`، `resetPassword` | `AuthService.*` | `UR`، `RTR` | `users`، `refresh_tokens` |
+| `/auth/login` | `login` | `AuthService.login` | `UR`، `DR`، `RTR` | `users`، `refresh_tokens` |
+| `/auth/refresh` | `refresh` | `AuthService.refresh` | `RTR` | `refresh_tokens` |
+| `/auth/logout` | `logout` | `AuthService.logout` | `RTR` | `refresh_tokens` |
+| `/users/me*` | `profile`، `updateProfile`، `changePassword`، `deleteAccount`، `preferences`، `updatePreferences`، `dataExport` | `UserService.*` | `UR`، `UPR`، `RTR`، `DR`، `REMR`، `AR`، `ASR`، `BPR`، `NR` | `users`، `user_preferences`، `refresh_tokens`، + خواندن `reminders`، `appointments`، `ai_assessments`، `booking_proposals`، `notifications` |
+| `/specialties` | `list` | `SpecialtyService.list` | `SpecialtyRepository` | `specialties` |
+| `/doctors` (جست‌وجو) | `search` | `DoctorService.search` | `DR.findAll(DoctorSpecifications.verified)`، `DRR.summarizeApproved` | `doctors`، `users`، `specialties`، `addresses`، `cities`، `provinces`، `availability_slots` (EXISTS) |
+| `/doctors/nearby` | `nearby` | `DoctorService.nearby` | `DR.findNearbyVerified` | همان بالا |
+| `/doctors/{id}` | `publicProfile` | `DoctorService.publicProfile` | `DR.findByIdAndVerificationStatus`، `DRR.summarizeApproved` | `doctors`، `users`، `specialties` |
+| `/doctors/me/profile` | `ownProfile`، `updateOwnProfile` | `DoctorService.*` | `DR.findByUserId`، `SpecialtyRepository`، `DRR` | `doctors`، `addresses` |
+| `/doctors/me/appointments` | `ownAppointments` | `AppointmentService.listForDoctor` | `DR.findByUserId`، `AR.findAll(AppointmentSpecifications.heldByDoctor)` | `appointments`، `users`، `doctors`، `availability_slots` |
+| `/doctors/me/slots*` | `create`، `bulkCreate`، `listOwnSlots`، `update`، `delete` | `AvailabilitySlotService.*` | `DR`، `AVR`، `AR.existsBySlotId*` | `availability_slots`، `appointments` |
+| `/doctors/{id}/slots`، `/next-available` | `publicSlots`، `nextAvailable` | `AvailabilitySlotService.*` | `DR`، `AVR`، `AR` | `availability_slots` |
+| `/appointments/preview` | `preview` | `AppointmentService.preview` | `AVR.findById`، `UPR.findByUserId` | `availability_slots`، `user_preferences` |
+| `POST /appointments` | `book` | `AppointmentService.book` | `AVR.findByIdForUpdate`، `AR.existsPatientOverlap`، `ASR`، `AR.save`، `VSR`، `REMR` | `appointments`، `virtual_sessions`، `reminders`، `notifications` |
+| `GET /appointments`، `/appointments/{id}` | `listOwn`، `get` | `AppointmentService.*` | `AR.findAll(AppointmentSpecifications.ownedBy)`، `AR.findByIdForParty` | `appointments` |
+| `/appointments/{id}/reschedule` | `reschedule` | `AppointmentService.reschedule` | `AR.findByIdForParty`، `AVR.findByIdForUpdate`، `AR.save`، `REMR`، `VSR` | `appointments`، `reminders`، `virtual_sessions` |
+| `/appointments/{id}/cancel` | `cancel` | `AppointmentService.cancel` | `AR`، `REMR`، `VSR`، `AVR` (آزادسازی اتاق) | `appointments`، `reminders`، `virtual_sessions`، `availability_slots` |
+| `/appointments/{id}/complete` | `complete` | `AppointmentService.complete` | `AR.findByIdAndDoctorUserId`، `VSR` | `appointments`، `virtual_sessions`، `notifications` |
+| `/appointments/{id}/share-summary` | `shareSummary` | `AppointmentService.shareSummary` | `AR.findByIdAndPatientId`، `ASR` | `appointments` |
+| `/appointments/{id}/session` | `session` | `SessionService.session` | `AR.findByIdForParty`، `VSR` | `appointments`، `virtual_sessions`، `availability_slots` |
+| `/appointments/{id}/session/link` | `updateLink` | `SessionService.updateLink` | `AR.findByIdAndDoctorUserId`، `AVR` | `availability_slots` |
+| `/voice-assistant/appointments*` | `createFromText`، `createFromAudio`، `get`، `update`، `confirm`، `reject` | `BookingProposalService.*` | `BPR`، `DR`، `AVR`، `AR`، `SpecialtyRepository`، `UR` | `booking_proposals`، `appointments` |
+| `/appointments/{id}/review`، `/reviews/{id}` | `create`، `delete` | `ReviewService.*` | `AR.findByIdAndPatientId`، `DRR`، `UR` | `doctor_reviews` |
+| `/doctors/{id}/reviews` | `listForDoctor` | `ReviewService.listForDoctor` | `DR`، `DRR.findApprovedByDoctor` | `doctor_reviews` |
+| `/doctors/me/appointments/{id}/patient-summary` | `patientSummary` | `SharedSummaryService.patientSummary` | `AR.findByIdAndDoctorUserId` | `appointments`، `ai_assessments` |
+| `/reminders*` | `list`، `today`، `get`، `complete`، `dismiss`، `setLeadTime` | `ReminderService.*` | `REMR`، `UPR`، `AR` | `reminders` |
+| `/schedule` | `schedule` | `ReminderService.schedule` | `REMR.findRelevantForDay`، `AR.findAll(AppointmentSpecifications.ownedBy)` | `reminders`، `appointments` |
+| `/notifications*` | `feed`، `markRead`، `markAllRead` | `NotificationService.*` | `NR` | `notifications` |
+| `/assessments*` | `create`، `createFromAudio`، `history`، `get`، `book`، `feedback`، `delete` | `AssessmentService.*` | `ASR`، `UR`، `SpecialtyRepository`، `BPR` (از طریق `BookingProposalService`) | `ai_assessments`، `booking_proposals` |
+| `/admin/*` | ۹ هندلر | `AdminService.*` | `DR`، `UR`، `SpecialtyRepository`، `DRR` | `doctors`، `users`، `specialties`، `doctor_reviews`، `notifications` |
+| `/locations/*` | `provinces`، `cities`، `districts` | `LocationService.*` | `ProvinceRepository`، `CityRepository`، `DR` | `provinces`، `cities`، `addresses`، `doctors` |
+
+---
+
+## ۵.۱۴ مسیر اجرا، به‌صورت مشخص
+
+مسیر عمومی چنین است:
+
+```
+درخواست HTTP
+  → Tomcat → فیلتر CORS
+  → JwtAuthenticationFilter (هدر یا کوکی → اعتبارسنجی JWT → زنده‌بودن در Redis → فعال‌بودن حساب)
+  → FilterSecurityInterceptor (قواعد عمومی / authenticated)
+  → @PreAuthorize (نقش)
+  → متد کنترلر  (@Valid body / @ModelAttribute برای شیء کوئری، @AuthenticationPrincipal)
+  → متد سرویس      (تراکنش شروع می‌شود؛ مالکیت + قواعد کسب‌وکار)
+  → متد ریپازیتوری   (JPQL / derived query؛ fetch با @EntityGraph)
+  → JDBC → PostgreSQL
+  → موجودیت‌ها
+  → Mapper              (موجودیت → record پاسخ)
+  → کنترلر record را برمی‌گرداند
+  → Jackson سریال می‌کند → پاسخ HTTP
+```
+
+### ردیابی الف — `POST /appointments` (رزرو)
+
+1. `AppointmentController.book` مقدار `BookAppointmentRequest` + `HamyarPrincipal` را می‌گیرد.
+2. `AppointmentService.book(userId, request)` (`@Transactional`):
+   `UserRepository.findById` → `AvailabilitySlotRepository.findByIdForUpdate` (قفل ردیف) →
+   `requireSlotDoctor` (تأییدشده + پذیرش نوبت) → `resolveType` (حالت `BOTH` نیاز به انتخاب صریح دارد) →
+   `requireBookable` (باز، آینده، بدون نوبت فعال روی اسلات) →
+   `AppointmentRepository.existsPatientOverlap` → `AiAssessmentRepository.findByIdAndUserId` →
+   `AppointmentMapper.toNewAppointmentFromSlot` → `AppointmentRepository.save` (وضعیت `CONFIRMED`) →
+   `SessionService.openIfVirtual` (`VirtualSessionRepository.save`) →
+   `ReminderService.syncAppointmentReminder` (`ReminderRepository`) →
+   `NotificationService.notifyAppointment` (ردیف درون‌برنامه‌ای + ایمیل best-effort) + `notify(...)` برای
+   پزشک → `AuditService.recordActor`.
+3. `AppointmentMapper.toBookResponse` مقدار `BookAppointmentResponse` را با شناسهٔ یادآوری می‌سازد.
+4. کنترلر آن را در `ResponseEntity.created(Location: /appointments/{id})` می‌پیچد.
+
+### ردیابی ب — `GET /doctors` (جست‌وجو)
+
+1. `DoctorController.search` مقدار `DoctorSearchParams` را با `@Valid @ModelAttribute` و `Pageable` را با
+   `SortWhitelistArgumentResolver` bind می‌کند.
+2. `DoctorService.search` مقدار `date` را به بازهٔ `[dayStart, dayEnd)` در `Asia/Tehran` تبدیل می‌کند،
+   `name` را trim، `district` را با `Address.keyOf` نرمال و `ConsultationType` را با `SlotTypes.of` به
+   `SlotSessionType` map می‌کند.
+3. `DoctorRepository.findAll(DoctorSpecifications.verified(...))` یک کوئری Criteria با `@EntityGraph` روی
+   `user, specialty, address, address.city, address.city.province` اجرا می‌کند؛ هر فیلتر اختیاری که مقدار
+   نداشته باشد به کوئری اضافه نمی‌شود.
+4. برای هر پزشک، `DoctorService.toProfile` متد `DoctorReviewRepository.summarizeApproved` را صدا می‌زند
+   (یک کوئری aggregate برای هر ردیف — نکتهٔ N+1 در
+   [15-architectural-evaluation.md](15-architectural-evaluation.md)).
+5. `PageMapper.toPageResponse` صفحه را در `PageResponse` می‌پیچد.
+
+### ردیابی ج — `PATCH /reminders/{id}/complete`
+
+1. `ReminderController.complete` → `ReminderService.complete` (`@Transactional`).
+2. `ReminderRepository.findByIdAndUserId` (مالکیت در کوئری، در غیر این صورت ۴۰۴).
+3. `requireConfirmed` → `409 BIZ-004` برای هر حالت دیگر.
+4. `reminder.setStatus(COMPLETED)`، `setCompletedAt(now)`، `save`.
+5. `ReminderMapper.toResponse(reminder, now)` → `ReminderResponse`.
+
+## ۵.۱۵ نکات و اختلاف‌های سطح endpoint
+
+- **هم‌خوانی Swagger با این سند:** توصیف‌های `@Operation` در کد Java برای هر عملیات، همان مسیر، متد،
+  DTO و کدهای وضعیت این جدول‌ها را ذکر می‌کنند؛ این هم‌خوانی به‌صورت نمونه‌ای بازبینی شده است. تنها
+  اختلاف شناخته‌شده، توصیف `PUT /users/me/password` است که ادعا می‌کند «هر توکن دسترسی» هم ابطال می‌شود،
+  در حالی که `UserService.changePassword` فقط توکن‌های تمدید را ابطال می‌کند (نکتهٔ P4 در فصل ۱۵).
+- **دو مجموعهٔ مستندات قدیمی با کد اختلاف داشتند.** `EndpointRouteCoverageTest` همان ۸۰ مسیر
+  شماره‌گذاری‌شدهٔ Sprint را کدگذاری می‌کند که وجود دارند. مستندات قدیمی‌تر پروژه
+  (`docs/api/Hamyar_API_Endpoints_by_Sprint.md` — که در این workspace موجود نیست) هنوز `ELDERLY`،
+  مخاطبان خانوادگی و `PUT /appointments/{id}/reminders` را توصیف می‌کند که هیچ‌کدام وجود ندارند؛ در
+  مقابل، مسیرهای بازیابی رمز و جغرافیا را که وجود دارند حذف کرده است. کد و این سند مرجع هستند.
+- **`GET /` فایل `src/main/resources/static/index.html` را برمی‌گرداند**، یک صفحهٔ ابزاری که سه جریان
+  احراز هویت را اجرا می‌کند. عمومی است (`SecurityConfig`)، توسط مدیریت منابع ایستای Spring سرو می‌شود و
+  بخشی از API جیسون نیست.
+- **دو هندلر `POST /voice-assistant/appointments`** آگاهانه‌اند: OpenAPI فقط یک عملیات برای هر متد+مسیر
+  نگه می‌دارد، پس هندلر JSON توصیف هر دو را حمل می‌کند و هندلر multipart هیچ `@Operation` ندارد.
+- **`OPTIONS`** توسط پیکربندی CORS مدیریت می‌شود (`allowedMethods` شامل آن است) و جداگانه مجوز نمی‌گیرد.
+- **بدون نسخه‌بندی** (بدون `/v1`)، بدون ETag/`If-Match` (قفل خوش‌بینانه فقط وقتی عدم‌تطابق `@Version`
+  داخل تراکنش تشخیص داده شود، به‌صورت ۴۰۹ ظاهر می‌شود).

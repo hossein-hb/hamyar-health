@@ -1,0 +1,212 @@
+# ۷. معماری دیتابیس
+
+## ۷.۱ نمای کلی
+
+- **موتور:** PostgreSQL 16 با افزونهٔ `btree_gist` (`CREATE EXTENSION` در `V1__baseline_schema.sql`).
+  این افزونه برای محدودیت‌های بازه‌ای `EXCLUDE USING gist` لازم است که از هم‌پوشانی اسلات‌ها و نوبت‌ها
+  جلوگیری می‌کنند.
+- **مالک اسکیما:** Flyway. دوازده مهاجرت در `src/main/resources/db/migration/`.
+- **نمای JPA:** ۲۴ کلاس `@Entity` روی دقیقاً ۲۴ جدول (`EntityModelTest` مجموعه را assert می‌کند).
+- **تست‌ها:** H2 در حافظه با `ddl-auto=create-drop` و Flyway خاموش، پس DDL و تریگرهای PostgreSQL توسط
+  مجموعهٔ تست **اجرا نمی‌شوند**.
+- **مهرهای زمانی:** همه `TIMESTAMPTZ`، نوشته‌شده در UTC از `Clock` تزریق‌شده
+  (`common/config/TimeConfig`)؛ منطق روز تقویمی در سرویس‌ها به `Asia/Tehran` تبدیل می‌شود.
+
+## ۷.۲ فهرست جدول‌ها
+
+| جدول | موجودیت | هدف | ستون‌های کلیدی / نکات |
+|---|---|---|---|
+| `roles` | `Role` (`@Immutable`) | مرجع نقش | PK `id SMALLINT`، `name` یکتا، CHECK `PATIENT/DOCTOR/ADMIN` |
+| `users` | `User` | هر حساب | `email` یکتا + CHECK حروف کوچک، `national_id` یکتا ۱۰ رقمی، `password_hash`، FK `role_id`، `is_active`، `failed_login_attempts`، `locked_until`، `birth_date`، `last_login_at`، `password_changed_at` |
+| `refresh_tokens` | `RefreshToken` | توکن‌های تمدید هش‌شده | `token_hash` یکتا (هگز SHA-256)، `expires_at`، `revoked_at`، FK کاربر `ON DELETE CASCADE` |
+| `user_preferences` | `UserPreference` | تنظیمات رابط/دسترس‌پذیری ۱:۱ | `font_size` با CHECK، `simple_mode`، `voice_enabled`، `high_contrast`، `reminder_lead_time_minutes` با CHECK ۵…۱۴۴۰ |
+| `specialties` | `Specialty` | مرجع | `name` یکتا |
+| `doctors` | `Doctor` | پروفایل پزشک | FK یکتای `user_id`، FK `specialty_id`، `license_number` یکتا، `verification_status` با CHECK، `verified_at`، `rejection_reason`، ستون‌های قدیمی `clinic_address/latitude/longitude`، FK `address_id`، `is_accepting_bookings`، `version` |
+| `session_types` | `SessionType` | مرجع | PK `code` با CHECK `IN_PERSON/VIRTUAL/BOTH` |
+| `availability_slots` | `AvailabilitySlot` | پنجره‌های قابل رزرو | `start_at < end_at`، CHECK جزئیات نوع، `EXCLUDE` بدون هم‌پوشانی برای هر پزشک وقتی باز است، `UNIQUE (id, doctor_id, start_at, end_at)` به‌عنوان هدف FK ترکیبی، `version` |
+| `appointments` | `Appointment` | رزروها | FK `patient_id`، `doctor_id` (از طریق FK ترکیبی اسلات اعمال می‌شود)، `slot_id`، `start_at/end_at` کپی‌شده، CHECK `session_type_code`، CHECK `status`، ستون‌های لغو، `rescheduled_from_id`، FK `assessment_id`، `share_summary_with_doctor`، `version` |
+| `booking_proposals` | `BookingProposal` | پیش‌نویس‌های صدا/متن | FK `user_id`، `assessment/doctor/slot/specialty/session_type` اختیاری، CHECK `status`، FK `appointment_id` |
+| `doctor_reviews` | `DoctorReview` | نظرات بازبینی‌شده | FK ترکیبی `(appointment_id, patient_id, doctor_id)` → `appointments`، امتیاز ۱…۵، `is_approved`، `approved_by` |
+| `virtual_sessions` | `VirtualSession` | یک ردیف برای هر ویزیت مجازی | `appointment_id` یکتا، CHECK وضعیت/زمان‌ها |
+| `medical_documents` | `MedicalDocument` | فرادادهٔ سند | `storage_key` یکتا و ایمن از نظر مسیر، CHECK mime، اندازه ≤ ۱۰ MiB |
+| `document_access_logs` | `DocumentAccessLog` | تاریخچهٔ VIEW/DOWNLOAD | فقط-افزودنی |
+| `prescriptions` | `Prescription` | سربرگ نسخه | FK ترکیبی به `appointments`، CHECK وضعیت/صدور |
+| `prescription_items` | `PrescriptionItem` | اقلام متن‌آزاد | FK به `prescriptions` |
+| `reminders` | `Reminder` | یک یادآور برای هر نوبت | FK `user_id` (CASCADE)، FK `appointment_id` اجباری (CASCADE)، CHECK `type` = `APPOINTMENT`، CHECK `status`، `lead_time_minutes` (۵…۱۴۴۰، NULL = تنظیم کلی)، `notification_sent_at` |
+| `notifications` | `Notification` | فید درون‌برنامه‌ای | CHECK `type` شامل `OTP`، `entity_type/entity_id` (بدون FK به‌صورت آگاهانه)، `is_read` |
+| `ai_assessments` | `AiAssessment` | ارزیابی علائم | `symptom_text`، `recommended_specialty_id`، `is_emergency`، CHECK `engine`، `usefulness_rating` ۱…۵ |
+| `audit_logs` | `AuditLog` (`@Immutable`) | تاریخچهٔ نوشته‌شده توسط تریگر | `table_name/record_id/action`، `changed_by`، `old_data/new_data` JSONB، CHECK payload |
+| `provinces` | `Province` | مرجع جغرافیایی | `name` یکتا، `code` یکتا |
+| `cities` | `City` | مرجع جغرافیایی | `(province_id, name)` یکتا، FK CASCADE |
+| `addresses` | `Address` | آدرس ساخت‌یافتهٔ مطب | FK `city_id` با SET NULL، `district`، `district_key` (نرمال‌شده)، CHECK کد پستی، CHECK جفت lat/lng |
+
+**جدول‌های حذف‌شده.** `V1` جدول‌های `family_contacts`، `notification_settings` و
+`notification_deliveries` را می‌ساخت؛ `V8__remove_family_contacts.sql` هر سه را حذف می‌کند. `V7` نقش
+`ELDERLY` را حذف و کاربرانش را به `PATIENT` منتقل می‌کند. `V14__drop_reminder_actions.sql` جدول
+`reminder_actions` (تاریخچهٔ اقدام‌ها) را حذف می‌کند؛ وضعیت نهایی روی خود `reminders` می‌ماند. هیچ موجودیتی
+برای آن‌ها باقی نمانده است.
+
+## ۷.۳ نمودار ER (مدل منطقی)
+
+فقط روابط رسم شده‌اند؛ هر ستون `*_id` ذکرشده در بالا یک FK واقعی است مگر خلافش ذکر شده باشد.
+
+```mermaid
+erDiagram
+    ROLES ||--o{ USERS : "role_id"
+    USERS ||--o| USER_PREFERENCES : "user_id"
+    USERS ||--o{ REFRESH_TOKENS : "user_id"
+    USERS ||--o| DOCTORS : "user_id"
+    SPECIALTIES ||--o{ DOCTORS : "specialty_id"
+    PROVINCES ||--o{ CITIES : "province_id"
+    CITIES ||--o{ ADDRESSES : "city_id"
+    ADDRESSES ||--o| DOCTORS : "address_id"
+    SESSION_TYPES ||--o{ AVAILABILITY_SLOTS : "session_type_code"
+    DOCTORS ||--o{ AVAILABILITY_SLOTS : "doctor_id"
+    AVAILABILITY_SLOTS ||--o{ APPOINTMENTS : "slot_id + doctor_id + times"
+    USERS ||--o{ APPOINTMENTS : "patient_id"
+    APPOINTMENTS ||--o| VIRTUAL_SESSIONS : "appointment_id"
+    APPOINTMENTS ||--o{ DOCTOR_REVIEWS : "appointment_id + patient + doctor"
+    APPOINTMENTS ||--o| PRESCRIPTIONS : "appointment_id + patient + doctor"
+    PRESCRIPTIONS ||--o{ PRESCRIPTION_ITEMS : "prescription_id"
+    APPOINTMENTS ||--o{ MEDICAL_DOCUMENTS : "appointment_id"
+    MEDICAL_DOCUMENTS ||--o{ DOCUMENT_ACCESS_LOGS : "document_id"
+    AI_ASSESSMENTS ||--o{ APPOINTMENTS : "assessment_id (اختیاری)"
+    AI_ASSESSMENTS ||--o{ BOOKING_PROPOSALS : "assessment_id (اختیاری)"
+    SPECIALTIES ||--o{ AI_ASSESSMENTS : "recommended_specialty_id"
+    SPECIALTIES ||--o{ BOOKING_PROPOSALS : "specialty_id (اختیاری)"
+    USERS ||--o{ BOOKING_PROPOSALS : "user_id"
+    DOCTORS ||--o{ BOOKING_PROPOSALS : "doctor_id (اختیاری)"
+    AVAILABILITY_SLOTS ||--o{ BOOKING_PROPOSALS : "slot_id (اختیاری)"
+    APPOINTMENTS ||--o| BOOKING_PROPOSALS : "appointment_id (اختیاری)"
+    USERS ||--o{ REMINDERS : "user_id"
+    APPOINTMENTS ||--o{ REMINDERS : "appointment_id (اختیاری)"
+    USERS ||--o{ NOTIFICATIONS : "user_id"
+    USERS ||--o{ AI_ASSESSMENTS : "user_id"
+    USERS ||--o{ AUDIT_LOGS : "changed_by (اختیاری)"
+```
+
+## ۷.۴ نوع روابط و رفتار cascade
+
+| رابطه | نوع | Fetch (JPA) | هنگام حذف (DB) |
+|---|---|---|---|
+| `User → Role` | many-to-one | LAZY | `RESTRICT` |
+| `Doctor → User` | one-to-one | LAZY | `RESTRICT` |
+| `Doctor → Specialty` | many-to-one | LAZY | `RESTRICT` |
+| `Doctor → Address` | one-to-one، `CascadeType.ALL` + `orphanRemoval` | LAZY | `SET NULL` |
+| `City → Province` | many-to-one | LAZY | `CASCADE` |
+| `Address → City` | many-to-one | LAZY | `SET NULL` |
+| `AvailabilitySlot → Doctor` | many-to-one | LAZY | `RESTRICT` |
+| `Appointment → User (بیمار)` | many-to-one | LAZY | `RESTRICT` |
+| `Appointment → Doctor` | many-to-one | LAZY | (ستون FK مستقیم ندارد؛ از طریق اسلات اعمال می‌شود) |
+| `Appointment → AvailabilitySlot` | many-to-one | LAZY | `RESTRICT` (FK ترکیبی) |
+| `Appointment → AiAssessment` | many-to-one | LAZY | `SET NULL` |
+| `VirtualSession → Appointment` | one-to-one | LAZY | `RESTRICT` |
+| `DoctorReview → Appointment/Doctor/User` | many-to-one | LAZY | `RESTRICT` از طریق FK ترکیبی |
+| `Prescription → Appointment/Doctor/User` | many-to-one | LAZY | `RESTRICT` از طریق FK ترکیبی |
+| `Reminder → User` | many-to-one | LAZY | `CASCADE` |
+| `Reminder → Appointment` | many-to-one | LAZY | `CASCADE` |
+| `Notification → User` | many-to-one | LAZY | `CASCADE` |
+| `AiAssessment → User` | many-to-one | LAZY | `CASCADE` |
+| `AiAssessment → Specialty` | many-to-one | LAZY | `SET NULL` |
+| `BookingProposal → User` | many-to-one | LAZY | `CASCADE` |
+| `BookingProposal → Doctor/Slot/Specialty/Assessment/SessionType` | many-to-one | LAZY | `SET NULL` |
+| `BookingProposal → Appointment` | many-to-one | LAZY | `RESTRICT` |
+
+**هیچ مجموعهٔ JPA وجود ندارد** (هیچ `@OneToMany`)، پس رفتار cascade تقریباً تماماً مسئلهٔ دیتابیس است؛
+تنها cascade در JPA `Doctor.address` است.
+
+## ۷.۵ محدودیت‌ها و ایندکس‌هایی که معنای کسب‌وکار دارند
+
+| محدودیت | جدول | معنا |
+|---|---|---|
+| `uq_users_email`، `ck_users_email_lower` | `users` | یک حساب برای هر ایمیل، همیشه حروف کوچک |
+| `uq_users_national_id`، `ck_users_national_id` | `users` | کد ملی یکتای ۱۰ رقمی |
+| `ck_users_failed_logins` | `users` | شمارنده منفی نمی‌شود |
+| `uq_doctors_license` | `doctors` | یک پروفایل برای هر شمارهٔ نظام پزشکی |
+| `ck_doctors_coords_pair` | `doctors` | عرض و طول جغرافیایی یا هر دو تهی یا هر دو مقدار |
+| `ex_slots_no_doctor_overlap` | `availability_slots` | پزشک نمی‌تواند دو پنجرهٔ **باز** هم‌پوشان داشته باشد (بازه‌های نیم‌باز) |
+| `ck_slots_type_details` | `availability_slots` | `IN_PERSON` ⇒ آدرس و بدون URL؛ `VIRTUAL` ⇒ URL https و بدون آدرس؛ `BOTH` ⇒ هر دو |
+| `uq_appt_active_slot` (یکتای جزئی) | `appointments` | یک نوبت فعال (`PENDING`/`CONFIRMED`) برای هر اسلات |
+| `ex_appt_no_doctor_overlap`، `ex_appt_no_patient_overlap` | `appointments` | بدون رزرو دوبارهٔ پزشک یا بیمار |
+| `fk_appointments_slot` (ترکیبی) | `appointments` | `start_at/end_at/doctor_id` کپی‌شده باید با اسلات برابر باشد |
+| `ck_appointments_cancel` | `appointments` | `CANCELLED` ⇔ `cancelled_at` مقدار دارد |
+| `ck_reminders_time_required` | `reminders` | هر یادآور زمان دارد |
+| `ck_reminders_lead_time` | `reminders` | `lead_time_minutes` تهی یا بین ۵ و ۱۴۴۰ |
+| `ck_notifications_type` | `notifications` | ۹ نوع مجاز |
+| `uq_reviews_appt_patient_doctor` | `doctor_reviews` | یک نظر برای هر نوبت |
+| `ck_reviews_approval` | `doctor_reviews` | `is_approved` ⇔ `approved_by` مقدار دارد |
+| `ck_vsessions_times` | `virtual_sessions` | وضعیت و مهرهای زمانی باید هم‌خوان باشند |
+| `ck_audit_payload` | `audit_logs` | شکل payload برای INSERT/UPDATE/DELETE |
+
+ایندکس‌هایی که باید بشناسید: `ix_slots_doctor_start`، `ix_appt_patient_start`، `ix_appt_doctor_start`،
+`ix_reminders_user_time`، `ix_reminders_due` (جزئی، `status='CONFIRMED'`)،
+`ix_reminders_due_notification` (جزئی، `CONFIRMED AND notification_sent_at IS NULL` — دقیقاً poll
+زمان‌بند)، `ix_notifications_user_unread` (جزئی)، `ix_reviews_doctor_approved` (جزئی)،
+`ix_addresses_city_district`.
+
+## ۷.۶ تریگرها و رفتار سمت دیتابیس
+
+نُه تریگر/تابع در مهاجرت‌ها زندگی می‌کنند:
+
+| تریگر | جدول | اثر |
+|---|---|---|
+| `tr_reviews_require_completed` | `doctor_reviews` | درج/به‌روزرسانی فقط برای نوبت `COMPLETED` (`fn_require_completed_appointment`) |
+| `tr_meddocs_require_virtual` | `medical_documents` | فقط نوبت‌های `VIRTUAL` |
+| `tr_meddocs_check_uploader` | `medical_documents` | بارگذار باید بیمار یا کاربر پزشک باشد |
+| `tr_vsessions_require_virtual` | `virtual_sessions` | فقط نوبت‌های `VIRTUAL` |
+| `tr_appt_slot_type_match` | `appointments` | نوع نوبت باید با نوع اسلات سازگار باشد (`BOTH` هر دو را می‌پذیرد) |
+| `tr_audit_appointments` | `appointments` | نوشتن `audit_logs` |
+| `tr_audit_prescriptions` | `prescriptions` | نوشتن `audit_logs` |
+| `tr_audit_prescription_items` | `prescription_items` | نوشتن `audit_logs` |
+| `tr_audit_medical_documents` | `medical_documents` | نوشتن `audit_logs` |
+
+این‌ها SQLSTATE `23000` را بالا می‌آورند که Spring آن را به‌صورت `DataIntegrityViolationException` ظاهر
+می‌کند → advice آن را به `409 BIZ-001` تبدیل می‌کند، مگر اینکه سرویس زودتر تبدیلش کرده باشد.
+
+تریگر audit تنظیمی را می‌خواند که `AuditService.recordActor` نوشته است:
+
+```sql
+select set_config('hamyar.user_id', :actor, true);
+```
+
+`AuditService` این دستور را فقط روی PostgreSQL صادر می‌کند (یک‌بار در هر JVM از روی dialect هیبرنیت
+تشخیص داده می‌شود)، پس تست‌های H2 تحت تأثیر نیستند.
+
+## ۷.۷ مهاجرت‌های Flyway و تناظر آن‌ها با مدل موجودیت
+
+| نسخه | محتوا | اثر روی موجودیت‌ها |
+|---|---|---|
+| `V1__baseline_schema.sql` | ۲۰ جدول ERD v2 + `btree_gist`، تریگرهای نظرات/اسناد/جلسات، تریگرهای audit | پایهٔ بیشتر موجودیت‌ها |
+| `V2__schema_v3.sql` | `users.locked_until/birth_date`؛ ستون‌های تأیید پزشک؛ نوع جلسهٔ `BOTH`؛ `session_type_code`، `assessment_id`، `share_summary_with_doctor` در نوبت؛ `type`/`repeat_rule` در یادآوری؛ امتیاز ارزیابی؛ `user_preferences`، `notifications`، `booking_proposals`، `refresh_tokens`؛ تریگر تطابق نوع اسلات | `User`، `Doctor`، `Appointment`، `Reminder`، `UserPreference`، `Notification`، `BookingProposal`، `RefreshToken` |
+| `V3__address_and_family_verification.sql` | `provinces`، `cities`، `addresses`؛ `doctors.address_id`؛ ستون‌های `version`؛ ستون‌های تأیید مخاطب خانوادگی؛ ایندکس‌های کوئری | `Province`، `City`، `Address`، `@Version` روی `Doctor`/`AvailabilitySlot`/`Appointment` |
+| `V4__reference_data.sql` | seed نقش‌ها، انواع جلسه، ۱۰ تخصص، ۳۱ استان، حدود ۱۲۰ شهر | دادهٔ مرجع |
+| `V5__migrate_legacy_doctor_address.sql` | انتقال `doctors.clinic_address` به `addresses` (شهر عمداً تهی می‌ماند) | فقط داده |
+| `V6__family_contact_opt_out.sql` | ستون توکن opt-out روی `family_contacts` | بعداً حذف شد |
+| `V7__remove_elderly_role.sql` | کاربران `ELDERLY` → `PATIENT`، حذف ردیف نقش، به‌روزرسانی CHECK | `RoleName` |
+| `V8__remove_family_contacts.sql` | حذف سه جدول خانوادگی، حذف `reminders.notify_family`، جایگزینی نوع اعلان `FAMILY_NOTIFICATION_SENT` با `OTP` | `NotificationType`، `Reminder` |
+| `V9__limit_reminder_types.sql` | کاهش انواع یادآوری به `APPOINTMENT`/`PREPARATION` | `ReminderType` |
+| `V10__reminder_notification_dispatch.sql` | `reminders.notification_sent_at` + ایندکس ارسال | `Reminder.notificationSentAt` |
+| `V11__appointment_reminder_lead_time.sql` | `user_preferences.reminder_lead_time_minutes` (۵…۱۴۴۰، پیش‌فرض ۶۰) | `UserPreference` |
+| `V12__drop_reminder_repeat_rule.sql` | حذف `repeat_rule` و CHECKهای آن | `Reminder` (وقوع واحد) |
+| `V13__appointment_only_reminders.sql` | یادآور فقط برای نوبت: حذف ردیف‌های بی‌نوبت و پیش‌نویس، `appointment_id`/`remind_at` اجباری، حذف `source` و `original_text`، `status` شامل `DISMISSED`، `type` فقط `APPOINTMENT`، ستون `lead_time_minutes` | `Reminder`، `ReminderStatus`، `ReminderType` |
+
+سه پیامد این تاریخ که هنگام خواندن کد مهم است:
+
+1. **`V1` و `V2` مدلی را توصیف می‌کنند که مهاجرت‌های بعدی آن را برمی‌گردانند** (مخاطبان خانوادگی،
+   `ELDERLY`، یادآوری دارو، قواعد تکرار، پیش‌نویس‌های هوش مصنوعی). مدل فعلی حاصل `V1`…`V13` است، نه `V1`.
+2. **دادهٔ seed بخشی از قرارداد است.** `V4` تخصص‌ها را با نام و به ترتیب مشخص seed می‌کند چون
+   `RuleBasedSymptomAnalyzer`، `VoiceIntentParser` و `assessment-scenarios.json` به همان نام‌ها/idها
+   ارجاع می‌دهند؛ تغییر ترتیب seed سناریوهای ارزیابی را می‌شکند.
+3. **`V5` عمداً `addresses.city_id` را برای آدرس‌های قدیمی تهی می‌گذارد**؛ شهر تهی یعنی پزشک در فیلترهای
+   `provinceId`/`cityId` ظاهر نمی‌شود.
+
+## ۷.۸ بررسی انحراف اسکیما
+
+`EntityModelTest` نردهٔ محافظ سمت JPA است: `ir.ArkByte.hamyar` را برای کلاس‌های `@Entity` اسکن می‌کند و
+assert می‌کند دقیقاً ۲۴ مورد وجود دارد و نام‌های `@Table` آن‌ها دقیقاً همان ۲۴ جدول مورد انتظار است.
+کاری که **نمی‌کند** مقایسهٔ ستون‌ها، نوع‌ها یا محدودیت‌ها با مهاجرت‌هاست — این مقایسه فقط وقتی رخ می‌دهد
+که برنامه روی PostgreSQL اجرا شود (در پیکربندی فعلی `ddl-auto` تلاش می‌کند اسکیما را `update` کند؛
+فصل ۱ §۱.۶ و فصل ۱۰ را ببینید).
+
+هیچ گام `flyway:validate` در بیلد Maven نیست و پروفایل تست Flyway را کاملاً خاموش می‌کند، پس عدم‌تطابق
+بین یک فیلد موجودیت و یک ستون مهاجرت فقط در زمان اجرا روی یک PostgreSQL واقعی کشف می‌شود.

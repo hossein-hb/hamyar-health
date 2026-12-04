@@ -1,6 +1,11 @@
 package ir.ArkByte.hamyar.auth.api;
 
+import java.util.List;
+
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,7 +35,6 @@ import ir.ArkByte.hamyar.auth.service.AuthService;
 import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
 /**
@@ -133,10 +137,9 @@ public class AuthController {
                     description = "`BIZ-001` the e-mail or the national id is already registered.")
     })
     @PostMapping("/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    public AuthSessionResponse register(@Valid @RequestBody RegisterRequest request,
-                                        HttpServletResponse response) {
-        return session(authService.register(request), response);
+    public ResponseEntity<AuthSessionResponse> register(
+            @Valid @RequestBody RegisterRequest request) {
+        return session(HttpStatus.CREATED, authService.register(request));
     }
 
     /**
@@ -270,9 +273,8 @@ public class AuthController {
                             + "doctor profile is not verified.")
     })
     @PostMapping("/login")
-    public AuthSessionResponse login(@Valid @RequestBody LoginRequest request,
-                                     HttpServletResponse response) {
-        return session(authService.login(request), response);
+    public ResponseEntity<AuthSessionResponse> login(@Valid @RequestBody LoginRequest request) {
+        return session(HttpStatus.OK, authService.login(request));
     }
 
     /**
@@ -297,14 +299,15 @@ public class AuthController {
                             + "already revoked, or `AUTH-004` the account is disabled.")
     })
     @PostMapping("/refresh")
-    public AuthSessionResponse refresh(@RequestBody(required = false) RefreshTokenRequest request,
-                                       HttpServletRequest httpRequest,
-                                       HttpServletResponse response) {
+    public ResponseEntity<AuthSessionResponse> refresh(
+            @RequestBody(required = false) RefreshTokenRequest request,
+            HttpServletRequest httpRequest) {
         String refreshToken = request != null && hasText(request.refreshToken())
                 ? request.refreshToken()
                 : AuthCookieService.readRefreshToken(httpRequest)
                         .orElseThrow(() -> new InvalidTokenException("توکن تازه‌سازی معتبر نیست"));
-        return session(authService.refresh(new RefreshTokenRequest(refreshToken)), response);
+        return session(HttpStatus.OK,
+                authService.refresh(new RefreshTokenRequest(refreshToken)));
     }
 
     /**
@@ -330,23 +333,38 @@ public class AuthController {
     })
     @SecurityRequirement(name = "bearerAuth")
     @PostMapping("/logout")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(@AuthenticationPrincipal HamyarPrincipal principal,
-                       @RequestBody(required = false) LogoutRequest request,
-                       HttpServletRequest httpRequest, HttpServletResponse response) {
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal HamyarPrincipal principal,
+                                       @RequestBody(required = false) LogoutRequest request,
+                                       HttpServletRequest httpRequest) {
         String refreshToken = request != null && hasText(request.refreshToken())
                 ? request.refreshToken()
                 : AuthCookieService.readRefreshToken(httpRequest).orElse(null);
-        // The browser is signed out even when the presented token turns out to be stale.
-        authCookies.clearTokens(response);
+        List<ResponseCookie> cleared = authCookies.cleared();
+        // The browser is signed out even when the service rejects the presented token: the same
+        // cookies travel with the 401 body that GlobalExceptionHandler writes (LogoutCookieAdvice).
+        httpRequest.setAttribute(LogoutCookieAdvice.CLEARED_COOKIES, cleared);
+        ResponseEntity<Void> noContent = withCookies(
+                ResponseEntity.status(HttpStatus.NO_CONTENT), cleared).build();
         authService.logout(principal.id(),
                 refreshToken == null ? null : new LogoutRequest(refreshToken));
+        return noContent;
     }
 
     /** Stores the token pair as cookies and returns the token-free body. */
-    private AuthSessionResponse session(AuthTokensResponse tokens, HttpServletResponse response) {
-        authCookies.writeTokens(response, tokens);
-        return new AuthSessionResponse(tokens.user(), tokens.tokenType(), tokens.expiresIn());
+    private ResponseEntity<AuthSessionResponse> session(HttpStatus status,
+                                                        AuthTokensResponse tokens) {
+        return withCookies(ResponseEntity.status(status), authCookies.issue(tokens))
+                .body(new AuthSessionResponse(tokens.user(), tokens.tokenType(),
+                        tokens.expiresIn()));
+    }
+
+    /** Adds one {@code Set-Cookie} header per cookie, leaving the body and status alone. */
+    private static ResponseEntity.BodyBuilder withCookies(ResponseEntity.BodyBuilder builder,
+                                                          List<ResponseCookie> cookies) {
+        for (ResponseCookie cookie : cookies) {
+            builder.header(HttpHeaders.SET_COOKIE, cookie.toString());
+        }
+        return builder;
     }
 
     private static boolean hasText(String value) {

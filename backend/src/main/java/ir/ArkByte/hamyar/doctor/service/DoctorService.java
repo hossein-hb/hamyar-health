@@ -28,6 +28,7 @@ import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
+import ir.ArkByte.hamyar.doctor.repository.DoctorSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.location.domain.Address;
 import ir.ArkByte.hamyar.location.service.AddressService;
@@ -76,9 +77,10 @@ public class DoctorService {
         Instant dayEnd = day == null ? null : day.plusDays(1).atStartOfDay(zone).toInstant();
         String name = filters.name() == null || filters.name().isBlank() ? null : filters.name().trim();
 
-        Page<Doctor> page = doctorRepository.searchVerified(filters.specialtyId(),
-                SlotTypes.of(filters.sessionType()), name, dayStart, dayEnd, filters.provinceId(),
-                filters.cityId(), Address.keyOf(filters.district()), clock.instant(), pageable);
+        Page<Doctor> page = doctorRepository.findAll(DoctorSpecifications.verified(
+                filters.specialtyId(), SlotTypes.of(filters.sessionType()), name, dayStart, dayEnd,
+                filters.provinceId(), filters.cityId(), Address.keyOf(filters.district()),
+                clock.instant()), pageable);
         return PageMapper.toPageResponse(page, doctor -> toProfile(doctor, null));
     }
 

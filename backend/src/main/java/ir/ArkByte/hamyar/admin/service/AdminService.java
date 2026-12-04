@@ -3,7 +3,6 @@ package ir.ArkByte.hamyar.admin.service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 
 import org.springframework.core.io.ClassPathResource;
@@ -24,6 +23,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AssessmentScenarioResponse;
 import ir.ArkByte.hamyar.admin.mapper.AdminMapper;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
+import ir.ArkByte.hamyar.appointment.repository.DoctorReviewSpecifications;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
@@ -180,7 +180,8 @@ public class AdminService {
 
     /** Sprint 3: GET /admin/reviews - moderation queue. */
     public PageResponse<AdminReviewSummaryResponse> reviews(Boolean isApproved, Pageable pageable) {
-        Page<DoctorReview> page = reviewRepository.findForModeration(isApproved, pageable);
+        Page<DoctorReview> page = reviewRepository.findAll(
+                DoctorReviewSpecifications.withApproval(isApproved), pageable);
         return PageMapper.toPageResponse(page, adminMapper::toReviewSummary);
     }
 

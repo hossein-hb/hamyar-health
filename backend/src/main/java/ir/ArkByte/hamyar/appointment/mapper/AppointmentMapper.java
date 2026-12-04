@@ -28,7 +28,6 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
 import ir.ArkByte.hamyar.assessment.api.dto.SuggestedSpecialtyResponse;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
-import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;

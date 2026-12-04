@@ -29,6 +29,7 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.repository.AppointmentSpecifications;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
 import ir.ArkByte.hamyar.audit.service.AuditService;
@@ -162,8 +163,8 @@ public class AppointmentService {
                                                             Collection<AppointmentStatus> statuses,
                                                             Instant from, Instant to,
                                                             Pageable pageable) {
-        Page<Appointment> page = appointmentRepository.findPatientAppointments(userId,
-                statuses == null || statuses.isEmpty() ? null : statuses, from, to, pageable);
+        Page<Appointment> page = appointmentRepository.findAll(
+                AppointmentSpecifications.ownedBy(userId, statuses, from, to), pageable);
         return PageMapper.toPageResponse(page, appointment -> appointmentMapper.toSummary(appointment, false));
     }
 
@@ -174,8 +175,9 @@ public class AppointmentService {
         Doctor doctor = requireDoctorProfile(userId);
         Instant dayStart = date == null ? null : date.atStartOfDay(zone).toInstant();
         Instant dayEnd = date == null ? null : date.plusDays(1).atStartOfDay(zone).toInstant();
-        Page<Appointment> page = appointmentRepository.findDoctorAppointments(doctor.getId(), status,
-                sessionType, dayStart, dayEnd, pageable);
+        Page<Appointment> page = appointmentRepository.findAll(
+                AppointmentSpecifications.heldByDoctor(doctor.getId(), status, sessionType, dayStart,
+                        dayEnd), pageable);
         return PageMapper.toPageResponse(page, appointment -> appointmentMapper.toSummary(appointment, true));
     }
 
@@ -266,6 +268,7 @@ public class AppointmentService {
         }
         appointment.setStatus(AppointmentStatus.COMPLETED);
         appointmentRepository.save(appointment);
+        reminderService.cancelAppointmentReminders(appointment);
         sessionService.end(appointment, VirtualSessionStatus.COMPLETED);
 
         notificationService.notify(appointment.getPatient(), NotificationType.APPOINTMENT_COMPLETED,

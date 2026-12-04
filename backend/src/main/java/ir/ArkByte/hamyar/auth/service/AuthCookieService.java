@@ -1,26 +1,28 @@
 package ir.ArkByte.hamyar.auth.service;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
 import ir.ArkByte.hamyar.auth.api.dto.AuthTokensResponse;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * Sends the issued token pair to the browser as HttpOnly cookies.
+ * Builds the HttpOnly cookies that carry the issued token pair to the browser.
  *
  * <p>The tokens are never written into a response body, so page scripts cannot read them and a
  * cross-site scripting flaw cannot lift an access or refresh token out of the page. Both cookies
  * belong to this back end, {@code SameSite} (Lax by default) keeps a cross-site form post from
  * carrying them, and the refresh cookie is scoped to {@code /auth}, where it is rotated or
  * revoked.</p>
+ *
+ * <p>This class only decides the cookie policy; the controller puts the returned cookies on the
+ * response as {@code Set-Cookie} headers, so the HTTP layer stays out of here.</p>
  */
 @Component
 public class AuthCookieService {
@@ -36,25 +38,30 @@ public class AuthCookieService {
 
     private final boolean secure;
     private final String sameSite;
+    private final int refreshCookieMaxAgeSeconds;
 
     public AuthCookieService(@Value("${hamyar.auth.cookie-secure:false}") boolean secure,
-                             @Value("${hamyar.auth.cookie-same-site:Lax}") String sameSite) {
+                             @Value("${hamyar.auth.cookie-same-site:Lax}") String sameSite,
+                             @Value("${hamyar.auth.refresh-token-ttl:7d}") Duration refreshTtl) {
         this.secure = secure;
         this.sameSite = sameSite;
+        this.refreshCookieMaxAgeSeconds = (int) refreshTtl.toSeconds();
     }
 
-    /** Writes both cookies of a fresh token pair; each one expires with its token. */
-    public void writeTokens(HttpServletResponse response, AuthTokensResponse tokens) {
-        setCookie(response, ACCESS_COOKIE, tokens.accessToken(), ACCESS_COOKIE_PATH,
-                tokens.expiresIn());
-        setCookie(response, REFRESH_COOKIE, tokens.refreshToken(), REFRESH_COOKIE_PATH,
-                (int) AuthService.REFRESH_TOKEN_TTL.toSeconds());
+    /** Both cookies of a fresh token pair; each one expires with its token. */
+    public List<ResponseCookie> issue(AuthTokensResponse tokens) {
+        return List.of(
+                cookie(ACCESS_COOKIE, tokens.accessToken(), ACCESS_COOKIE_PATH,
+                        tokens.expiresIn()),
+                cookie(REFRESH_COOKIE, tokens.refreshToken(), REFRESH_COOKIE_PATH,
+                        refreshCookieMaxAgeSeconds));
     }
 
-    /** Expires both cookies, which is the browser side of a logout. */
-    public void clearTokens(HttpServletResponse response) {
-        setCookie(response, ACCESS_COOKIE, "", ACCESS_COOKIE_PATH, 0);
-        setCookie(response, REFRESH_COOKIE, "", REFRESH_COOKIE_PATH, 0);
+    /** Both cookies expired, which is the browser side of a logout. */
+    public List<ResponseCookie> cleared() {
+        return List.of(
+                cookie(ACCESS_COOKIE, "", ACCESS_COOKIE_PATH, 0),
+                cookie(REFRESH_COOKIE, "", REFRESH_COOKIE_PATH, 0));
     }
 
     /** The access token presented as a cookie, if any. */
@@ -82,15 +89,14 @@ public class AuthCookieService {
         return Optional.empty();
     }
 
-    private void setCookie(HttpServletResponse response, String name, String value, String path,
-                           int maxAgeSeconds) {
-        ResponseCookie cookie = ResponseCookie.from(name, value == null ? "" : value)
+    /** One cookie under the configured policy. */
+    private ResponseCookie cookie(String name, String value, String path, int maxAgeSeconds) {
+        return ResponseCookie.from(name, value == null ? "" : value)
                 .httpOnly(true)
                 .secure(secure)
                 .path(path)
                 .maxAge(Duration.ofSeconds(maxAgeSeconds))
                 .sameSite(sameSite)
                 .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 }

@@ -8,16 +8,16 @@ import ir.ArkByte.hamyar.reminder.domain.ReminderStatus;
 import ir.ArkByte.hamyar.reminder.domain.ReminderType;
 import jakarta.validation.constraints.AssertTrue;
 
-/** Query parameters of GET /reminders (API 2.2.2). Pagination comes from the shared Pageable. */
+/** Query parameters of GET /reminders. Pagination comes from the shared Pageable. */
 @Schema(description = "Query parameters of `GET /reminders`. Pagination comes from the shared "
         + "`page`/`size`/`sort` parameters.")
 public record ReminderFilterParams(
         @Schema(description = "Only reminders in this lifecycle state.", example = "CONFIRMED",
-                allowableValues = {"DRAFT", "CONFIRMED", "COMPLETED", "CANCELLED", "REJECTED"},
+                allowableValues = {"CONFIRMED", "COMPLETED", "CANCELLED", "DISMISSED"},
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         ReminderStatus status,
-        @Schema(description = "Only reminders of this kind.", example = "PREPARATION",
-                allowableValues = {"APPOINTMENT", "PREPARATION"},
+        @Schema(description = "Only reminders of this kind; `APPOINTMENT` is the only one.",
+                example = "APPOINTMENT", allowableValues = {"APPOINTMENT"},
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         ReminderType type,
         @Schema(description = "Only reminders at or after this instant (ISO-8601).",

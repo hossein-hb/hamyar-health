@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +34,7 @@ import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
+import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 
 /**
@@ -172,11 +174,13 @@ public class AvailabilitySlotService {
         LocalDate to = params == null || params.to() == null
                 ? from.plusDays(DEFAULT_PUBLIC_WINDOW_DAYS) : params.to();
 
-        List<AvailabilitySlot> slots = slotRepository.findOpenSlots(doctor.getId(),
-                from.atStartOfDay(zone).toInstant(),
-                to.plusDays(1).atStartOfDay(zone).toInstant(),
-                params == null ? null : SlotTypes.of(params.sessionType()),
-                now);
+        List<AvailabilitySlot> slots = slotRepository.findAll(
+                AvailabilitySlotSpecifications.open(doctor.getId(),
+                        from.atStartOfDay(zone).toInstant(),
+                        to.plusDays(1).atStartOfDay(zone).toInstant(),
+                        params == null ? null : SlotTypes.of(params.sessionType()),
+                        now),
+                Sort.by("startAt").ascending());
         return slots.stream()
                 .map(slot -> doctorMapper.toSlotResponse(slot, isFree(slot.getId())))
                 .toList();
@@ -190,7 +194,8 @@ public class AvailabilitySlotService {
         Instant to = params == null || params.to() == null
                 ? null : params.to().plusDays(1).atStartOfDay(zone).toInstant();
 
-        return slotRepository.findOwnSlots(doctor.getId(), from, to, onlyOpen).stream()
+        return slotRepository.findAll(AvailabilitySlotSpecifications.ownedBy(doctor.getId(), from, to,
+                        onlyOpen), Sort.by("startAt").ascending()).stream()
                 .map(slot -> {
                     boolean free = isFree(slot.getId());
                     return doctorMapper.toDoctorSlotResponse(slot, free, null);

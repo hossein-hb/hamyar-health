@@ -97,18 +97,4 @@ public class UserPreference {
         return "UserPreference{id=" + id + ", fontSize=" + fontSize + "}";
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 }
