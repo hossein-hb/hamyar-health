@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Local PostgreSQL test cluster
+.pgtest/
+
 # Java / Maven / Gradle
 target/
 build/
@@ -32,3 +35,10 @@ coverage/
 
 # Editor scratch files
 *.swp
+*.tmp
+*.temp
+*.bak
+*~
+.tmp/
+tmp/
+.cache/
