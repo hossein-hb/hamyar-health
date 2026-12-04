@@ -1,5 +1,7 @@
 package ir.ArkByte.hamyar.appointment.repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -55,6 +57,17 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
             """)
     RatingSummary summarizeApproved(@Param("doctorId") Long doctorId);
 
+    /** One approved-review average and count for every doctor in a discovery result set. */
+    @Query("""
+            select r.doctor.id as doctorId, avg(r.rating) as average, count(r) as reviewCount
+              from DoctorReview r
+             where r.doctor.id in :doctorIds
+               and r.isApproved = true
+             group by r.doctor.id
+            """)
+    List<RatingSummaryByDoctor> summarizeApprovedForDoctors(
+            @Param("doctorIds") Collection<Long> doctorIds);
+
     /** Projection returned by {@link #summarizeApproved(Long)}. */
     interface RatingSummary {
 
@@ -62,4 +75,10 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
 
         long getReviewCount();
     }
+
+        /** Grouped projection for the ratings of multiple doctors. */
+        interface RatingSummaryByDoctor extends RatingSummary {
+
+                Long getDoctorId();
+        }
 }

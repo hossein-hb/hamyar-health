@@ -6,7 +6,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -81,7 +83,9 @@ public class DoctorService {
                 filters.specialtyId(), SlotTypes.of(filters.sessionType()), name, dayStart, dayEnd,
                 filters.provinceId(), filters.cityId(), Address.keyOf(filters.district()),
                 clock.instant()), pageable);
-        return PageMapper.toPageResponse(page, doctor -> toProfile(doctor, null));
+        Map<Long, Rating> ratings = ratingsFor(page.getContent());
+        return PageMapper.toPageResponse(page, doctor -> toProfile(doctor, null,
+                ratings.getOrDefault(doctor.getId(), Rating.NONE)));
     }
 
     /** Sprint 3: GET /doctors/{id} - public profile of a VERIFIED doctor. */
@@ -89,7 +93,7 @@ public class DoctorService {
         Doctor doctor = doctorRepository.findByIdAndVerificationStatus(doctorId,
                         DoctorVerificationStatus.VERIFIED)
                 .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
-        return toProfile(doctor, null);
+        return toProfile(doctor, null, ratingOf(doctorId));
     }
 
     /**
@@ -124,8 +128,10 @@ public class DoctorService {
                 degrees(Math.min(longitude + longitudeDelta, 180)),
                 (double) radiusKm, clock.instant());
 
+        Map<Long, Rating> ratings = ratingsFor(doctors);
         return doctors.stream()
-                .map(doctor -> toProfile(doctor, distanceKm(latitude, longitude, doctor)))
+                .map(doctor -> toProfile(doctor, distanceKm(latitude, longitude, doctor),
+                        ratings.getOrDefault(doctor.getId(), Rating.NONE)))
                 .toList();
     }
 
@@ -161,7 +167,23 @@ public class DoctorService {
      * public DTO marks both fields optional (ERD D18).
      */
     private Rating ratingOf(Long doctorId) {
-        DoctorReviewRepository.RatingSummary summary = doctorReviewRepository.summarizeApproved(doctorId);
+        return ratingOf(doctorReviewRepository.summarizeApproved(doctorId));
+    }
+
+    private Map<Long, Rating> ratingsFor(List<Doctor> doctors) {
+        if (doctors.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> doctorIds = doctors.stream().map(Doctor::getId).distinct().toList();
+        Map<Long, Rating> ratings = new HashMap<>();
+        for (DoctorReviewRepository.RatingSummaryByDoctor summary
+                : doctorReviewRepository.summarizeApprovedForDoctors(doctorIds)) {
+            ratings.put(summary.getDoctorId(), ratingOf(summary));
+        }
+        return ratings;
+    }
+
+    private Rating ratingOf(DoctorReviewRepository.RatingSummary summary) {
         if (summary == null || summary.getReviewCount() == 0 || summary.getAverage() == null) {
             return Rating.NONE;
         }
@@ -169,8 +191,7 @@ public class DoctorService {
         return new Rating(average, summary.getReviewCount());
     }
 
-    private DoctorProfileResponse toProfile(Doctor doctor, BigDecimal distanceKm) {
-        Rating rating = ratingOf(doctor.getId());
+    private DoctorProfileResponse toProfile(Doctor doctor, BigDecimal distanceKm, Rating rating) {
         return doctorMapper.toProfile(doctor, rating.average(), rating.count(), distanceKm);
     }
 
