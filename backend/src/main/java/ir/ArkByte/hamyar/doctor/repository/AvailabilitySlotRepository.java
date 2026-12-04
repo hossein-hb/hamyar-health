@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -25,7 +28,15 @@ import jakarta.persistence.LockModeType;
  * surfaces as a business conflict instead of a constraint violation.</p>
  */
 @Repository
-public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySlot, Long> {
+public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySlot, Long>,
+        JpaSpecificationExecutor<AvailabilitySlot> {
+
+    /**
+     * Public and own slot lists, built from {@code AvailabilitySlotSpecifications} (API 3.4.4 and
+     * 3.4.11); callers pass {@code Sort.by("startAt")} for the documented ordering.
+     */
+    @Override
+    List<AvailabilitySlot> findAll(Specification<AvailabilitySlot> spec, Sort sort);
 
     /**
      * Booking critical section: locks the slot row {@code FOR UPDATE} so concurrent bookings of the
@@ -37,47 +48,6 @@ public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySl
 
     /** API 3.4.12 / 3.4.13: edit or delete a slot the calling doctor owns. */
     Optional<AvailabilitySlot> findByIdAndDoctorUserId(Long id, Long userId);
-
-    /**
-     * API 3.4.4: open future slots of one doctor inside the optional window. A {@code BOTH} slot
-     * matches any requested session type; pass {@code null} to disable a filter. The service maps
-     * the requested {@code ConsultationType} to the matching {@code SlotSessionType}.
-     */
-    @Query("""
-            select s
-              from AvailabilitySlot s
-             where s.doctor.id = :doctorId
-               and s.isOpen = true
-               and s.startAt > :now
-               and (:from is null or s.startAt >= :from)
-               and (:to is null or s.startAt < :to)
-               and (:sessionType is null
-                    or s.sessionType = :sessionType
-                    or s.sessionType = ir.ArkByte.hamyar.doctor.domain.SlotSessionType.BOTH)
-             order by s.startAt asc
-            """)
-    List<AvailabilitySlot> findOpenSlots(@Param("doctorId") Long doctorId,
-                                         @Param("from") Instant from,
-                                         @Param("to") Instant to,
-                                         @Param("sessionType") SlotSessionType sessionType,
-                                         @Param("now") Instant now);
-
-    /**
-     * API 3.4.11: own slots in the optional window, including closed ones unless {@code onlyOpen}.
-     */
-    @Query("""
-            select s
-              from AvailabilitySlot s
-             where s.doctor.id = :doctorId
-               and (:from is null or s.startAt >= :from)
-               and (:to is null or s.startAt < :to)
-               and (:onlyOpen = false or s.isOpen = true)
-             order by s.startAt asc
-            """)
-    List<AvailabilitySlot> findOwnSlots(@Param("doctorId") Long doctorId,
-                                        @Param("from") Instant from,
-                                        @Param("to") Instant to,
-                                        @Param("onlyOpen") boolean onlyOpen);
 
     /**
      * API 3.4.5: earliest open future slot of any of the given types. Callers pass a

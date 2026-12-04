@@ -7,15 +7,16 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
-import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 
 /**
  * Persistence access for {@link Doctor} profiles.
@@ -24,7 +25,8 @@ import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
  * unverified doctors are hidden from search and public profiles.</p>
  */
 @Repository
-public interface DoctorRepository extends JpaRepository<Doctor, Long> {
+public interface DoctorRepository extends JpaRepository<Doctor, Long>,
+        JpaSpecificationExecutor<Doctor> {
 
     /** API 3.4.7 / 3.4.8 / 3.4.9-3.4.13: the caller's own doctor profile. */
     @EntityGraph(attributePaths = {"user", "specialty"})
@@ -42,51 +44,13 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long> {
     Page<Doctor> findByVerificationStatus(DoctorVerificationStatus verificationStatus, Pageable pageable);
 
     /**
-     * API 3.4.2: verified doctors matching the optional filters.
-     *
-     * <p>{@code sessionType} matches doctors that currently publish an open future slot of that
-     * type; a {@code BOTH} slot satisfies either request. The service maps the requested
-     * {@code ConsultationType} to the matching {@code SlotSessionType}. {@code date} matches doctors
-     * with an open slot starting inside {@code [dayStart, dayEnd)}; the service converts the
-     * requested {@code LocalDate} into that window. Pass {@code null} to disable a filter.</p>
+     * API 3.4.2: verified doctors matching the optional filters, built from
+     * {@code DoctorSpecifications}; the nested address graph is fetched with each row.
      */
+    @Override
     @EntityGraph(attributePaths = {"user", "specialty", "address", "address.city",
             "address.city.province"})
-    @Query("""
-            select d
-              from Doctor d
-             where d.verificationStatus = ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus.VERIFIED
-               and (:specialtyId is null or d.specialty.id = :specialtyId)
-               and (:name is null or lower(d.user.fullName) like lower(concat('%', :name, '%')))
-               and (:provinceId is null or d.address.city.province.id = :provinceId)
-               and (:cityId is null or d.address.city.id = :cityId)
-               and (:districtKey is null or d.address.districtKey = :districtKey)
-               and (:sessionType is null or exists (
-                        select s.id
-                          from AvailabilitySlot s
-                         where s.doctor = d
-                           and s.isOpen = true
-                           and s.startAt > :now
-                           and (s.sessionType = :sessionType
-                                or s.sessionType = ir.ArkByte.hamyar.doctor.domain.SlotSessionType.BOTH)))
-               and (:dayStart is null or exists (
-                        select ds.id
-                          from AvailabilitySlot ds
-                         where ds.doctor = d
-                           and ds.isOpen = true
-                           and ds.startAt >= :dayStart
-                           and ds.startAt < :dayEnd))
-            """)
-    Page<Doctor> searchVerified(@Param("specialtyId") Integer specialtyId,
-                                @Param("sessionType") SlotSessionType sessionType,
-                                @Param("name") String name,
-                                @Param("dayStart") Instant dayStart,
-                                @Param("dayEnd") Instant dayEnd,
-                                @Param("provinceId") Long provinceId,
-                                @Param("cityId") Long cityId,
-                                @Param("districtKey") String districtKey,
-                                @Param("now") Instant now,
-                                Pageable pageable);
+    Page<Doctor> findAll(Specification<Doctor> spec, Pageable pageable);
 
     /**
      * Districts a patient can pick for a city (phase 3.5): distinct, over the addresses of verified
