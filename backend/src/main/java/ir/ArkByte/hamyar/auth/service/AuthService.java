@@ -73,6 +73,14 @@ public class AuthService {
     /** Lock duration after the fifth failure (ERD D16). */
     static final Duration LOCK_DURATION = Duration.ofMinutes(15);
 
+    /**
+     * How long after a rotation the same refresh token may be presented again without being read as
+     * theft. It covers the harmless loser of two concurrent rotations of one browser session (two
+     * tabs restoring the session at the same time, a double submit), which must not end the freshly
+     * issued session of the other tab.
+     */
+    static final Duration ROTATION_GRACE = Duration.ofSeconds(30);
+
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final UserPreferenceRepository userPreferenceRepository;
@@ -84,6 +92,7 @@ public class AuthService {
     private final JwtAccessTokenIssuer accessTokenIssuer;
     private final JwtRefreshTokenIssuer refreshTokenIssuer;
     private final AccessTokenStore accessTokenStore;
+    private final RefreshTokenRevoker sessionRevoker;
     private final OtpService otpService;
     private final AuditService auditService;
     private final AddressService addressService;
@@ -95,6 +104,7 @@ public class AuthService {
                        PasswordEncoder passwordEncoder, AuthMapper authMapper,
                        JwtAccessTokenIssuer accessTokenIssuer,
                        JwtRefreshTokenIssuer refreshTokenIssuer, AccessTokenStore accessTokenStore,
+                       RefreshTokenRevoker sessionRevoker,
                        OtpService otpService, AuditService auditService,
                        AddressService addressService, Clock clock) {
         this.userRepository = userRepository;
@@ -108,6 +118,7 @@ public class AuthService {
         this.accessTokenIssuer = accessTokenIssuer;
         this.refreshTokenIssuer = refreshTokenIssuer;
         this.accessTokenStore = accessTokenStore;
+        this.sessionRevoker = sessionRevoker;
         this.otpService = otpService;
         this.auditService = auditService;
         this.addressService = addressService;
@@ -295,9 +306,15 @@ public class AuthService {
         JwtRefreshTokenIssuer.RefreshClaims claims = refreshTokenIssuer
                 .verify(request.refreshToken(), now)
                 .orElseThrow(() -> new InvalidTokenException("توکن تازه‌سازی معتبر نیست"));
+        // The row is locked until this transaction ends, so a second refresh with the same token
+        // waits here and then sees it revoked instead of rotating it a second time.
         RefreshToken stored = refreshTokenRepository.findByTokenHash(hash(request.refreshToken()))
                 .orElseThrow(() -> new InvalidTokenException("توکن تازه‌سازی معتبر نیست"));
-        if (stored.getRevokedAt() != null || !stored.getExpiresAt().isAfter(now)) {
+        if (!stored.getExpiresAt().isAfter(now)) {
+            throw new InvalidTokenException("توکن تازه‌سازی منقضی یا باطل شده است");
+        }
+        if (stored.getRevokedAt() != null) {
+            rejectReplayedToken(stored, now);
             throw new InvalidTokenException("توکن تازه‌سازی منقضی یا باطل شده است");
         }
         User user = stored.getUser();
@@ -339,6 +356,21 @@ public class AuthService {
         }
         refreshTokenRepository.revokeAllActiveByUserId(userId, now);
         accessTokenStore.revokeAllForUser(userId);
+    }
+
+    /**
+     * A refresh token that was already rotated or revoked, presented a second time.
+     *
+     * <p>Inside {@link #ROTATION_GRACE} this is the harmless loser of two concurrent rotations of one
+     * browser session, so the request is simply refused and the pair the winner received stays
+     * valid. Older than that, no legitimate client can still hold the token: the replay is the
+     * signature of a stolen token, and every session of the account is ended so the thief and the
+     * victim both have to sign in again (ERD D30).</p>
+     */
+    private void rejectReplayedToken(RefreshToken token, Instant now) {
+        if (token.getRevokedAt().isBefore(now.minus(ROTATION_GRACE))) {
+            sessionRevoker.revokeEverySession(token.getUser().getId(), now);
+        }
     }
 
     /**

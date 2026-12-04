@@ -3,6 +3,9 @@ package ir.ArkByte.hamyar.auth.service;
 import java.time.Duration;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +22,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class AccessTokenStore {
+
+    private static final Logger log = LoggerFactory.getLogger(AccessTokenStore.class);
 
     private static final String TOKEN_PREFIX = "hamyar:auth:access:";
     private static final String USER_PREFIX = "hamyar:auth:access:user:";
@@ -41,10 +46,25 @@ public class AccessTokenStore {
         redis.expire(userKey, ttl);
     }
 
-    /** Whether this exact token is still live. */
+    /**
+     * Whether this exact token is still live.
+     *
+     * <p>The registry is the only place that knows a token was revoked, so an unreachable Redis must
+     * never be read as "no revocation recorded": the token is refused (fail closed) and the
+     * failure is logged. Accepting it instead would turn a Redis outage into a window in which every
+     * logged-out or password-changed token works again for its full fifteen minutes.</p>
+     */
     public boolean isActive(String token) {
-        return token != null && !token.isBlank()
-                && Boolean.TRUE.equals(redis.hasKey(TOKEN_PREFIX + token));
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(redis.hasKey(TOKEN_PREFIX + token));
+        } catch (DataAccessException exception) {
+            log.warn("access-token registry unavailable; the presented token is refused "
+                    + "(fail closed): {}", exception.getMessage());
+            return false;
+        }
     }
 
     /** Revokes one token only when it is registered to the authenticated account. */

@@ -12,12 +12,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -27,6 +29,7 @@ import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.common.exception.ErrorCodes;
 import ir.ArkByte.hamyar.common.exception.ErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
@@ -133,6 +136,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        // No Max-Age on purpose: Spring Security clears this cookie on logout by re-saving it with
+        // an empty value, so an expiry here would leave a live, empty XSRF-TOKEN behind.
         csrfTokenRepository.setCookieCustomizer(cookie -> cookie
                 .path("/")
                 .secure(secureCookies)
@@ -182,10 +187,7 @@ public class SecurityConfig {
                                 writeError(response, HttpServletResponse.SC_UNAUTHORIZED,
                                         ErrorCodes.INVALID_TOKEN,
                                         "برای دسترسی به این بخش باید وارد شوید"))
-                        .accessDeniedHandler((request, response, exception) ->
-                                writeError(response, HttpServletResponse.SC_FORBIDDEN,
-                                        ErrorCodes.FORBIDDEN,
-                                        "شما به این بخش دسترسی ندارید")))
+                        .accessDeniedHandler(this::writeAccessDenied))
                 .addFilterBefore(jwtAuthenticationFilter(), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
@@ -201,6 +203,24 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
+    }
+
+    /**
+     * A rejected state-changing request. A missing or stale CSRF token reaches this handler as a
+     * {@link CsrfException} as well, so it is reported on its own: the caller of a public endpoint
+     * then learns that the token is what is missing instead of looking for a role rule that does
+     * not exist. The status and the code stay the same, so the contract does not change.
+     */
+    private void writeAccessDenied(HttpServletRequest request, HttpServletResponse response,
+                                   AccessDeniedException exception) throws IOException {
+        if (exception instanceof CsrfException) {
+            writeError(response, HttpServletResponse.SC_FORBIDDEN, ErrorCodes.FORBIDDEN,
+                    "توکن امنیتی (CSRF) درخواست معتبر نیست؛ ابتدا GET /auth/csrf را صدا بزنید و "
+                            + "مقدار token را همراه با کوکی XSRF-TOKEN در هدر X-XSRF-TOKEN بفرستید");
+            return;
+        }
+        writeError(response, HttpServletResponse.SC_FORBIDDEN, ErrorCodes.FORBIDDEN,
+                "شما به این بخش دسترسی ندارید");
     }
 
     private void writeError(HttpServletResponse response, int status, String code, String message)

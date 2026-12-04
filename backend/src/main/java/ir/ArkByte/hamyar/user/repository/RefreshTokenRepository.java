@@ -3,7 +3,9 @@ package ir.ArkByte.hamyar.user.repository;
 import java.time.Instant;
 import java.util.Optional;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,8 +22,19 @@ import ir.ArkByte.hamyar.user.domain.RefreshToken;
 @Repository
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
 
-    /** API 2.1.3 refresh rotation and API 2.1.4 logout: resolve the presented token. */
-    Optional<RefreshToken> findByTokenHash(String tokenHash);
+    /**
+     * API 2.1.3 refresh rotation and API 2.1.4 logout: resolve the presented token.
+     *
+     * <p>The row is locked until the surrounding transaction ends ({@code SELECT ... FOR UPDATE}).
+     * Rotation is a read-check-write sequence: without the lock, two concurrent refreshes with the
+     * same token both read {@code revoked_at = null`}, both rotate it and both mint a session, so
+     * one stolen or doubled request silently becomes two live sessions. With the lock the second
+     * request waits for the first commit and then sees the revoked row. Both callers are
+     * {@code @Transactional}, which the lock requires.</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from RefreshToken t where t.tokenHash = :tokenHash")
+    Optional<RefreshToken> findByTokenHash(@Param("tokenHash") String tokenHash);
 
     /**
      * API 3.1.2: changing the password revokes every live refresh token of the account.

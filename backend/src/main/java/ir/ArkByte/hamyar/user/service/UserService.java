@@ -167,6 +167,10 @@ public class UserService {
         User user = requireUser(userId);
         auditService.recordActor(userId);
         refreshTokenRepository.revokeAllActiveByUserId(userId, clock.instant());
+        // The access token is a signed JWT with fifteen minutes left; without this it would keep
+        // working until it expired, because a revoked account is only noticed by the active-user
+        // lookup of the filter (cached for up to thirty seconds) once the row is gone.
+        accessTokenStore.revokeAllForUser(userId);
 
         boolean hasMedicalFootprint = doctorRepository.findByUserId(userId).isPresent()
                 || !appointmentRepository.findByPatientIdOrderByStartAtDesc(userId).isEmpty();
