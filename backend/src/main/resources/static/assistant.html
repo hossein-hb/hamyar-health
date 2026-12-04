@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>همیار — دستیار نوبت‌دهی</title>
+<style>
+  body{font-family:Tahoma,Vazirmatn,sans-serif;background:#f4f7fb;margin:0;color:#1d2b3a}
+  main{max-width:640px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:8px 0}
+  .card{background:#fff;border-radius:12px;padding:14px;margin:10px 0;box-shadow:0 1px 4px #0001}
+  .msg{padding:10px 12px;border-radius:12px;margin:6px 0;line-height:1.9;max-width:90%}
+  .user{background:#dbeafe;margin-left:auto}
+  .bot{background:#eef2f7}
+  .note{font-size:12px;color:#5b6b7b}
+  .err{color:#b42318;font-size:13px;min-height:18px}
+  button{font:inherit;border:0;border-radius:8px;padding:8px 14px;background:#2563eb;color:#fff;cursor:pointer}
+  button.alt{background:#e5e7eb;color:#111}
+  button.rec{background:#16a34a}
+  button.rec.on{background:#dc2626}
+  button:disabled{opacity:.5;cursor:default}
+  input[type=text],input[type=email],input[type=password]{font:inherit;width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:8px;margin:4px 0}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .opt{display:block;width:100%;text-align:right;margin:6px 0;background:#fff;color:#1d2b3a;border:1px solid #cbd5e1}
+  .opt.sel{border-color:#2563eb;background:#eff6ff}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>دستیار هوشمند نوبت‌دهی همیار</h1>
+  <p class="note">این دستیار ابزار تشخیص بیماری نیست؛ فقط به یافتن پزشک و زمان مناسب کمک می‌کند. در شرایط اورژانسی با ۱۱۵ تماس بگیرید.</p>
+
+  <section id="login" class="card">
+    <b>ورود (بیمار)</b>
+    <input id="email" type="email" placeholder="ایمیل" autocomplete="username">
+    <input id="password" type="password" placeholder="گذرواژه" autocomplete="current-password">
+    <div class="row"><button id="loginBtn">ورود</button></div>
+    <div id="loginErr" class="err"></div>
+  </section>
+
+  <section id="chat" hidden>
+    <div id="log" class="card" style="min-height:120px"></div>
+    <div id="options" class="card" hidden>
+      <b>نوبت‌های پیشنهادی (از اطلاعات واقعی پزشکان)</b>
+      <div id="optList"></div>
+      <label class="note"><input id="share" type="checkbox"> خلاصه علائم من با پزشک به اشتراک گذاشته شود (اختیاری)</label>
+      <div class="row" style="margin-top:8px">
+        <button id="confirmBtn">تأیید و ثبت نوبت</button>
+        <button id="cancelBtn" class="alt">انصراف</button>
+      </div>
+    </div>
+    <div id="done" class="card" hidden></div>
+    <div class="card">
+      <input id="text" type="text" placeholder="مشکل یا نیاز خود را بنویسید یا با میکروفن بگویید">
+      <div class="row">
+        <button id="send">ارسال</button>
+        <button id="mic" class="rec">🎤 صحبت کنید</button>
+        <button id="replay" class="alt" hidden>🔊 پخش دوباره</button>
+        <button id="reset" class="alt">گفتگوی جدید</button>
+      </div>
+      <div id="status" class="note"></div>
+      <div id="err" class="err"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// Same access-token key the React front-end (authService.ts) uses, so a user already signed in
+// in the app is picked up here; the token is presented as a real Bearer JWT — nothing is forged.
+const TOKEN_KEY = 'hamyar_access_token';
+const API_BASE = (location.protocol.startsWith('http') && location.port === '5173') ? '/api' : '';
+let history = [], proposal = null, options = [], selected = 0, lastMessage = '', currentAudio = null;
+let recognition = null, listening = false;
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const res = await fetch(API_BASE + path, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
+  if (!res.ok) {
+    let msg = 'خطا (' + res.status + ')';
+    try { const j = await res.json(); msg = j.message || msg; } catch (e) {}
+    throw new Error(msg);
+  }
+  return res;
+}
+const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function show(role, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function err(e) { $('err').textContent = e ? (e.message || e) : ''; }
+
+function hasStoredSession() {
+  try {
+    return Boolean(localStorage.getItem(TOKEN_KEY)) && Boolean(localStorage.getItem('hamyar_current_user'));
+  } catch (e) { return false; }
+}
+function enterChat() {
+  $('login').hidden = true; $('chat').hidden = false;
+  if (!$('log').children.length) {
+    show('bot', 'سلام! مشکل یا علائم خود را بگویید یا بنویسید تا پزشک و زمان مناسب را پیشنهاد کنم.');
+  }
+}
+
+function tryRestoreSession() {
+  if (hasStoredSession()) enterChat();
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  $('loginErr').textContent = '';
+  try {
+    const res = await api('/auth/login', json('POST', { email: $('email').value.trim(), password: $('password').value }));
+    const data = await res.json();
+    if (data && data.accessToken) localStorage.setItem(TOKEN_KEY, data.accessToken);
+    enterChat();
+  } catch (e) { $('loginErr').textContent = e.message; }
+});
+
+async function speak(text) {
+  lastMessage = text; $('replay').hidden = false;
+  try {
+    $('status').textContent = 'در حال آماده‌سازی صدا…';
+    const res = await api('/voice-assistant/speech', json('POST', { text }));
+    const url = URL.createObjectURL(await res.blob());
+    if (currentAudio) currentAudio.pause();
+    currentAudio = new Audio(url);
+    currentAudio.onended = () => URL.revokeObjectURL(url);
+    await currentAudio.play();
+    $('status').textContent = '';
+  } catch (e) {
+    $('status').textContent = '';
+    err('پخش صوتی انجام نشد: ' + (e.message || e) + ' (متن بالا معتبر است)');
+  }
+}
+$('replay').addEventListener('click', () => lastMessage && speak(lastMessage));
+
+async function sendText(content) {
+  content = content.trim();
+  if (!content) return;
+  err(''); show('user', content);
+  history.push({ role: 'user', content });
+  if (history.length > 20) history = history.slice(-20);
+  $('text').value = ''; $('send').disabled = true; $('status').textContent = 'در حال بررسی…';
+  try {
+    const reply = await (await api('/voice-assistant/chat', json('POST', { history }))).json();
+    history.push({ role: 'assistant', content: reply.message });
+    show('bot', reply.message);
+    proposal = reply.proposal; options = reply.options || []; selected = 0;
+    renderOptions();
+    $('status').textContent = '';
+    speak(reply.message);
+  } catch (e) { $('status').textContent = ''; err(e); }
+  $('send').disabled = false;
+}
+$('send').addEventListener('click', () => sendText($('text').value));
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter') sendText($('text').value); });
+
+function renderOptions() {
+  $('options').hidden = !proposal;
+  $('optList').innerHTML = '';
+  options.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'opt' + (i === selected ? ' sel' : '');
+    b.textContent = o.doctorName + ' — ' + o.whenText + ' — ' + (o.sessionType === 'VIRTUAL' ? 'آنلاین' : 'حضوری');
+    b.addEventListener('click', async () => {
+      try {
+        proposal = await (await api('/voice-assistant/appointments/' + proposal.id,
+          json('PUT', { doctorId: o.doctorId, slotId: o.slotId, sessionType: o.sessionType }))).json();
+        selected = i; renderOptions();
+      } catch (e) { err(e); }
+    });
+    $('optList').appendChild(b);
+  });
+}
+
+$('confirmBtn').addEventListener('click', async () => {
+  err('');
+  if (!proposal) return;
+  try {
+    const b = await (await api('/voice-assistant/appointments/' + proposal.id + '/confirm',
+      json('POST', { shareSummaryWithDoctor: $('share').checked }))).json();
+    const o = options[selected];
+    const whenText = o ? o.whenText : (b.startAt ? new Date(b.startAt).toLocaleString('fa') : '');
+    const text = 'نوبت شما با ' + (b.doctor && b.doctor.name ? b.doctor.name : 'پزشک') + ' ثبت شد: ' + whenText + '.';
+    $('options').hidden = true; proposal = null;
+    const d = $('done'); d.hidden = false; d.textContent = text + ' ';
+    if (b.sessionType === 'VIRTUAL') {
+      const l = document.createElement('button'); l.textContent = 'لینک جلسه آنلاین';
+      l.addEventListener('click', async () => {
+        try {
+          const s = await (await api('/appointments/' + b.id + '/session')).json();
+          const a = document.createElement('a'); a.href = s.joinUrl; a.target = '_blank'; a.rel = 'noopener';
+          a.textContent = ' ورود به جلسه'; d.appendChild(a);
+        } catch (e) { err(e); }
+      });
+      d.appendChild(l);
+    }
+    show('bot', text); speak(text);
+  } catch (e) { err(e); }
+});
+$('cancelBtn').addEventListener('click', async () => {
+  if (!proposal) return;
+  try { await api('/voice-assistant/appointments/' + proposal.id, { method: 'DELETE' }); } catch (e) { err(e); }
+  proposal = null; renderOptions(); show('bot', 'پیشنهاد لغو شد. هر وقت خواستید دوباره بگویید.');
+});
+$('reset').addEventListener('click', () => { history = []; proposal = null; $('log').innerHTML = ''; $('done').hidden = true; renderOptions(); err(''); show('bot', 'گفتگوی جدید شروع شد. مشکل یا علائم خود را بگویید.'); });
+
+// --- Speech input: browser Web Speech API (speech-to-text in the browser; only the text goes to
+// the server). No MediaRecorder, no audio upload. When the browser lacks support, typing still works. ---
+function setMic(on) {
+  listening = on;
+  $('mic').classList.toggle('on', on);
+  $('mic').textContent = on ? '⏹ پایان صحبت' : '🎤 صحبت کنید';
+}
+
+function startRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    err('تشخیص گفتار در این مرورگر پشتیبانی نمی‌شود؛ لطفاً متن را تایپ کنید یا از مرورگر کروم استفاده کنید.');
+    return;
+  }
+  recognition = new SpeechRecognition();
+  recognition.lang = 'fa-IR';
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  let finalText = '';
+  recognition.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalText += t; else interim += t;
+    }
+    $('status').textContent = finalText || interim || 'در حال گوش دادن…';
+  };
+  recognition.onerror = (event) => {
+    setMic(false);
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      err('دسترسی به میکروفن اجازه داده نشد؛ لطفاً متن را تایپ کنید.');
+    } else {
+      $('status').textContent = '';
+    }
+  };
+  recognition.onend = () => {
+    setMic(false);
+    if (!finalText) { $('status').textContent = ''; return; }
+    $('status').textContent = 'در حال ارسال متن تشخیص‌داده‌شده…';
+    sendText(finalText.trim());
+  };
+  try {
+    recognition.start();
+    setMic(true);
+    $('status').textContent = 'در حال گوش دادن…';
+  } catch (e) {
+    setMic(false);
+    err('شروع تشخیص گفتار ممکن نشد: ' + (e.message || e));
+  }
+}
+
+$('mic').addEventListener('click', () => {
+  if (listening && recognition) {
+    try { recognition.stop(); } catch (e) {}
+    return;
+  }
+  err('');
+  startRecognition();
+});
+
+tryRestoreSession();
+</script>
+</body>
+</html>

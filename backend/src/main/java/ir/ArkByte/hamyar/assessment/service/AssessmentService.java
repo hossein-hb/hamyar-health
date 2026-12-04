@@ -105,6 +105,25 @@ public class AssessmentService {
     }
 
     /**
+     * The booking assistant (B3-13) stores the complaint the user described as a rule-based
+     * assessment with the suggested specialty, so the later draft proposal can link it. It is the
+     * same educational, non-diagnostic record as {@link #create}; no diagnosis is produced here.
+     */
+    @Transactional
+    public AiAssessment recordFromAssistant(Long userId, String problem, String specialtyName) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
+        AssessmentRequest request = new AssessmentRequest(problem);
+        SymptomAnalyzer.Analysis analysis = symptomAnalyzer.analyze(problem);
+        Specialty specialty = specialtyNamed(specialtyName != null ? specialtyName
+                : analysis.specialtyName());
+        AiAssessment assessment = assessmentMapper.toNewAssessment(request, user,
+                AssessmentEngine.RULE_BASED, specialty, analysis.emergency());
+        auditService.recordActor(userId);
+        return assessmentRepository.save(assessment);
+    }
+
+    /**
      * Sprint 4: POST /assessments/{id}/book - turns the suggested specialty into a booking proposal
      * (4.1.5) and continues in the 3.6 flow.
      */

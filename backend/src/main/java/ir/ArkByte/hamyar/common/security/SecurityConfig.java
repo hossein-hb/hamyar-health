@@ -159,7 +159,11 @@ public class SecurityConfig {
                                 "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         // The bundled utility page that drives the three-step auth flows.
                         .requestMatchers(HttpMethod.GET, "/", "/index.html").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
+.requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
+// The voice-assistant page; inline scripts are needed for the browser
+                        // Web Speech recognition handlers, so its CSP allows them.
+                        .requestMatchers(HttpMethod.GET, "/assistant.html").permitAll()
+
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/doctor/register",
                                 "/auth/register/send-code", "/auth/register/verify-code",
                                 "/auth/password/send-code", "/auth/password/verify-code",

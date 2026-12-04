@@ -43,6 +43,7 @@ import ir.ArkByte.hamyar.doctor.repository.DoctorSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.user.domain.User;
+import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 
 /**
@@ -229,6 +230,61 @@ public class BookingProposalService {
         return appointmentMapper.toProposalResponse(proposalRepository.save(proposal));
     }
 
+    /**
+     * Real booking options for the booking assistant (B3-13): verified doctors of the specialty
+     * with open, future, unbooked slots of the requested type inside the window, earliest first.
+     * Never books; at most {@code limit} candidates are returned.
+     */
+    public List<Candidate> findCandidates(Specialty specialty, ConsultationType sessionType,
+                                          Instant from, Instant to, Instant now, int limit) {
+        SlotSessionType slotType = SlotTypes.of(sessionType);
+        List<Doctor> doctors = doctorRepository.findAll(
+                        DoctorSpecifications.verified(specialty.getId(), slotType, null,
+                                from, to, null, null, null, now),
+                        PageRequest.of(0, 20)).getContent();
+        List<Candidate> result = new java.util.ArrayList<>();
+        for (Doctor doctor : doctors) {
+            if (result.size() >= limit) {
+                break;
+            }
+            List<AvailabilitySlot> slots = slotRepository.findAll(
+                    AvailabilitySlotSpecifications.open(doctor.getId(), from, to, slotType, now),
+                    Sort.by("startAt").ascending());
+            for (AvailabilitySlot slot : slots) {
+                if (appointmentRepository.existsBySlotIdAndStatusIn(slot.getId(), ACTIVE_STATUSES)) {
+                    continue;
+                }
+                result.add(new Candidate(doctor, slot));
+                if (result.size() >= limit) {
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The booking assistant opens the same kind of DRAFT proposal as {@link #createFromText}: the
+     * assessment is linked and the earliest candidate pre-fills doctor, slot and concrete type.
+     * Nothing is booked until the user confirms through the existing confirm endpoint.
+     */
+    @Transactional
+    public BookingProposalResponse createFromAssistant(Long userId, AiAssessment assessment,
+                                                       String originalRequest,
+                                                       ConsultationType sessionType,
+                                                       Candidate candidate) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
+        BookingProposal proposal = appointmentMapper.toNewProposal(user, originalRequest);
+        proposal.setAssessment(assessment);
+        proposal.setSpecialty(candidate.doctor().getSpecialty());
+        ConsultationType concrete = sessionType != null
+                ? sessionType : SlotTypes.concreteOf(candidate.slot().getSessionType());
+        appointmentMapper.applyProposalUpdate(proposal, candidate.doctor(), candidate.slot(),
+                concrete);
+        return appointmentMapper.toProposalResponse(proposalRepository.save(proposal));
+    }
+
     private VoiceBookingResponse propose(Long userId, String text) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
@@ -321,5 +377,9 @@ public class BookingProposalService {
             return null;
         }
         return specialtyRepository.findByNameIgnoreCase(name).orElse(null);
+    }
+
+    /** One real booking option read from the database (the booking assistant). */
+    public record Candidate(Doctor doctor, AvailabilitySlot slot) {
     }
 }
