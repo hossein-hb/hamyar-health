@@ -27,11 +27,15 @@ import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 
-/** Dispatch loop of the reminder scheduler: one delivery per due row, failures isolated. */
+/**
+ * Dispatch loop of the reminder scheduler: one delivery per due row, failures isolated, and stale
+ * rows expired instead of sent.
+ */
 @ExtendWith(MockitoExtension.class)
 class ReminderDispatchSchedulerTest {
 
     private static final Instant NOW = TestFixtures.NOW;
+    private static final long MAX_DELAY_MINUTES = 30;
 
     @Mock private ReminderRepository reminderRepository;
     @Mock private ReminderService reminderService;
@@ -44,7 +48,7 @@ class ReminderDispatchSchedulerTest {
     @BeforeEach
     void setUp() {
         scheduler = new ReminderDispatchScheduler(reminderRepository, reminderService,
-                notificationService, Clock.fixed(NOW, ZoneOffset.UTC));
+                notificationService, Clock.fixed(NOW, ZoneOffset.UTC), MAX_DELAY_MINUTES);
         User user = TestFixtures.user(1L, RoleName.PATIENT);
         first = TestFixtures.reminder(1L, user);
         first.setRemindAt(NOW.minusSeconds(60));
@@ -55,7 +59,7 @@ class ReminderDispatchSchedulerTest {
     @Test
     @DisplayName("every due reminder is delivered and marked as sent")
     void dueRemindersAreDispatched() {
-        when(reminderRepository.findDueForNotification(any(Instant.class), any()))
+        when(reminderRepository.findDueForNotification(any(Instant.class), any(Instant.class), any()))
                 .thenReturn(List.of(first, second));
 
         scheduler.dispatchDueReminders();
@@ -69,9 +73,39 @@ class ReminderDispatchSchedulerTest {
     }
 
     @Test
+    @DisplayName("the poll only covers the configured delay window before now")
+    void onlyTheDelayWindowIsPolled() {
+        when(reminderRepository.findDueForNotification(any(Instant.class), any(Instant.class), any()))
+                .thenReturn(List.of());
+
+        scheduler.dispatchDueReminders();
+
+        verify(reminderRepository).findDueForNotification(NOW,
+                NOW.minusSeconds(MAX_DELAY_MINUTES * 60), org.springframework.data.domain.PageRequest.of(0, 100));
+        verify(reminderRepository).findStaleForNotification(NOW,
+                NOW.minusSeconds(MAX_DELAY_MINUTES * 60), org.springframework.data.domain.PageRequest.of(0, 100));
+    }
+
+    @Test
+    @DisplayName("a reminder older than the window is expired, never delivered")
+    void staleRemindersAreExpired() {
+        when(reminderRepository.findDueForNotification(any(Instant.class), any(Instant.class), any()))
+                .thenReturn(List.of(second));
+        when(reminderRepository.findStaleForNotification(any(Instant.class), any(Instant.class), any()))
+                .thenReturn(List.of(first));
+
+        scheduler.dispatchDueReminders();
+
+        verify(reminderService).expireReminder(1L);
+        verify(notificationService, never()).notifyReminder(any(), eq(1L), anyString(), any());
+        verify(reminderService, never()).markNotificationSent(1L);
+        verify(reminderService).markNotificationSent(2L);
+    }
+
+    @Test
     @DisplayName("a failing reminder does not stop the remaining ones and stays unsent")
     void oneFailureDoesNotStopTheBatch() {
-        when(reminderRepository.findDueForNotification(any(Instant.class), any()))
+        when(reminderRepository.findDueForNotification(any(Instant.class), any(Instant.class), any()))
                 .thenReturn(List.of(first, second));
         doThrow(new IllegalStateException("mail down")).when(notificationService)
                 .notifyReminder(any(User.class), eq(1L), anyString(), any(Instant.class));
@@ -85,7 +119,7 @@ class ReminderDispatchSchedulerTest {
     @Test
     @DisplayName("nothing due means no delivery at all")
     void emptyPollDoesNothing() {
-        when(reminderRepository.findDueForNotification(any(Instant.class), any()))
+        when(reminderRepository.findDueForNotification(any(Instant.class), any(Instant.class), any()))
                 .thenReturn(List.of());
 
         scheduler.dispatchDueReminders();

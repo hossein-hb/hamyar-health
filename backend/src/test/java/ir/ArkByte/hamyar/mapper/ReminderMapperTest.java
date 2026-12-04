@@ -3,24 +3,22 @@ package ir.ArkByte.hamyar.mapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import ir.ArkByte.hamyar.reminder.api.dto.CreateReminderRequest;
-import ir.ArkByte.hamyar.reminder.api.dto.DraftReminderResponse;
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
+import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderOccurrenceResponse;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
 import ir.ArkByte.hamyar.reminder.api.dto.ScheduleResponse;
-import ir.ArkByte.hamyar.reminder.api.dto.UpdateDraftRequest;
-import ir.ArkByte.hamyar.reminder.api.dto.UpdateReminderRequest;
 import ir.ArkByte.hamyar.reminder.domain.Reminder;
-import ir.ArkByte.hamyar.reminder.domain.ReminderSource;
 import ir.ArkByte.hamyar.reminder.domain.ReminderStatus;
 import ir.ArkByte.hamyar.reminder.domain.ReminderType;
 import ir.ArkByte.hamyar.reminder.mapper.ReminderMapper;
@@ -30,116 +28,90 @@ import ir.ArkByte.hamyar.user.domain.User;
 
 class ReminderMapperTest {
 
+    private static final int DEFAULT_LEAD_TIME = 60;
+
     private final ReminderMapper mapper = new ReminderMapper();
     private final User user = TestFixtures.user(42L, RoleName.PATIENT);
 
     @Test
     void responseIsFullyPopulatedAndComputesOverdue() {
-        Reminder reminder = TestFixtures.reminder(11L, user);
+        Reminder reminder = appointmentReminder();
 
-        ReminderResponse future = mapper.toResponse(reminder, TestFixtures.NOW);
+        ReminderResponse future = mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME);
         assertFalse(future.overdue());
         assertNotNull(future.createdAt());
         assertNotNull(future.updatedAt());
 
         reminder.setRemindAt(TestFixtures.NOW.minusSeconds(60));
-        ReminderResponse past = mapper.toResponse(reminder, TestFixtures.NOW);
+        ReminderResponse past = mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME);
         assertTrue(past.overdue());
 
         reminder.setStatus(ReminderStatus.COMPLETED);
-        assertFalse(mapper.toResponse(reminder, TestFixtures.NOW).overdue());
+        assertFalse(mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME).overdue());
         TestFixtures.assertNoForbiddenComponents(future);
     }
 
     @Test
-    void newReminderFillsEveryMandatoryField() {
-        CreateReminderRequest request = new CreateReminderRequest("ناشتا بودن", "قبل از آزمایش",
-                TestFixtures.NOW.plusSeconds(3600), ReminderType.PREPARATION);
+    void responseExposesTheAppointmentAndTheEffectiveLeadTime() {
+        Reminder reminder = appointmentReminder();
 
-        Reminder reminder = mapper.toNewReminder(request, user);
+        ReminderResponse followingThePreference =
+                mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME);
+        assertEquals(501L, followingThePreference.appointmentId());
+        assertEquals(reminder.getAppointment().getStartAt(), followingThePreference.appointmentStartAt());
+        assertEquals(DEFAULT_LEAD_TIME, followingThePreference.leadTimeMinutes());
+        assertFalse(followingThePreference.leadTimeCustomized());
 
-        assertSame(user, reminder.getUser());
-        assertEquals("ناشتا بودن", reminder.getTitle());
-        assertEquals(ReminderType.PREPARATION, reminder.getReminderType());
-        assertEquals(request.remindAt(), reminder.getRemindAt());
-        assertEquals(ReminderSource.USER, reminder.getSource());
-        assertEquals(ReminderStatus.CONFIRMED, reminder.getStatus());
-    }
-
-    @Test
-    void applyUpdateReplacesEveryEditableField() {
-        Reminder reminder = TestFixtures.reminder(11L, user);
-        Instant newTime = TestFixtures.NOW.plusSeconds(7200);
-
-        mapper.applyUpdate(reminder, new UpdateReminderRequest("عنوان تازه", "شرح تازه", newTime,
-                ReminderType.APPOINTMENT));
-
-        assertEquals("عنوان تازه", reminder.getTitle());
-        assertEquals("شرح تازه", reminder.getDescription());
-        assertEquals(newTime, reminder.getRemindAt());
-        assertEquals(ReminderType.APPOINTMENT, reminder.getReminderType());
-        assertEquals(ReminderStatus.CONFIRMED, reminder.getStatus());
-    }
-
-    @Test
-    void draftResponseExposesOriginalTextAndNeedsConfirmation() {
-        Reminder reminder = TestFixtures.reminder(41L, user);
-        reminder.setStatus(ReminderStatus.DRAFT);
-        reminder.setSource(ReminderSource.AI_PARSED);
-
-        DraftReminderResponse response = mapper.toDraftResponse(reminder, TestFixtures.NOW);
-
-        assertEquals("فردا صبح ناشتا بروم آزمایشگاه", response.originalText());
-        assertTrue(response.needsConfirmation());
-        assertEquals(ReminderSource.AI_PARSED, response.source());
-        TestFixtures.assertNoForbiddenComponents(response);
-    }
-
-    @Test
-    void applyDraftUpdateLeavesNullComponentsUnchanged() {
-        Reminder reminder = TestFixtures.reminder(41L, user);
-        reminder.setStatus(ReminderStatus.DRAFT);
-        String title = reminder.getTitle();
-        Instant remindAt = reminder.getRemindAt();
-
-        mapper.applyDraftUpdate(reminder, new UpdateDraftRequest(null, null, null));
-
-        assertEquals(title, reminder.getTitle());
-        assertEquals(remindAt, reminder.getRemindAt());
-        assertEquals(ReminderType.PREPARATION, reminder.getReminderType());
-    }
-
-    @Test
-    void applyDraftUpdateChangesOnlySuppliedComponents() {
-        Reminder reminder = TestFixtures.reminder(41L, user);
-        reminder.setStatus(ReminderStatus.DRAFT);
-        Instant newTime = TestFixtures.NOW.plusSeconds(10000);
-
-        mapper.applyDraftUpdate(reminder, new UpdateDraftRequest("عنوان", newTime,
-                ReminderType.APPOINTMENT));
-
-        assertEquals("عنوان", reminder.getTitle());
-        assertEquals(newTime, reminder.getRemindAt());
-        assertEquals(ReminderType.APPOINTMENT, reminder.getReminderType());
+        reminder.setLeadTimeMinutes(120);
+        ReminderResponse customized = mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME);
+        assertEquals(120, customized.leadTimeMinutes());
+        assertTrue(customized.leadTimeCustomized());
     }
 
     @Test
     void occurrenceUsesTheComputedTimeForOverdue() {
-        Reminder reminder = TestFixtures.reminder(11L, user);
+        Reminder reminder = appointmentReminder();
 
         ReminderOccurrenceResponse response = mapper.toOccurrence(reminder,
-                TestFixtures.NOW.minusSeconds(600), TestFixtures.NOW);
+                TestFixtures.NOW.minusSeconds(600), TestFixtures.NOW, DEFAULT_LEAD_TIME);
 
         assertEquals(11L, response.reminderId());
         assertEquals(TestFixtures.NOW.minusSeconds(600), response.time());
         assertTrue(response.overdue());
+        assertEquals(reminder.getAppointment().getStartAt(), response.appointmentStartAt());
+        assertEquals(DEFAULT_LEAD_TIME, response.leadTimeMinutes());
+        assertFalse(response.leadTimeCustomized());
         TestFixtures.assertNoForbiddenComponents(response);
     }
 
     @Test
+    void occurrenceCarriesACustomLeadTime() {
+        Reminder reminder = appointmentReminder();
+        reminder.setLeadTimeMinutes(15);
+
+        ReminderOccurrenceResponse response = mapper.toOccurrence(reminder,
+                reminder.getRemindAt(), TestFixtures.NOW, DEFAULT_LEAD_TIME);
+
+        assertEquals(15, response.leadTimeMinutes());
+        assertTrue(response.leadTimeCustomized());
+        assertEquals(ReminderType.APPOINTMENT, response.type());
+    }
+
+    @Test
+    void aReminderWithoutAnAppointmentStillMaps() {
+        Reminder reminder = TestFixtures.reminder(11L, user);
+
+        ReminderResponse response = mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME);
+
+        assertNull(response.appointmentId());
+        assertNull(response.appointmentStartAt());
+        assertEquals(DEFAULT_LEAD_TIME, response.leadTimeMinutes());
+    }
+
+    @Test
     void scheduleCombinesTheSuppliedLists() {
-        ReminderOccurrenceResponse occurrence = mapper.toOccurrence(
-                TestFixtures.reminder(11L, user), TestFixtures.NOW, TestFixtures.NOW);
+        ReminderOccurrenceResponse occurrence = mapper.toOccurrence(appointmentReminder(),
+                TestFixtures.NOW, TestFixtures.NOW, DEFAULT_LEAD_TIME);
         LocalDate date = LocalDate.of(2026, 11, 9);
 
         ScheduleResponse schedule = mapper.toSchedule(date, List.of(occurrence), List.of());
@@ -151,19 +123,19 @@ class ReminderMapperTest {
     }
 
     @Test
-    void voiceDraftPairsTheTranscriptWithTheDraft() {
-        Reminder reminder = TestFixtures.reminder(41L, user);
-        reminder.setStatus(ReminderStatus.DRAFT);
-
-        var response = mapper.toVoiceDraft("فردا صبح ناشتا بروم آزمایشگاه", reminder,
-                TestFixtures.NOW);
-
-        assertEquals("فردا صبح ناشتا بروم آزمایشگاه", response.transcript());
-        assertEquals(41L, response.draft().id());
-    }
-
-    @Test
     void mapperHoldsNoPersistenceInfrastructure() {
         TestFixtures.assertNoPersistenceFields(ReminderMapper.class);
+    }
+
+    private Reminder appointmentReminder() {
+        User doctorUser = TestFixtures.user(20L, RoleName.DOCTOR);
+        Doctor doctor = TestFixtures.doctor(20L, doctorUser, TestFixtures.specialty(3, "Cardiology"));
+        AvailabilitySlot slot = TestFixtures.slot(5L, doctor);
+        Appointment appointment = TestFixtures.appointment(501L, user, doctor, slot, null);
+
+        Reminder reminder = TestFixtures.reminder(11L, user);
+        reminder.setAppointment(appointment);
+        reminder.setRemindAt(appointment.getStartAt().minus(Duration.ofMinutes(DEFAULT_LEAD_TIME)));
+        return reminder;
     }
 }

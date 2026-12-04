@@ -187,7 +187,7 @@ sequenceDiagram
     AS->>AS: requireOwn + رد در حالت اضطراری (422 BIZ-010)
     AS->>BS: createFromAssessment(userId, assessment, sessionType)
     BS->>DB: INSERT booking_proposals (DRAFT, specialty, assessment)
-    BS->>BS: prefill: searchVerified(specialty) + اولین اسلات باز آزاد
+    BS->>BS: prefill: DoctorSpecifications.verified(specialty) + اولین اسلات باز آزاد
     BS-->>C: 201 BookingProposalResponse
 
     C->>BC: PUT /voice-assistant/appointments/{id} (اصلاح)
@@ -254,8 +254,8 @@ sequenceDiagram
    تقویم محلی تبدیل‌شده به `Instant` هستند.
 2. `ReminderRepository.findRelevantForDay(userId, dayStart, dayEnd)` — یادآوری‌های تأییدشده‌ای که
    `remindAt` آن‌ها داخل روز است، مرتب‌شده بر اساس زمان.
-3. `AppointmentRepository.findPatientAppointments(userId, [PENDING, CONFIRMED, COMPLETED],
-   dayStart, dayEnd, PageRequest.of(0, 100))`.
+3. `AppointmentRepository.findAll(AppointmentSpecifications.ownedBy(userId, [PENDING, CONFIRMED,
+   COMPLETED], dayStart, dayEnd), PageRequest.of(0, 100))`.
 4. `ReminderMapper.toSchedule(day, occurrences, appointments)` مقدار
    `ScheduleResponse{date, reminders, appointments}` را می‌سازد.
 

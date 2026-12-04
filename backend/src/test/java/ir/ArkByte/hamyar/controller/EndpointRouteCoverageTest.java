@@ -29,7 +29,6 @@ import ir.ArkByte.hamyar.doctor.api.DoctorController;
 import ir.ArkByte.hamyar.doctor.api.SpecialtyController;
 import ir.ArkByte.hamyar.notification.api.NotificationController;
 import ir.ArkByte.hamyar.reminder.api.ReminderController;
-import ir.ArkByte.hamyar.reminder.api.ReminderDraftController;
 import ir.ArkByte.hamyar.reminder.api.ScheduleController;
 import ir.ArkByte.hamyar.user.api.UserController;
 
@@ -45,8 +44,8 @@ class EndpointRouteCoverageTest {
             AuthController.class, UserController.class, SpecialtyController.class,
             DoctorController.class, AvailabilitySlotController.class, AppointmentController.class,
             SessionController.class, BookingProposalController.class, ReviewController.class,
-            SharedSummaryController.class, ReminderController.class, ReminderDraftController.class,
-            ScheduleController.class, NotificationController.class,
+            SharedSummaryController.class, ReminderController.class, ScheduleController.class,
+            NotificationController.class,
             AssessmentController.class, AdminController.class
     };
 
@@ -64,22 +63,13 @@ class EndpointRouteCoverageTest {
             {"2.1.7", "GET", "/users/me/preferences"},
             {"2.1.8", "PUT", "/users/me/preferences"},
             {"4.3.1", "GET", "/users/me/data-export"},
-            {"2.2.1", "POST", "/reminders"},
             {"2.2.2", "GET", "/reminders"},
             {"2.2.3", "GET", "/reminders/today"},
             {"2.2.4", "GET", "/reminders/{id}"},
-            {"2.2.5", "PUT", "/reminders/{id}"},
             {"2.2.6", "PATCH", "/reminders/{id}/complete"},
-            {"2.2.7", "PATCH", "/reminders/{id}/snooze"},
             {"2.2.8", "PATCH", "/reminders/{id}/dismiss"},
-            {"2.2.9", "DELETE", "/reminders/{id}"},
+            {"2.2.10", "PATCH", "/reminders/{id}/lead-time"},
             {"2.3.1", "GET", "/schedule"},
-            {"3.2.1", "POST", "/requests/text"},
-            {"3.2.2", "POST", "/requests/voice"},
-            {"3.2.3", "GET", "/drafts/{id}"},
-            {"3.2.4", "PUT", "/drafts/{id}"},
-            {"3.2.5", "POST", "/drafts/{id}/confirm"},
-            {"3.2.6", "DELETE", "/drafts/{id}"},
             {"3.3.1", "GET", "/notifications"},
             {"3.3.2", "PATCH", "/notifications/{id}/read"},
             {"3.3.3", "POST", "/notifications/read-all"},

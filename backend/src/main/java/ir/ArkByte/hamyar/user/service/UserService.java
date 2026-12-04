@@ -184,9 +184,10 @@ public class UserService {
         UserProfileResponse profile = userMapper.toProfile(user);
         UserPreferencesResponse preferences = userMapper.toPreferences(preferenceOf(user));
 
+        int defaultLeadTime = reminderService.leadTimeMinutes(userId);
         List<ReminderResponse> reminders = reminderRepository
                 .findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .map(reminder -> reminderMapper.toResponse(reminder, now))
+                .map(reminder -> reminderMapper.toResponse(reminder, now, defaultLeadTime))
                 .toList();
         List<AppointmentSummaryResponse> appointments = appointmentRepository
                 .findByPatientIdOrderByStartAtDesc(userId).stream()

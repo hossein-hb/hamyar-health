@@ -116,12 +116,11 @@ public final class TestFixtures {
     }
 
     public static Reminder reminder(long id, User user) {
-        Reminder reminder = new Reminder(user, "ناشتا بودن قبل از آزمایش");
+        Reminder reminder = new Reminder(user, "یادآوری نوبت دکتر مریم احمدی");
         reminder.setDescription("از ساعت ۱۰ شب به بعد چیزی نخورید");
         reminder.setRemindAt(NOW.plusSeconds(3600));
-        reminder.setReminderType(ReminderType.PREPARATION);
+        reminder.setReminderType(ReminderType.APPOINTMENT);
         reminder.setStatus(ReminderStatus.CONFIRMED);
-        reminder.setOriginalText("فردا صبح ناشتا بروم آزمایشگاه");
         setField(reminder, "id", id);
         setField(reminder, "createdAt", CREATED);
         setField(reminder, "updatedAt", CREATED);

@@ -43,7 +43,7 @@
 - [07-database-architecture.md](07-database-architecture.md)
 
 **کلاس‌ها:** `User`، `Doctor`، `AvailabilitySlot`، `Appointment`، `VirtualSession`، `Reminder`،
-`ReminderAction`، `Notification`، `AiAssessment`، `BookingProposal`، `DoctorReview`، `Prescription`،
+`Notification`، `AiAssessment`، `BookingProposal`، `DoctorReview`، `Prescription`،
 `MedicalDocument`.
 
 **متدهایی که باید دنبال کنید:** متدهای دامنه‌ایِ **واقعاً موجود** در موجودیت‌ها —

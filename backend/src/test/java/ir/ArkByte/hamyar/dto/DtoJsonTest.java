@@ -20,9 +20,8 @@ import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.notification.api.dto.NotificationResponse;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
-import ir.ArkByte.hamyar.reminder.api.dto.CreateReminderRequest;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
-import ir.ArkByte.hamyar.reminder.domain.ReminderSource;
+import ir.ArkByte.hamyar.reminder.api.dto.UpdateReminderLeadTimeRequest;
 import ir.ArkByte.hamyar.reminder.domain.ReminderStatus;
 import ir.ArkByte.hamyar.reminder.domain.ReminderType;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,27 +34,27 @@ class DtoJsonTest {
     private static final Instant REMIND_AT = Instant.parse("2026-11-07T04:30:00Z");
 
     @Test
-    void createReminderRequestRoundTripsWithIsoInstantAndEnumNames() {
-        CreateReminderRequest request = new CreateReminderRequest("ناشتا بودن", "قبل از آزمایش",
-                REMIND_AT, ReminderType.PREPARATION);
+    void reminderLeadTimeRequestRoundTripsWithTheMinutesOnly() {
+        UpdateReminderLeadTimeRequest request = new UpdateReminderLeadTimeRequest(120);
 
         String json = MAPPER.writeValueAsString(request);
 
-        assertTrue(json.contains("\"remindAt\":\"2026-11-07T04:30:00Z\""), json);
-        assertTrue(json.contains("\"type\":\"PREPARATION\""), json);
-        assertFalse(json.contains("\"repeatRule\""), json);
-        assertEquals(request, MAPPER.readValue(json, CreateReminderRequest.class));
+        assertTrue(json.contains("\"minutes\":120"), json);
+        assertEquals(request, MAPPER.readValue(json, UpdateReminderLeadTimeRequest.class));
     }
 
     @Test
     void reminderResponseRoundTrips() {
-        ReminderResponse response = new ReminderResponse(11L, "ناشتا بودن", "قبل از آزمایش",
-                REMIND_AT, ReminderType.PREPARATION, ReminderStatus.CONFIRMED,
-                ReminderSource.USER, null, false, REMIND_AT, REMIND_AT);
+        ReminderResponse response = new ReminderResponse(11L, "یادآوری نوبت", "قبل از آزمایش",
+                REMIND_AT, ReminderType.APPOINTMENT, ReminderStatus.CONFIRMED, 501L,
+                REMIND_AT.plusSeconds(3600), 60, false, false, REMIND_AT, REMIND_AT);
 
         String json = MAPPER.writeValueAsString(response);
 
         assertTrue(json.contains("\"status\":\"CONFIRMED\""), json);
+        assertTrue(json.contains("\"leadTimeMinutes\":60"), json);
+        assertTrue(json.contains("\"appointmentStartAt\""), json);
+        assertFalse(json.contains("\"source\""), json);
         assertEquals(response, MAPPER.readValue(json, ReminderResponse.class));
     }
 

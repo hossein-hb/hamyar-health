@@ -32,8 +32,7 @@
 | `document_access_logs` | `DocumentAccessLog` | تاریخچهٔ VIEW/DOWNLOAD | فقط-افزودنی |
 | `prescriptions` | `Prescription` | سربرگ نسخه | FK ترکیبی به `appointments`، CHECK وضعیت/صدور |
 | `prescription_items` | `PrescriptionItem` | اقلام متن‌آزاد | FK به `prescriptions` |
-| `reminders` | `Reminder` | یادآوری‌ها شامل پیش‌نویس‌ها | FK `user_id` (CASCADE)، FK `appointment_id` (CASCADE)، CHECK `type` = `APPOINTMENT/PREPARATION`، CHECK `status`، CHECK `source`، `notification_sent_at` |
-| `reminder_actions` | `ReminderAction` | تاریخچهٔ DONE/SNOOZE/DISMISS | FK ترکیبی `(reminder_id, user_id)` → `reminders` |
+| `reminders` | `Reminder` | یک یادآور برای هر نوبت | FK `user_id` (CASCADE)، FK `appointment_id` اجباری (CASCADE)، CHECK `type` = `APPOINTMENT`، CHECK `status`، `lead_time_minutes` (۵…۱۴۴۰، NULL = تنظیم کلی)، `notification_sent_at` |
 | `notifications` | `Notification` | فید درون‌برنامه‌ای | CHECK `type` شامل `OTP`، `entity_type/entity_id` (بدون FK به‌صورت آگاهانه)، `is_read` |
 | `ai_assessments` | `AiAssessment` | ارزیابی علائم | `symptom_text`، `recommended_specialty_id`، `is_emergency`، CHECK `engine`، `usefulness_rating` ۱…۵ |
 | `audit_logs` | `AuditLog` (`@Immutable`) | تاریخچهٔ نوشته‌شده توسط تریگر | `table_name/record_id/action`، `changed_by`، `old_data/new_data` JSONB، CHECK payload |
@@ -43,7 +42,9 @@
 
 **جدول‌های حذف‌شده.** `V1` جدول‌های `family_contacts`، `notification_settings` و
 `notification_deliveries` را می‌ساخت؛ `V8__remove_family_contacts.sql` هر سه را حذف می‌کند. `V7` نقش
-`ELDERLY` را حذف و کاربرانش را به `PATIENT` منتقل می‌کند. هیچ موجودیتی برای آن‌ها باقی نمانده است.
+`ELDERLY` را حذف و کاربرانش را به `PATIENT` منتقل می‌کند. `V14__drop_reminder_actions.sql` جدول
+`reminder_actions` (تاریخچهٔ اقدام‌ها) را حذف می‌کند؛ وضعیت نهایی روی خود `reminders` می‌ماند. هیچ موجودیتی
+برای آن‌ها باقی نمانده است.
 
 ## ۷.۳ نمودار ER (مدل منطقی)
 
@@ -79,7 +80,6 @@ erDiagram
     APPOINTMENTS ||--o| BOOKING_PROPOSALS : "appointment_id (اختیاری)"
     USERS ||--o{ REMINDERS : "user_id"
     APPOINTMENTS ||--o{ REMINDERS : "appointment_id (اختیاری)"
-    REMINDERS ||--o{ REMINDER_ACTIONS : "reminder_id + user_id"
     USERS ||--o{ NOTIFICATIONS : "user_id"
     USERS ||--o{ AI_ASSESSMENTS : "user_id"
     USERS ||--o{ AUDIT_LOGS : "changed_by (اختیاری)"
@@ -105,7 +105,6 @@ erDiagram
 | `Prescription → Appointment/Doctor/User` | many-to-one | LAZY | `RESTRICT` از طریق FK ترکیبی |
 | `Reminder → User` | many-to-one | LAZY | `CASCADE` |
 | `Reminder → Appointment` | many-to-one | LAZY | `CASCADE` |
-| `ReminderAction → Reminder/User` | many-to-one | LAZY | `CASCADE` از طریق FK ترکیبی |
 | `Notification → User` | many-to-one | LAZY | `CASCADE` |
 | `AiAssessment → User` | many-to-one | LAZY | `CASCADE` |
 | `AiAssessment → Specialty` | many-to-one | LAZY | `SET NULL` |
@@ -131,9 +130,8 @@ erDiagram
 | `ex_appt_no_doctor_overlap`، `ex_appt_no_patient_overlap` | `appointments` | بدون رزرو دوبارهٔ پزشک یا بیمار |
 | `fk_appointments_slot` (ترکیبی) | `appointments` | `start_at/end_at/doctor_id` کپی‌شده باید با اسلات برابر باشد |
 | `ck_appointments_cancel` | `appointments` | `CANCELLED` ⇔ `cancelled_at` مقدار دارد |
-| `ck_reminders_time_required` | `reminders` | یادآوری غیرپیش‌نویس زمان دارد |
-| `ck_reminders_draft_is_ai` | `reminders` | فقط ردیف‌های تحلیل‌شده با AI می‌توانند `DRAFT`/`REJECTED` باشند |
-| `ck_reminders_appt_link` | `reminders` | `source=APPOINTMENT` ⇔ `appointment_id` مقدار دارد |
+| `ck_reminders_time_required` | `reminders` | هر یادآور زمان دارد |
+| `ck_reminders_lead_time` | `reminders` | `lead_time_minutes` تهی یا بین ۵ و ۱۴۴۰ |
 | `ck_notifications_type` | `notifications` | ۹ نوع مجاز |
 | `uq_reviews_appt_patient_doctor` | `doctor_reviews` | یک نظر برای هر نوبت |
 | `ck_reviews_approval` | `doctor_reviews` | `is_approved` ⇔ `approved_by` مقدار دارد |
@@ -190,11 +188,12 @@ select set_config('hamyar.user_id', :actor, true);
 | `V10__reminder_notification_dispatch.sql` | `reminders.notification_sent_at` + ایندکس ارسال | `Reminder.notificationSentAt` |
 | `V11__appointment_reminder_lead_time.sql` | `user_preferences.reminder_lead_time_minutes` (۵…۱۴۴۰، پیش‌فرض ۶۰) | `UserPreference` |
 | `V12__drop_reminder_repeat_rule.sql` | حذف `repeat_rule` و CHECKهای آن | `Reminder` (وقوع واحد) |
+| `V13__appointment_only_reminders.sql` | یادآور فقط برای نوبت: حذف ردیف‌های بی‌نوبت و پیش‌نویس، `appointment_id`/`remind_at` اجباری، حذف `source` و `original_text`، `status` شامل `DISMISSED`، `type` فقط `APPOINTMENT`، ستون `lead_time_minutes` | `Reminder`، `ReminderStatus`، `ReminderType` |
 
 سه پیامد این تاریخ که هنگام خواندن کد مهم است:
 
 1. **`V1` و `V2` مدلی را توصیف می‌کنند که مهاجرت‌های بعدی آن را برمی‌گردانند** (مخاطبان خانوادگی،
-   `ELDERLY`، یادآوری دارو، قواعد تکرار). مدل فعلی حاصل `V1`…`V12` است، نه `V1`.
+   `ELDERLY`، یادآوری دارو، قواعد تکرار، پیش‌نویس‌های هوش مصنوعی). مدل فعلی حاصل `V1`…`V13` است، نه `V1`.
 2. **دادهٔ seed بخشی از قرارداد است.** `V4` تخصص‌ها را با نام و به ترتیب مشخص seed می‌کند چون
    `RuleBasedSymptomAnalyzer`، `VoiceIntentParser` و `assessment-scenarios.json` به همان نام‌ها/idها
    ارجاع می‌دهند؛ تغییر ترتیب seed سناریوهای ارزیابی را می‌شکند.

@@ -23,7 +23,7 @@
     `SortWhitelistArgumentResolver` می‌گذرد (`WebConfig.addArgumentResolvers` آن را در ایندکس ۰
     قرار می‌دهد).
   - **فراخوان** با `@AuthenticationPrincipal HamyarPrincipal principal`.
-  - **بدنهٔ اختیاری** با `@RequestBody(required = false)` (cancel، snooze، logout، refresh، تأیید
+  - **بدنهٔ اختیاری** با `@RequestBody(required = false)` (cancel، logout، refresh، تأیید
     پیشنهاد).
 - نمونهٔ شکل کامل: `DoctorController.ownAppointments` یک principal، سه پارامتر کوئری اختیاری و یک
   pageable را ترکیب می‌کند.
@@ -115,7 +115,7 @@
   `@Transactional`. سرویس‌هایی که این کار را می‌کنند: `UserService`، `DoctorService`،
   `AvailabilitySlotService`، `SpecialtyService`، `AppointmentService`، `SessionService`،
   `BookingProposalService`، `ReviewService`، `SharedSummaryService`، `ReminderService`،
-  `ReminderDraftService`، `NotificationService`، `AssessmentService`، `AdminService`، `LocationService`.
+  `NotificationService`، `AssessmentService`، `AdminService`، `LocationService`.
 - استثناها: `AuthService` و `OtpService` annotation سطح کلاس **ندارند** — `AuthService` فقط متدهای
   نویسنده را علامت می‌زند (`register`، `registerDoctor`، `resetPassword`، `login`، `refresh`، `logout`)،
   چون مراحل فقط-OTP نباید تراکنش باز کنند. `AuditService` از
@@ -166,30 +166,36 @@
 
 ### استفاده از Spring Data JPA
 
-سه سبک هم‌زیستی دارند:
+چهار سبک هم‌زیستی دارند:
 
 1. **متدهای کوئری مشتق (derived)** — `findByEmail`، `existsByEmail`، `existsByNationalId`،
    `findByUserId`، `findByIdAndUserId`، `findByProvinceIdOrderByNameAsc`،
-   `findByAppointmentIdAndSource`، `findByUserIdOrderByCreatedAtDesc`، `existsBySlotIdAndStatusIn`،
+   `findByAppointmentId`، `findByUserIdOrderByCreatedAtDesc`، `existsBySlotIdAndStatusIn`،
    `existsByLicenseNumber`، …
-2. **متن JPQL در `@Query`** (به‌صورت text block جاوا، با پارامترهای نام‌دار) برای هر چیز دارای فیلتر
-   اختیاری: `DoctorRepository.searchVerified`، `findNearbyVerified`،
-   `findDistrictsOfVerifiedDoctors`؛ `AvailabilitySlotRepository.findOpenSlots`، `findOwnSlots`،
-   `findNextOpen`، `existsOpenOverlapping`، `findOverlapping`؛
-   `AppointmentRepository.findPatientAppointments`، `findDoctorAppointments`، `findByIdForParty`،
-   `existsPatientOverlap`، `findUpcomingForPatient`؛ `ReminderRepository.findOwnReminders`،
-   `findRelevantForDay`، `findDueForNotification`؛ `BookingProposalRepository` (فقط derived)؛
-   `DoctorReviewRepository.findApprovedByDoctor`، `findForModeration`، `summarizeApproved`؛
-   `NotificationRepository.findFeed`.
+2. **متن JPQL در `@Query`** (به‌صورت text block جاوا، با پارامترهای نام‌دار) برای هر چیز بدون فیلتر
+   اختیاری: `DoctorRepository.findNearbyVerified`، `findDistrictsOfVerifiedDoctors`؛
+   `AvailabilitySlotRepository.findNextOpen`، `existsOpenOverlapping`، `findOverlapping`؛
+   `AppointmentRepository.findByIdForParty`، `existsPatientOverlap`، `findUpcomingForPatient`؛
+   `ReminderRepository.findRelevantForDay`، `findDueForNotification`، `findStaleForNotification`؛
+   `DoctorReviewRepository.findApprovedByDoctor`، `summarizeApproved`؛ `NotificationRepository.findFeed`.
 3. **derived + `@EntityGraph`** برای کنترل fetch بدون JPQL.
+4. **Specification روی `JpaSpecificationExecutor`** برای فیلترهای اختیاری: `AppointmentSpecifications`
+   (`ownedBy`، `heldByDoctor`)، `ReminderSpecifications.ownedBy`،
+   `AvailabilitySlotSpecifications` (`open`، `ownedBy`)، `DoctorSpecifications.verified` و
+   `DoctorReviewSpecifications.withApproval`. ریپازیتوری‌ها هم‌زمان `JpaSpecificationExecutor` را
+   extend می‌کنند و `findAll(spec, …)` را با همان `@EntityGraph` قبلی override می‌کنند تا گراف fetch
+   عوض نشود.
 
-**هیچ** Criteria API، Specification، Querydsl و **SQL بومی داخل ریپازیتوری‌ها** وجود ندارد. تنها کوئری
+**هیچ** Querydsl و **SQL بومی داخل ریپازیتوری‌ها** وجود ندارد. تنها کوئری
 بومی کد در `AuditService.recordActor` است (`select set_config('hamyar.user_id', :actor, true)`).
 
 ### کوئری‌های سفارشی و منظورشان
 
-- اصطلاح «فیلتر اختیاری» به‌صورت `(:param is null or column = :param)` است — همه‌جا به‌جای SQL پویا
-  استفاده می‌شود. یک prepared statement برای هر use case نگه می‌دارد.
+- «فیلتر اختیاری» با Specification ساخته می‌شود: هر شرط فقط وقتی به کوئری اضافه می‌شود که مقدار
+  داشته باشد. الگوی قدیمی `(:param is null or column = :param)` حذف شد، چون PostgreSQL نوع پارامتر
+  null را تشخیص نمی‌دهد (`could not determine data type of parameter $n`) و هر درخواست بدون آن فیلتر
+  با ۵۰۰ شکست می‌خورد؛ H2 این خطا را نشان نمی‌داد، پس تست‌های H2 آن را پنهان می‌کردند.
+- شرط مالکیت (کاربر/پزشک جاری) همیشه در Specification اضافه می‌شود، مستقل از فیلترهای اختیاری.
 - ثابت‌های enum در JPQL به‌صورت کامل (fully qualified) نوشته می‌شوند (مثلاً
   `ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus.VERIFIED`) چون پارامتر enum در JPQL بین
   providerها دست‌وپاگیر است.
@@ -254,7 +260,6 @@ User 1—* Notification         Appointment 1—0..1 VirtualSession
 User 1—* AiAssessment         Appointment 1—* DoctorReview
 User 1—* BookingProposal      Appointment 1—0..1 Prescription 1—* PrescriptionItem
 User *—1 Role                 Appointment 1—* MedicalDocument 1—* DocumentAccessLog
-Reminder 1—* ReminderAction
 ```
 
 ### شمارشی‌ها (enumها)
@@ -269,10 +274,8 @@ Reminder 1—* ReminderAction
 | `AppointmentStatus` | `PENDING`، `CONFIRMED`، `CANCELLED`، `COMPLETED` | `appointments.status` |
 | `BookingProposalStatus` | `DRAFT`، `CONFIRMED`، `REJECTED`، `EXPIRED` | `booking_proposals.status` |
 | `VirtualSessionStatus` | `SCHEDULED`، `IN_PROGRESS`، `COMPLETED`، `CANCELLED` | `virtual_sessions.status` |
-| `ReminderStatus` | `DRAFT`، `CONFIRMED`، `COMPLETED`، `CANCELLED`، `REJECTED` | `reminders.status` |
-| `ReminderType` | `APPOINTMENT`، `PREPARATION` | `reminders.type` |
-| `ReminderSource` | `USER`، `AI_PARSED`، `APPOINTMENT` | `reminders.source` |
-| `ReminderActionType` | `DONE`، `SNOOZE`، `DISMISS` | `reminder_actions.action` |
+| `ReminderStatus` | `CONFIRMED`، `COMPLETED`، `CANCELLED`، `DISMISSED` | `reminders.status` |
+| `ReminderType` | `APPOINTMENT` | `reminders.type` |
 | `NotificationType` | `REMINDER_DUE`، `APPOINTMENT_BOOKED`، `APPOINTMENT_RESCHEDULED`، `APPOINTMENT_CANCELLED`، `APPOINTMENT_COMPLETED`، `DOCTOR_VERIFIED`، `DOCTOR_REJECTED`، `TEST`، `OTP` | `notifications.type` |
 | `NotificationEntityType` | `REMINDER`، `APPOINTMENT`، `DOCTOR` | `notifications.entity_type` |
 | `AssessmentEngine` | `LLM`، `RULE_BASED` | `ai_assessments.engine` |

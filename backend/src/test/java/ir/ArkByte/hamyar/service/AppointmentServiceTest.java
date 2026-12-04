@@ -189,6 +189,20 @@ class AppointmentServiceTest {
     }
 
     @Test
+    @DisplayName("completing an appointment cancels its reminder")
+    void completionCancelsTheReminder() {
+        appointment.setStartAt(TestFixtures.NOW.minusSeconds(60));
+        appointment.setEndAt(TestFixtures.NOW.plusSeconds(600));
+        when(appointmentRepository.findByIdAndDoctorUserId(501L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        appointmentService.complete(DOCTOR_USER_ID, 501L);
+
+        assertEquals(AppointmentStatus.COMPLETED, appointment.getStatus());
+        verify(reminderService).cancelAppointmentReminders(appointment);
+    }
+
+    @Test
     @DisplayName("a stranger cannot cancel an appointment")
     void nonPartyCannotCancel() {
         when(appointmentRepository.findByIdForParty(501L, 77L)).thenReturn(Optional.empty());

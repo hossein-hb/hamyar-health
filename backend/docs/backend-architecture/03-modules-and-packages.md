@@ -148,25 +148,24 @@
 
 ---
 
-## ۳.۵ `reminder` — یادآوری‌ها، پیش‌نویس‌ها، برنامه، ارسال
+## ۳.۵ `reminder` — یادآوری‌های نوبت، برنامه، ارسال
 
-**مسئولیت.** یادآوری‌های دستی، پیش‌نویس‌های تحلیل‌شده (متن و صدا)، نمای «امروز» و «برنامه»، چرخهٔ عمر
-یادآوری (تکمیل/تعویق/رد/حذف)، همگام‌سازی یادآوری نوبت و زمان‌بند ارسال.
+**مسئولیت.** یادآوری خودکار هر نوبت، نمای «امروز» و «برنامه»، چرخهٔ عمر یادآوری (تکمیل/خاموش‌کردن
+اعلان/تعیین زمان اختصاصی)، همگام‌سازی با نوبت و زمان‌بند ارسال.
 
 | پکیج | محتوا |
 |---|---|
-| `reminder/api` | `ReminderController` (`/reminders`)، `ReminderDraftController` (`/requests`، `/drafts`)، `ScheduleController` (`/schedule`) |
-| `reminder/api/dto` | `CreateReminderRequest`، `UpdateReminderRequest`، `SnoozeReminderRequest`، `ReminderResponse`، `ReminderOccurrenceResponse`، `ReminderFilterParams`، `TextReminderRequest`، `UpdateDraftRequest`، `DraftReminderResponse`، `VoiceDraftResponse`، `ScheduleResponse` |
-| `reminder/domain` | `Reminder`، `ReminderStatus`، `ReminderType`، `ReminderSource`، `ReminderAction`، `ReminderActionType` |
-| `reminder/repository` | `ReminderRepository`، `ReminderActionRepository` |
-| `reminder/service` | `ReminderService`، `ReminderDraftService`، `ReminderTextParser`، `RuleBasedReminderParser`، `ReminderDispatchScheduler` |
+| `reminder/api` | `ReminderController` (`/reminders`)، `ScheduleController` (`/schedule`) |
+| `reminder/api/dto` | `ReminderResponse`، `ReminderOccurrenceResponse`، `ReminderFilterParams`، `UpdateReminderLeadTimeRequest`، `ScheduleResponse` |
+| `reminder/domain` | `Reminder`، `ReminderStatus`، `ReminderType` |
+| `reminder/repository` | `ReminderRepository` |
+| `reminder/service` | `ReminderService`، `ReminderDispatchScheduler` |
 | `reminder/mapper` | `ReminderMapper` |
 
-**موجودیت‌ها:** `reminders`، `reminder_actions`.
+**موجودیت‌ها:** `reminders`.
 
-**APIها:** `POST/GET /reminders`، `GET /reminders/today`، `GET/PUT/DELETE /reminders/{id}`،
-`PATCH /reminders/{id}/complete|snooze|dismiss`، `GET /schedule`، `POST /requests/text`،
-`POST /requests/voice`، `GET/PUT/DELETE /drafts/{id}`، `POST /drafts/{id}/confirm`.
+**APIها:** `GET /reminders`، `GET /reminders/today`، `GET /reminders/{id}`،
+`PATCH /reminders/{id}/complete|dismiss|lead-time`، `GET /schedule`.
 
 **وابسته به:** `user` (مالک، تنظیمات زمان پیش‌آگاهی)، `appointment` (ریپازیتوری + mapper برای برنامه و
 همگام‌سازی یادآوری)، `notification` (`NotificationService.notifyReminder`)، `common` (clock، zone،
@@ -174,11 +173,17 @@
 
 **جزئیات پیاده‌سازی قابل توجه:**
 
-- پیش‌نویس یک ردیف `reminders` با `status = DRAFT`، `source = AI_PARSED` و `originalText` است؛ جدول دوم
-  وجود ندارد.
-- `RuleBasedReminderParser` قطعی است: ارقام فارسی/انگلیسی را با نرمال‌سازی تشخیص می‌دهد، یک الگوی زمانی
-  (`ساعت ۸` / `ساعت 08:30`) و `فردا` / `پس‌فردا` را می‌فهمد؛ وقتی زمانی پیدا نشود `remindAt` تهی است و
-  پیش‌نویس تا زمانی که کاربر زمان بدهد قابل تأیید نیست.
+- یادآور فقط از مسیر نوبت ساخته/تغییر/لغو می‌شود: `syncAppointmentReminder` (ثبت و تغییر زمان نوبت)،
+  `cancelAppointmentReminders` (لغو و تکمیل نوبت) و `realignAppointmentReminders` (تغییر تنظیم کلی
+  زمان پیش‌آگاهی). هیچ مسیر دیگری ردیف `reminders` را نمی‌سازد.
+- `appointment_id` اجباری و `source` حذف شده است: هر ردیف دقیقاً به یک نوبت تعلق دارد و نوع آن
+  `APPOINTMENT` است؛ فیلد پیش‌نیازی در نوبت یا پزشک وجود ندارد، پس `PREPARATION` هم حذف شد.
+- زمان یادآور = `startAt − leadTime`، که `leadTime` مقدار اختصاصی همان ردیف (`leadTimeMinutes`) یا
+  تنظیم کلی کاربر است. `DISMISSED`/`COMPLETED` هرگز خودکار دوباره فعال نمی‌شوند؛ فقط `CANCELLED` سیستمی
+  با تغییر بعدی نوبت دوباره ساخته می‌شود.
+- زمان‌بند فقط یادآورهای داخل بازهٔ مجاز تاخیر (`hamyar.reminder.dispatch-max-delay-minutes`، پیش‌فرض ۳۰
+  دقیقه) را ارسال می‌کند و ردیف‌های قدیمی‌تر، شروع‌شده یا لغوشده را `CANCELLED` می‌کند تا پس از ریست سرور
+  پیام کهنه نرود.
 
 ---
 
@@ -314,7 +319,7 @@
 |---|---|---|
 | `common/config` | `OpenApiConfig`، `ApiErrorResponsesCustomizer`، `PasswordConfig`، `SchedulingConfig`، `TimeConfig`، `WebConfig` | beanهایی که ماژول‌های زیادی استفاده می‌کنند؛ `Clock` و `ZoneId` همه‌جا تزریق می‌شوند |
 | `common/exception` | `ApiException` + زیرکلاس‌ها، `ErrorCodes`، `ErrorResponse`، `FieldErrorResponse`، `GlobalExceptionHandler` | یک قرارداد خطا برای کل API |
-| `common/integration` | `SpeechToTextClient`، `NotConfiguredSpeechToTextClient` | توسط `reminder` و `assessment` استفاده می‌شود |
+| `common/integration` | `SpeechToTextClient`، `NotConfiguredSpeechToTextClient` | توسط `appointment` (نوبت‌دهی صوتی) و `assessment` استفاده می‌شود |
 | `common/mapper` | `PageMapper` | تبدیل ایستای `Page` → `PageResponse` |
 | `common/security` | `SecurityConfig`، `JwtAuthenticationFilter`، `JwtSecretGuard`، `ActiveUserDirectory` | تنها سیم‌کشی امنیتی |
 | `common/util` | `Digits` | تبدیل ارقام فارسی/عربی به ASCII |

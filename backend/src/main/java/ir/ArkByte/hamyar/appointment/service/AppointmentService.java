@@ -266,6 +266,7 @@ public class AppointmentService {
         }
         appointment.setStatus(AppointmentStatus.COMPLETED);
         appointmentRepository.save(appointment);
+        reminderService.cancelAppointmentReminders(appointment);
         sessionService.end(appointment, VirtualSessionStatus.COMPLETED);
 
         notificationService.notify(appointment.getPatient(), NotificationType.APPOINTMENT_COMPLETED,

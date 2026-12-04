@@ -5,7 +5,7 @@
 | موضوع | قاعده | محل پیاده‌سازی |
 |---|---|---|
 | آدرس پایه | بدون context path؛ مسیرها همان‌هایی هستند که در ادامه می‌آید | `application.properties` (بدون `server.servlet.context-path`) |
-| نوع محتوا | پیش‌فرض `application/json`؛ سه مسیر multipart (`POST /requests/voice`، `POST /assessments/voice`، `POST /voice-assistant/appointments`) | کنترلرها |
+| نوع محتوا | پیش‌فرض `application/json`؛ دو مسیر multipart (`POST /assessments/voice`، `POST /voice-assistant/appointments`) | کنترلرها |
 | احراز هویت | `Authorization: Bearer <jwt>` **یا** کوکی HttpOnly به نام `hamyar_access_token`؛ هدر اولویت دارد | `JwtAuthenticationFilter` |
 | عمر توکن | ۹۰۰ ثانیه (۱۵ دقیقه) برای دسترسی، ۷ روز برای تمدید | `hamyar.auth.access-token-ttl`، `hamyar.auth.refresh-token-ttl` (`JwtAccessTokenIssuer`، `JwtRefreshTokenIssuer`) |
 | مسیرهای عمومی | endpointهای احراز هویت (به‌جز logout)، `GET /specialties`، سطح عمومی پزشک، جغرافیا، OpenAPI/Swagger، `GET /` | `SecurityConfig.apiSecurity` |
@@ -40,8 +40,7 @@
 | `BookingProposalController` | `/voice-assistant/appointments` | ۶ | Booking Proposals |
 | `ReviewController` | `/appointments`، `/doctors`، `/reviews` | ۳ | Reviews |
 | `SharedSummaryController` | `/doctors/me/appointments` | ۱ | Shared Summaries |
-| `ReminderController` | `/reminders` | ۹ | Reminders |
-| `ReminderDraftController` | `/requests`، `/drafts` | ۶ | Reminder Drafts |
+| `ReminderController` | `/reminders` | ۶ | Reminders |
 | `ScheduleController` | `/schedule` | ۱ | Schedule |
 | `NotificationController` | `/notifications` | ۳ | Notifications |
 | `AssessmentController` | `/assessments` | ۷ | Assessments |
@@ -155,26 +154,26 @@
 
 ---
 
-## ۵.۸ یادآوری‌ها، پیش‌نویس‌ها، برنامه — `reminder/api/*.java`
+## ۵.۸ یادآوری‌ها، برنامه — `reminder/api/*.java`
+
+یادآور دیگر توسط کاربر ساخته نمی‌شود: با ثبت نوبت (یا تغییر زمانش) به‌صورت خودکار ساخته و فعال می‌شود،
+زمانش `شروع نوبت − مدت تنظیم‌شده` است و با لغو نوبت لغو می‌شود. تنها ویرایش کاربر، تعیین زمان اختصاصی
+همان یادآور و خاموش‌کردن اعلان آن است.
 
 | متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
 |---|---|---|---|---|---|---|
-| `POST /reminders` | ساخت یادآوری `CONFIRMED` با `source=USER` | هر نقش | `CreateReminderRequest` | `ReminderResponse` | ۲۰۱ | ۴۰۴، ۴۲۲ `BIZ-010` زمان گذشته |
-| `GET /reminders` | یادآوری‌های واقعی خود (پیش‌نویس/رد‌شده حذف می‌شوند) | هر نقش | `ReminderFilterParams` (`status`,`type`,`from`,`to`) + pageable | `PageResponse<ReminderResponse>` | ۲۰۰ | ۴۲۲ `VAL-010` اگر `from` بعد از `to` باشد |
+| `GET /reminders` | یادآوری‌های نوبت‌های خود با فیلتر `status`/`type`/`from`/`to` | هر نقش | `ReminderFilterParams` + pageable | `PageResponse<ReminderResponse>` | ۲۰۰ | ۴۲۲ `VAL-010` اگر `from` بعد از `to` باشد |
 | `GET /reminders/today` | وقوع‌های روز محلی | هر نقش | — | `List<ReminderOccurrenceResponse>` | ۲۰۰ | ۴۰۱ |
 | `GET /reminders/{id}` | یک یادآوری خود | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴ |
-| `PUT /reminders/{id}` | جایگزینی عنوان/توضیح/remindAt/نوع | مالک | `UpdateReminderRequest` | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` پیش‌نویس/حالت نهایی، ۴۲۲ گذشته |
-| `PATCH /reminders/{id}/complete` | `COMPLETED` + اکشن `DONE` | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
-| `PATCH /reminders/{id}/snooze` | جابه‌جایی ۱ تا ۱۴۴۰ دقیقه (پیش‌فرض ۱۰) | مالک | `SnoozeReminderRequest` اختیاری | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
-| `PATCH /reminders/{id}/dismiss` | `CANCELLED` + اکشن `DISMISS` | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
-| `DELETE /reminders/{id}` | حذف سخت (+ اکشن‌های cascade) | مالک | — | — | ۲۰۴ | ۴۰۴ |
-| `POST /requests/text` | تحلیل متن به `DRAFT` ماندگار | هر نقش | `TextReminderRequest{text}` | `DraftReminderResponse` | ۲۰۱ | ۴۲۲ `BIZ-010` |
-| `POST /requests/voice` | تبدیل گفتار سپس پیش‌نویس | هر نقش | `audio` | `VoiceDraftResponse` | ۲۰۱ | ۴۱۳، ۴۱۵، ۴۲۲، **۵۰۳ `SRV-002`** |
-| `GET /drafts/{id}` | یک پیش‌نویس | مالک | — | `DraftReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ |
-| `PUT /drafts/{id}` | ویرایش پیش از تأیید | مالک | `UpdateDraftRequest` | `DraftReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹، ۴۲۲ |
-| `POST /drafts/{id}/confirm` | تبدیل پیش‌نویس به یادآوری واقعی | مالک | — | `ReminderResponse` | ۲۰۱ | ۴۰۴، ۴۰۹، ۴۲۲ زمان ندارد/گذشته |
-| `DELETE /drafts/{id}` | رد نرم (برای کیفیت parser نگه داشته می‌شود) | مالک | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ |
+| `PATCH /reminders/{id}/complete` | `COMPLETED` + اکشن `DONE`؛ پس از آن هیچ تغییری دوباره فعالش نمی‌کند | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `PATCH /reminders/{id}/dismiss` | خاموش‌کردن اعلان پیش از نوبت: `DISMISSED` + اکشن `DISMISS`؛ فقط `CONFIRMED` | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `PATCH /reminders/{id}/lead-time` | زمان اختصاصی همان یادآور: `remindAt = startAt − minutes`، پاک‌شدن `notificationSentAt`، بازگشت `DISMISSED` به `CONFIRMED` | مالک | `UpdateReminderLeadTimeRequest{minutes}` | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` یادآوری لغو/تکمیل‌شده، ۴۲۲ `VAL-010` خارج از محدوده (۵…۱۴۴۰) یا `BIZ-010` زمان گذشته / نوبت شروع‌شده یا لغوشده |
 | `GET /schedule` | یک روز محلی: یادآوری‌ها + نوبت‌های لغونشده | هر نقش | `date` (`YYYY-MM-DD`، پیش‌فرض امروز) | `ScheduleResponse` | ۲۰۰ | ۴۰۱ |
+
+`ReminderResponse` و `ReminderOccurrenceResponse` علاوه بر زمان یادآور، `appointmentStartAt`،
+`leadTimeMinutes` مؤثر و `leadTimeCustomized` را برمی‌گردانند تا صفحهٔ یادآوری‌ها بدون درخواست اضافه کار
+کند. نبود `leadTimeMinutes` اختصاصی یعنی «از تنظیم کلی کاربر پیروی کن» و همان ردیف‌ها با تغییر
+`PUT /users/me/preferences` دوباره محاسبه می‌شوند.
 
 ---
 
@@ -235,8 +234,8 @@
 این جدول کوتاه‌ترین مسیر از یک URL تا SQLی است که آن را سرو می‌کند. `AR` = `AppointmentRepository`،
 `ASR` = `AiAssessmentRepository`، `AVR` = `AvailabilitySlotRepository`، `BPR` =
 `BookingProposalRepository`، `DR` = `DoctorRepository`، `DRR` = `DoctorReviewRepository`، `NR` =
-`NotificationRepository`، `RTR` = `RefreshTokenRepository`، `REMR` = `ReminderRepository`، `RAR` =
-`ReminderActionRepository`، `UPR` = `UserPreferenceRepository`، `UR` = `UserRepository`، `VSR` =
+`NotificationRepository`، `RTR` = `RefreshTokenRepository`، `REMR` = `ReminderRepository`،
+`UPR` = `UserPreferenceRepository`، `UR` = `UserRepository`، `VSR` =
 `VirtualSessionRepository`.
 
 | گروه endpoint | متد کنترلر | متد سرویس | ریپازیتوری‌ها | موجودیت‌های درگیر |
@@ -249,16 +248,16 @@
 | `/auth/logout` | `logout` | `AuthService.logout` | `RTR` | `refresh_tokens` |
 | `/users/me*` | `profile`، `updateProfile`، `changePassword`، `deleteAccount`، `preferences`، `updatePreferences`، `dataExport` | `UserService.*` | `UR`، `UPR`، `RTR`، `DR`، `REMR`، `AR`، `ASR`، `BPR`، `NR` | `users`، `user_preferences`، `refresh_tokens`، + خواندن `reminders`، `appointments`، `ai_assessments`، `booking_proposals`، `notifications` |
 | `/specialties` | `list` | `SpecialtyService.list` | `SpecialtyRepository` | `specialties` |
-| `/doctors` (جست‌وجو) | `search` | `DoctorService.search` | `DR.searchVerified`، `DRR.summarizeApproved` | `doctors`، `users`، `specialties`، `addresses`، `cities`، `provinces`، `availability_slots` (EXISTS) |
+| `/doctors` (جست‌وجو) | `search` | `DoctorService.search` | `DR.findAll(DoctorSpecifications.verified)`، `DRR.summarizeApproved` | `doctors`، `users`، `specialties`، `addresses`، `cities`، `provinces`، `availability_slots` (EXISTS) |
 | `/doctors/nearby` | `nearby` | `DoctorService.nearby` | `DR.findNearbyVerified` | همان بالا |
 | `/doctors/{id}` | `publicProfile` | `DoctorService.publicProfile` | `DR.findByIdAndVerificationStatus`، `DRR.summarizeApproved` | `doctors`، `users`، `specialties` |
 | `/doctors/me/profile` | `ownProfile`، `updateOwnProfile` | `DoctorService.*` | `DR.findByUserId`، `SpecialtyRepository`، `DRR` | `doctors`، `addresses` |
-| `/doctors/me/appointments` | `ownAppointments` | `AppointmentService.listForDoctor` | `DR.findByUserId`، `AR.findDoctorAppointments` | `appointments`، `users`، `doctors`، `availability_slots` |
+| `/doctors/me/appointments` | `ownAppointments` | `AppointmentService.listForDoctor` | `DR.findByUserId`، `AR.findAll(AppointmentSpecifications.heldByDoctor)` | `appointments`، `users`، `doctors`، `availability_slots` |
 | `/doctors/me/slots*` | `create`، `bulkCreate`، `listOwnSlots`، `update`، `delete` | `AvailabilitySlotService.*` | `DR`، `AVR`، `AR.existsBySlotId*` | `availability_slots`، `appointments` |
 | `/doctors/{id}/slots`، `/next-available` | `publicSlots`، `nextAvailable` | `AvailabilitySlotService.*` | `DR`، `AVR`، `AR` | `availability_slots` |
 | `/appointments/preview` | `preview` | `AppointmentService.preview` | `AVR.findById`، `UPR.findByUserId` | `availability_slots`، `user_preferences` |
 | `POST /appointments` | `book` | `AppointmentService.book` | `AVR.findByIdForUpdate`، `AR.existsPatientOverlap`، `ASR`، `AR.save`، `VSR`، `REMR` | `appointments`، `virtual_sessions`، `reminders`، `notifications` |
-| `GET /appointments`، `/appointments/{id}` | `listOwn`، `get` | `AppointmentService.*` | `AR.findPatientAppointments`، `AR.findByIdForParty` | `appointments` |
+| `GET /appointments`، `/appointments/{id}` | `listOwn`، `get` | `AppointmentService.*` | `AR.findAll(AppointmentSpecifications.ownedBy)`، `AR.findByIdForParty` | `appointments` |
 | `/appointments/{id}/reschedule` | `reschedule` | `AppointmentService.reschedule` | `AR.findByIdForParty`، `AVR.findByIdForUpdate`، `AR.save`، `REMR`، `VSR` | `appointments`، `reminders`، `virtual_sessions` |
 | `/appointments/{id}/cancel` | `cancel` | `AppointmentService.cancel` | `AR`، `REMR`، `VSR`، `AVR` (آزادسازی اتاق) | `appointments`، `reminders`، `virtual_sessions`، `availability_slots` |
 | `/appointments/{id}/complete` | `complete` | `AppointmentService.complete` | `AR.findByIdAndDoctorUserId`، `VSR` | `appointments`، `virtual_sessions`، `notifications` |
@@ -269,9 +268,8 @@
 | `/appointments/{id}/review`، `/reviews/{id}` | `create`، `delete` | `ReviewService.*` | `AR.findByIdAndPatientId`، `DRR`، `UR` | `doctor_reviews` |
 | `/doctors/{id}/reviews` | `listForDoctor` | `ReviewService.listForDoctor` | `DR`، `DRR.findApprovedByDoctor` | `doctor_reviews` |
 | `/doctors/me/appointments/{id}/patient-summary` | `patientSummary` | `SharedSummaryService.patientSummary` | `AR.findByIdAndDoctorUserId` | `appointments`، `ai_assessments` |
-| `/reminders*` | `create`، `list`، `today`، `get`، `update`، `complete`، `snooze`، `dismiss`، `delete` | `ReminderService.*` | `REMR`، `RAR`، `UR`، `UPR` | `reminders`، `reminder_actions` |
-| `/requests/*`، `/drafts/*` | `createFromText`، `createFromAudio`، `get`، `update`، `confirm`، `reject` | `ReminderDraftService.*` | `REMR`، `UR` | `reminders` |
-| `/schedule` | `schedule` | `ReminderService.schedule` | `REMR.findRelevantForDay`، `AR.findPatientAppointments` | `reminders`، `appointments` |
+| `/reminders*` | `list`، `today`، `get`، `complete`، `dismiss`، `setLeadTime` | `ReminderService.*` | `REMR`، `UPR`، `AR` | `reminders` |
+| `/schedule` | `schedule` | `ReminderService.schedule` | `REMR.findRelevantForDay`، `AR.findAll(AppointmentSpecifications.ownedBy)` | `reminders`، `appointments` |
 | `/notifications*` | `feed`، `markRead`، `markAllRead` | `NotificationService.*` | `NR` | `notifications` |
 | `/assessments*` | `create`، `createFromAudio`، `history`، `get`، `book`، `feedback`، `delete` | `AssessmentService.*` | `ASR`، `UR`، `SpecialtyRepository`، `BPR` (از طریق `BookingProposalService`) | `ai_assessments`، `booking_proposals` |
 | `/admin/*` | ۹ هندلر | `AdminService.*` | `DR`، `UR`، `SpecialtyRepository`، `DRR` | `doctors`، `users`، `specialties`، `doctor_reviews`، `notifications` |
@@ -322,8 +320,9 @@
 2. `DoctorService.search` مقدار `date` را به بازهٔ `[dayStart, dayEnd)` در `Asia/Tehran` تبدیل می‌کند،
    `name` را trim، `district` را با `Address.keyOf` نرمال و `ConsultationType` را با `SlotTypes.of` به
    `SlotSessionType` map می‌کند.
-3. `DoctorRepository.searchVerified` یک کوئری JPQL با `@EntityGraph` روی
-   `user, specialty, address, address.city, address.city.province` اجرا می‌کند.
+3. `DoctorRepository.findAll(DoctorSpecifications.verified(...))` یک کوئری Criteria با `@EntityGraph` روی
+   `user, specialty, address, address.city, address.city.province` اجرا می‌کند؛ هر فیلتر اختیاری که مقدار
+   نداشته باشد به کوئری اضافه نمی‌شود.
 4. برای هر پزشک، `DoctorService.toProfile` متد `DoctorReviewRepository.summarizeApproved` را صدا می‌زند
    (یک کوئری aggregate برای هر ردیف — نکتهٔ N+1 در
    [15-architectural-evaluation.md](15-architectural-evaluation.md)).
@@ -334,9 +333,8 @@
 1. `ReminderController.complete` → `ReminderService.complete` (`@Transactional`).
 2. `ReminderRepository.findByIdAndUserId` (مالکیت در کوئری، در غیر این صورت ۴۰۴).
 3. `requireConfirmed` → `409 BIZ-004` برای هر حالت دیگر.
-4. `ReminderActionRepository.save(new ReminderAction(reminder, user, DONE))`.
-5. `reminder.setStatus(COMPLETED)`، `setCompletedAt(now)`، `save`.
-6. `ReminderMapper.toResponse(reminder, now)` → `ReminderResponse`.
+4. `reminder.setStatus(COMPLETED)`، `setCompletedAt(now)`، `save`.
+5. `ReminderMapper.toResponse(reminder, now)` → `ReminderResponse`.
 
 ## ۵.۱۵ نکات و اختلاف‌های سطح endpoint
 

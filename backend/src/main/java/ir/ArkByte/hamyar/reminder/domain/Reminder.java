@@ -25,7 +25,12 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Reminder owned by a user, including unconfirmed AI drafts; table {@code reminders}.
+ * Reminder of one doctor appointment, owned by the patient; table {@code reminders}.
+ *
+ * <p>A reminder is never created by the user: the booking flow creates it, re-times it whenever the
+ * appointment moves and cancels it with the appointment. It fires at {@code startAt - leadTime},
+ * where the lead time is the reminder's own value or, when that is {@code null}, the user's
+ * preference.</p>
  */
 @Entity
 @Table(name = "reminders")
@@ -43,8 +48,9 @@ public class Reminder {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE CASCADE
-    @JoinColumn(name = "appointment_id")
+    @NotNull
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) // DB: ON DELETE CASCADE
+    @JoinColumn(name = "appointment_id", nullable = false)
     private Appointment appointment;
 
     @NotBlank
@@ -55,23 +61,25 @@ public class Reminder {
     @Column(name = "description", columnDefinition = "text")
     private String description;
 
-    @Column(name = "remind_at")                        // NULL only for unconfirmed AI drafts
+    @NotNull
+    @Column(name = "remind_at", nullable = false)
     private Instant remindAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "type", nullable = false, length = 20)
-    private ReminderType reminderType = ReminderType.PREPARATION;      // DB default PREPARATION
+    private ReminderType reminderType = ReminderType.APPOINTMENT;      // DB default APPOINTMENT
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 15)
-    private ReminderStatus status = ReminderStatus.CONFIRMED;           // DB default CONFIRMED
+    private ReminderStatus status = ReminderStatus.CONFIRMED;          // DB default CONFIRMED
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "source", nullable = false, length = 15)
-    private ReminderSource source = ReminderSource.USER;                // v3 domain replaces MANUAL
-
-    @Column(name = "original_text", columnDefinition = "text")
-    private String originalText;
+    /**
+     * Minutes before the appointment at which this reminder fires. {@code null} means "use the
+     * user's own {@code reminderLeadTimeMinutes}", which is also what a later change of that
+     * preference realigns.
+     */
+    @Column(name = "lead_time_minutes")
+    private Integer leadTimeMinutes;
 
     /**
      * When the due notification of the current occurrence went out; {@code null} means "not sent
@@ -123,39 +131,13 @@ public class Reminder {
         return "Reminder{id=" + id + ", title=" + title + ", status=" + status + "}";
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     /** Records that the notification of the current occurrence has been dispatched. */
     public void markNotificationSent(Instant sentAt) {
         this.notificationSentAt = sentAt;
     }
 
-    /** Re-arms the reminder after its occurrence moved (edit, snooze, reschedule). */
+    /** Re-arms the reminder after its occurrence moved (reschedule or a new lead time). */
     public void clearNotificationSent() {
         this.notificationSentAt = null;
     }
-
-
-
-
-
-
-
 }

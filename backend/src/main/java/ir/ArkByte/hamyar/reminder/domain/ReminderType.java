@@ -1,18 +1,12 @@
 package ir.ArkByte.hamyar.reminder.domain;
 
 /**
- * Category of a reminder. The product knows exactly two kinds:
+ * Category of a reminder.
  *
- * <ul>
- *   <li>{@link #APPOINTMENT} - a reminder tied to a doctor appointment;</li>
- *   <li>{@link #PREPARATION} - what the patient must do before a visit or a test (fasting,
- *       documents, pausing or taking medication, ...).</li>
- * </ul>
- *
- * <p>There is deliberately no medication, daily or general category: a reminder always serves a
- * medical appointment.</p>
+ * <p>A reminder always belongs to a doctor appointment, so {@link #APPOINTMENT} is the only value.
+ * There is no {@code PREPARATION} kind: neither the appointment nor the doctor profile carries a
+ * prerequisite (fasting, documents, medication) that the automatic flow could schedule.</p>
  */
 public enum ReminderType {
-    APPOINTMENT,
-    PREPARATION
+    APPOINTMENT
 }

@@ -18,8 +18,7 @@ import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.RegisterRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
-import ir.ArkByte.hamyar.reminder.api.dto.CreateReminderRequest;
-import ir.ArkByte.hamyar.reminder.domain.ReminderType;
+import ir.ArkByte.hamyar.reminder.api.dto.UpdateReminderLeadTimeRequest;
 import ir.ArkByte.hamyar.user.api.dto.UpdatePreferencesRequest;
 import ir.ArkByte.hamyar.user.domain.FontSize;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -31,7 +30,6 @@ import jakarta.validation.Validator;
 class DtoValidationTest {
 
     private static final Instant FUTURE = Instant.parse("2099-01-01T10:00:00Z");
-    private static final Instant PAST = Instant.parse("2000-01-01T10:00:00Z");
 
     private static Validator validator;
 
@@ -87,11 +85,15 @@ class DtoValidationTest {
     }
 
     @Test
-    void reminderRequiresTitleTypeAndFutureTime() {
-        assertTrue(valid(reminder("ناشتا بودن", ReminderType.PREPARATION, FUTURE)));
-        assertFalse(valid(reminder("   ", ReminderType.PREPARATION, FUTURE)));
-        assertFalse(valid(reminder("ناشتا بودن", null, FUTURE)));
-        assertFalse(valid(reminder("ناشتا بودن", ReminderType.PREPARATION, PAST)));
+    void reminderLeadTimeRequestMustStayInsideThePreferenceRange() {
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(null)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(4)));
+        assertTrue(valid(new UpdateReminderLeadTimeRequest(
+                UserPreference.MIN_REMINDER_LEAD_TIME_MINUTES)));
+        assertTrue(valid(new UpdateReminderLeadTimeRequest(120)));
+        assertTrue(valid(new UpdateReminderLeadTimeRequest(
+                UserPreference.MAX_REMINDER_LEAD_TIME_MINUTES)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(1441)));
     }
 
     @Test
@@ -165,10 +167,6 @@ class DtoValidationTest {
         return new DoctorRegisterRequest("doctor@example.com", "Secret1234", "دکتر مریم احمدی",
                 "0012345678", "09121234567", LocalDate.of(1980, 5, 5), 4, "LIC-123", "bio",
                 "Tehran", latitude, longitude, null, "signup-token");
-    }
-
-    private static CreateReminderRequest reminder(String title, ReminderType type, Instant remindAt) {
-        return new CreateReminderRequest(title, "قبل از آزمایش", remindAt, type);
     }
 
     private static UpdatePreferencesRequest preferences(Integer leadTimeMinutes) {

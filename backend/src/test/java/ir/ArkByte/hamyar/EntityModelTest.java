@@ -33,7 +33,6 @@ class EntityModelTest {
             "appointments",
             "booking_proposals",
             "reminders",
-            "reminder_actions",
             "notifications",
             "ai_assessments",
             "doctor_reviews",
@@ -64,9 +63,9 @@ class EntityModelTest {
             tables.add(table.name());
         }
 
-        // 21 ERD-v3 tables (family contacts removed) + the three geography tables.
-        assertEquals(24, entityClasses.size(), "expected exactly 24 @Entity classes, found: " + entityClasses);
+        // 20 ERD-v3 tables (family contacts and reminder actions removed) + the three geography tables.
+        assertEquals(23, entityClasses.size(), "expected exactly 23 @Entity classes, found: " + entityClasses);
         assertEquals(new TreeSet<>(EXPECTED_TABLES), tables);
-        assertEquals(24, new HashSet<>(tables).size(), "duplicate @Table names found");
+        assertEquals(23, new HashSet<>(tables).size(), "duplicate @Table names found");
     }
 }

@@ -449,7 +449,7 @@ Redis را — فهرست ایرادهای تأییدشده در فصل ۱۵.
 
 | منبع | کوئری مقید |
 |---|---|
-| یادآوری / پیش‌نویس | `ReminderRepository.findByIdAndUserId` |
+| یادآوری | `ReminderRepository.findByIdAndUserId` |
 | نوبت (هر دو طرف) | `AppointmentRepository.findByIdForParty(id, userId)` |
 | نوبت (فقط بیمار) | `findByIdAndPatientId` |
 | نوبت (فقط پزشک) | `findByIdAndDoctorUserId` |

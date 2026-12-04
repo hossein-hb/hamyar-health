@@ -122,7 +122,6 @@ mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نم�
 | `appointment/service/BookingProposalService` | چرخهٔ عمر پیش‌نویس و تأیید |
 | `appointment/service/SharedSummaryService` | دروازهٔ رضایت برای اشتراک خلاصه با پزشک |
 | `assessment/service/AssessmentService` | رد اضطراری، مالکیت، رزرو از ارزیابی |
-| `reminder/service/ReminderDraftService` و `RuleBasedReminderParser` | تحلیل زبان طبیعی و ارتقای پیش‌نویس |
 | `location/service/LocationService`، `AddressService` | فیلتر فاصله، فهرست مناطق، upsert آدرس |
 | `audit/service/AuditService` | تشخیص dialect و انتساب عامل |
 
