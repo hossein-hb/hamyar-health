@@ -86,7 +86,7 @@ sequenceDiagram
 | `spring.datasource.password` | `${DB_PASSWORD}` | بدون پیش‌فرض |
 | `spring.flyway.enabled` | `true` | مهاجرت‌ها در هر شروع اجرا می‌شوند |
 | `logging.level.ir.ArkByte.hamyar` | `INFO` | |
-| `spring.jpa.hibernate.ddl-auto` | `validate` **سپس** `update` (تکراری) | مقدار مؤثر: **`update`** |
+| `spring.jpa.hibernate.ddl-auto` | `validate` | Hibernate فقط اسکیما را اعتبارسنجی می‌کند؛ Flyway تغییر می‌دهد |
 | `spring.jpa.open-in-view` | `false` | mapperها به `@EntityGraph` تکیه دارند |
 | `spring.data.web.pageable.max-page-size` | `100` | |
 | `spring.data.web.pageable.default-page-size` | `20` | |
@@ -96,7 +96,7 @@ sequenceDiagram
 | `hamyar.cors.allow-credentials` | `true` | `SecurityConfig` در برابر `*` همراه credentials خطا می‌دهد |
 | `hamyar.time-zone` | `Asia/Tehran` | bean `ZoneId`؛ روزهای تقویمی، تولید اسلات |
 | `spring.data.redis.host/port/password/database` | `${REDIS_*}` | بدون پیش‌فرض |
-| `spring.jpa.show-sql` | `true` (خط آخر) | لاگ SQL به‌طور پیش‌فرض روشن است |
+| `spring.jpa.show-sql` | فقط `dev=true`؛ `prod=false` | در تنظیمات مشترک خاموش است |
 | `hamyar.auth.jwt-secret` | `${HAMYAR_AUTH_JWT_SECRET}` | در dev تهی مجاز، در prod کشنده |
 | `server.error.include-message` | `never` | بدنه‌های خطا فقط از advice می‌آیند |
 | `server.error.include-stacktrace` | `never` | |
@@ -137,38 +137,27 @@ propertyهایی که با `@Value` خوانده می‌شوند اما در `ap
 یک وابستگی چرخه‌ای تصادفی در راه‌اندازی سریع شکست می‌خورد، نه اینکه بی‌صدا با تزریق فیلد حل شود.
 
 ## ۱۰.۵ پروفایل‌ها: چه هست و چه نیست
-
-- فقط `src/main/resources/application.properties` وجود دارد. هیچ `application-dev.properties`،
-  `application-prod.properties` یا `application-test.properties` نیست (ماژول تست فایل
-  `src/test/resources/application.properties` خودش را دارد که در classpath تست جای فایل اصلی را می‌گیرد).
-- بنابراین `spring.profiles.default=dev` پروفایلی به نام `dev` را فعال می‌کند که **فایل property ندارد**.
-  تنها اثرش روی beanهای `@Profile` است:
+- فایل‌های `application.properties`، `application-dev.properties` و `application-prod.properties` در
+  `src/main/resources` وجود دارند. فایل `src/test/resources/application.properties` در classpath تست جایگزین
+  فایل پایه می‌شود و H2 را با `create-drop` و Flyway خاموش پیکربندی می‌کند.
+- `spring.profiles.default=dev` تنظیمات `dev` را به‌صورت پیش‌فرض فعال می‌کند، از جمله `show-sql=true`:
   - `LoggingEmailNotificationSender` با `@Profile("!prod")` → در `dev` و در اجرای پیش‌فرض فعال است.
   - `JwtSecretGuard` با `@Profile("prod")` → غیرفعال است مگر `-Dspring.profiles.active=prod` (یا
     `SPRING_PROFILES_ACTIVE=prod`) داده شود.
-- اجرا با `--spring.profiles.active=prod` سه چیز را تغییر می‌دهد: stub ایمیل لاگ حذف می‌شود (فقط آداپتور
-  SMTP)، نگهبان کلید JWT روی کلید ضعیف کشنده می‌شود، و **هیچ property مخصوص production بار نمی‌شود** —
-  همان URLها، لاگ SQL و `ddl-auto` اعمال می‌شوند.
+- فعال‌سازی production با `--spring.profiles.active=prod`، تنظیم SMTP را بارگذاری و بررسی کلید JWT را فعال
+  می‌کند؛ `application-prod.properties` نیز `ddl-auto=validate` و `show-sql=false` را صریحاً اعمال می‌کند.
 
 ## ۱۰.۶ ایرادهای پیکربندی که باید بدانید
 
 این‌ها از خود فایل تأیید شده‌اند، نه سلیقهٔ سبک‌نویسی:
 
-1. **`spring.jpa.hibernate.ddl-auto` دو بار اعلان شده است** (`validate` سپس `update`). مقدار آخر برنده
-   است، پس Hibernate در راه‌اندازی **اسکیما را تغییر می‌دهد** در حالی که Flyway هم مالک آن است. روی
-   PostgreSQL این می‌تواند ستون/ایندکس‌هایی اضافه کند که Flyway هرگز ثبت نکرده؛ کامنت فایل خلاف این را
-   می‌گوید.
-2. **`spring.jpa.show-sql=true`** در انتهای فایل روشن شده است، پس لاگ SQL برای همهٔ محیط‌ها فعال است و
-   هیچ پروفایلی آن را خاموش نمی‌کند.
-3. **`hamyar.cors.allowed-origin` دو بار اعلان شده است**؛ اعلان دوم پیش‌فرض ندارد، پس fallback
+1. **`hamyar.cors.allowed-origin` دو بار اعلان شده است**؛ اعلان دوم پیش‌فرض ندارد، پس fallback
    localhost مرده است و برنامه بدون `HAMYAR_CORS_ALLOWED_ORIGIN` بالا نمی‌آید.
-4. **`spring.mail.host` سخت‌کد** به `smtp.gmail.com` است. هر ارائه‌دهندهٔ دیگر به بازنویسی محیطی
+2. **`spring.mail.host` سخت‌کد** به `smtp.gmail.com` است. هر ارائه‌دهندهٔ دیگر به بازنویسی محیطی
    (`SPRING_MAIL_HOST`) نیاز دارد و منطق STARTTLS در `MailConfig` به پورت ۵۸۷ گره خورده است.
-5. **هیچ فایل property مخصوص پروفایل نیست** در حالی که `spring.profiles.default=dev` وجود دارد و کد روی
-   `prod` شاخه می‌زند — سازوکار پروفایل نیمه‌سیم‌کشی شده است (§۱۰.۵).
-6. **`server.port` تنظیم نشده**، پس پیش‌فرض ۸۰۸۰ اعمال می‌شود و باید به‌ازای محیط بازنویسی شود (مثلاً
+3. **`server.port` تنظیم نشده**، پس پیش‌فرض ۸۰۸۰ اعمال می‌شود و باید به‌ازای محیط بازنویسی شود (مثلاً
    `--server.port=`).
-7. **بدون Actuator**، پس هیچ endpoint سلامت برای probe آمادگی دیتابیس، Redis یا ایمیل وجود ندارد.
+4. **بدون Actuator**، پس هیچ endpoint سلامت برای probe آمادگی دیتابیس، Redis یا ایمیل وجود ندارد.
 
 ## ۱۰.۷ اجرای محلی
 
