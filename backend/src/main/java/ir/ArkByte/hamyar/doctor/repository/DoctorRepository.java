@@ -83,7 +83,9 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long>,
                and d.latitude is not null
                and d.longitude is not null
                and d.latitude between :minLat and :maxLat
-               and d.longitude between :minLng and :maxLng
+                 and ((:minLng <= :maxLng and d.longitude between :minLng and :maxLng)
+                  or (:minLng > :maxLng and
+                    (d.longitude >= :minLng or d.longitude <= :maxLng)))
                and exists (
                         select s.id
                           from AvailabilitySlot s
@@ -108,5 +110,5 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long>,
                                     @Param("minLng") BigDecimal minLng,
                                     @Param("maxLng") BigDecimal maxLng,
                                     @Param("radiusKm") Double radiusKm,
-                                    @Param("now") Instant now);
+                                    @Param("now") Instant now, Pageable pageable);
 }

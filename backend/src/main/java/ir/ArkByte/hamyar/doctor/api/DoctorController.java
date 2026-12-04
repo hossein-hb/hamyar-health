@@ -79,11 +79,12 @@ public class DoctorController {
                     or `BOTH` slot, within `radiusKm` of the point, sorted by `distanceKm`.
 
                     `lat` and `lng` are required together; `radiusKm` defaults to 10 and is capped
-                    at 100. Public: no access token required.
+                    at 100. The response includes at most 50 doctors, nearest first. Public: no
+                    access token required.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200",
-                    description = "Matching doctors, nearest first; an empty array when none is "
+                    description = "Up to 50 matching doctors, nearest first; an empty array when none is "
                             + "in range."),
             @ApiResponse(responseCode = "422", description = "`BIZ-010` the coordinates are "
                     + "missing or out of range.")

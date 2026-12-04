@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +47,7 @@ import ir.ArkByte.hamyar.location.service.AddressService;
 public class DoctorService {
 
     private static final double EARTH_RADIUS_KM = 6371;
-    private static final double KM_PER_DEGREE = 111.32;
+    static final int MAX_NEARBY_RESULTS = 50;
     private static final int DEFAULT_RADIUS_KM = 10;
     private static final int MAX_RADIUS_KM = 100;
 
@@ -117,16 +118,21 @@ public class DoctorService {
             throw new BusinessRuleViolationException("شعاع جست‌وجو باید بین ۱ و ۱۰۰ کیلومتر باشد");
         }
 
-        double latitudeDelta = radiusKm / KM_PER_DEGREE;
-        double longitudeDelta = radiusKm
-                / (KM_PER_DEGREE * Math.max(Math.cos(Math.toRadians(latitude)), 0.01));
+        double angularRadius = radiusKm / EARTH_RADIUS_KM;
+        double latitudeDelta = Math.toDegrees(angularRadius);
+        double minLatitude = Math.max(latitude - latitudeDelta, -90);
+        double maxLatitude = Math.min(latitude + latitudeDelta, 90);
+        boolean allLongitudes = minLatitude <= -90 || maxLatitude >= 90;
+        double longitudeDelta = allLongitudes ? 180 : Math.toDegrees(Math.asin(
+            Math.sin(angularRadius) / Math.cos(Math.toRadians(latitude))));
+        BigDecimal minLongitude = allLongitudes ? BigDecimal.valueOf(-180)
+            : floorDegrees(wrapLongitude(longitude - longitudeDelta));
+        BigDecimal maxLongitude = allLongitudes ? BigDecimal.valueOf(180)
+            : ceilDegrees(wrapLongitude(longitude + longitudeDelta));
 
         List<Doctor> doctors = doctorRepository.findNearbyVerified(latitude, longitude,
-                degrees(Math.max(latitude - latitudeDelta, -90)),
-                degrees(Math.min(latitude + latitudeDelta, 90)),
-                degrees(Math.max(longitude - longitudeDelta, -180)),
-                degrees(Math.min(longitude + longitudeDelta, 180)),
-                (double) radiusKm, clock.instant());
+            floorDegrees(minLatitude), ceilDegrees(maxLatitude), minLongitude, maxLongitude,
+            (double) radiusKm, clock.instant(), PageRequest.of(0, MAX_NEARBY_RESULTS));
 
         Map<Long, Rating> ratings = ratingsFor(doctors);
         return doctors.stream()
@@ -195,8 +201,22 @@ public class DoctorService {
         return doctorMapper.toProfile(doctor, rating.average(), rating.count(), distanceKm);
     }
 
-    private static BigDecimal degrees(double value) {
-        return BigDecimal.valueOf(value).setScale(6, RoundingMode.HALF_UP);
+    private static BigDecimal floorDegrees(double value) {
+        return BigDecimal.valueOf(value).setScale(6, RoundingMode.FLOOR);
+    }
+
+    private static BigDecimal ceilDegrees(double value) {
+        return BigDecimal.valueOf(value).setScale(6, RoundingMode.CEILING);
+    }
+
+    private static double wrapLongitude(double longitude) {
+        if (longitude > 180) {
+            return longitude - 360;
+        }
+        if (longitude < -180) {
+            return longitude + 360;
+        }
+        return longitude;
     }
 
     /** Great-circle distance in kilometres, rounded to one decimal for the response. */

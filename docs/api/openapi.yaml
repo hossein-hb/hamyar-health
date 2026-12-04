@@ -18075,7 +18075,8 @@ paths:
         or `BOTH` slot, within `radiusKm` of the point, sorted by `distanceKm`.
 
         `lat` and `lng` are required together; `radiusKm` defaults to 10 and is capped
-        at 100. Public: no access token required.
+        at 100. The response includes at most 50 doctors, nearest first. Public: no
+        access token required.
       operationId: findNearbyDoctors
       parameters:
       - name: params
