@@ -42,12 +42,12 @@ services:
       redis:
         condition: service_healthy
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/hamyar
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-hamyar_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
-      HAMYAR_CORS_ALLOWED_ORIGIN: http://localhost:3000
-      HAMYAR_AUTH_JWT_SECRET: ${HAMYAR_AUTH_JWT_SECRET:-local-only-change-this-secret-before-deploying-1234}
+      HAMYAR_CORS_ALLOWED_ORIGIN: ${HAMYAR_CORS_ALLOWED_ORIGIN:-http://localhost:3000}
+      HAMYAR_AUTH_JWT_SECRET: ${HAMYAR_AUTH_JWT_SECRET:?Set HAMYAR_AUTH_JWT_SECRET in .env}
       REDIS_HOST: redis
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ""

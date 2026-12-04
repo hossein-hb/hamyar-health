@@ -1594,7 +1594,7 @@ paths:
       summary: Read the UI preferences
       description: |
         Returns the accessibility and reminder preferences of the caller. The defaults
-        are created on the first read.
+        If no preference row exists, defaults are returned without persisting them; PUT creates the row.
 
         Any authenticated role.
       operationId: getPreferences
@@ -8826,6 +8826,26 @@ paths:
                           type: string
                           description: Why the value was rejected.
                           example: must be a future date
+  /auth/csrf:
+    get:
+      tags:
+      - Authentication
+      summary: Get a CSRF token
+      description: Returns a token to send in `X-XSRF-TOKEN` on every state-changing request.
+      operationId: getCsrfToken
+      responses:
+        "200":
+          description: CSRF token issued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                properties:
+                  token:
+                    type: string
+                    description: Value required in the `X-XSRF-TOKEN` request header.
   /auth/refresh:
     post:
       tags:

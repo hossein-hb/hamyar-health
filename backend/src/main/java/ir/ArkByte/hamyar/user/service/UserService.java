@@ -137,7 +137,7 @@ public class UserService {
         accessTokenStore.revokeAllForUser(userId);
     }
 
-    /** Sprint 2: GET /users/me/preferences - defaults are created on first read. */
+    /** Sprint 2: GET /users/me/preferences - returns defaults without persisting a missing row. */
     @Transactional
     public UserPreferencesResponse preferences(Long userId) {
         return userMapper.toPreferences(preferenceOf(requireUser(userId)));
@@ -221,7 +221,7 @@ public class UserService {
     /** The 1:1 preferences row, created with its documented defaults on first use. */
     private UserPreference preferenceOf(User user) {
         return preferenceRepository.findByUserId(user.getId())
-                .orElseGet(() -> preferenceRepository.save(new UserPreference(user)));
+                .orElseGet(() -> new UserPreference(user));
     }
 
     private User requireUser(Long userId) {

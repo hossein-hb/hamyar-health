@@ -133,6 +133,7 @@
 
 <script>
     const output = document.getElementById('output');
+    let csrfTokenPromise;
     const state = {
         signup: { email: '', requestToken: '', signupToken: '' },
         reset: { email: '', requestToken: '', resetToken: '' }
@@ -142,10 +143,28 @@
         output.textContent = JSON.stringify(value, null, 2);
     }
 
+    async function csrfToken() {
+        if (!csrfTokenPromise) {
+            csrfTokenPromise = fetch('/auth/csrf', { credentials: 'include' })
+                .then(async response => {
+                    if (!response.ok) throw new Error('دریافت توکن امنیتی ناموفق بود.');
+                    const data = await response.json();
+                    return data.token;
+                })
+                .catch(error => {
+                    csrfTokenPromise = null;
+                    throw error;
+                });
+        }
+        return csrfTokenPromise;
+    }
+
     async function api(path, body) {
+        const token = await csrfToken();
         const response = await fetch(path, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token },
             body: JSON.stringify(body)
         });
         const text = await response.text();

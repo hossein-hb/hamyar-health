@@ -109,11 +109,11 @@ public class UserController {
         userService.deleteAccount(principal.id());
     }
 
-    /** 2.1.7 (S2) - UI preferences, defaults created on first read. */
+        /** 2.1.7 (S2) - read UI preferences, returning in-memory defaults if no row exists. */
     @Operation(operationId = "getPreferences", summary = "Read the UI preferences",
             description = """
-                    Returns the accessibility and reminder preferences of the caller. The defaults
-                    are created on the first read.
+                    Returns the accessibility and reminder preferences of the caller. If no row
+                    exists, default values are returned without persisting them; PUT creates the row.
 
                     Any authenticated role.
                     """)

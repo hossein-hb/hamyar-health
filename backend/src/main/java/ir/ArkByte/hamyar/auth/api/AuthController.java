@@ -7,7 +7,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -20,6 +23,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import ir.ArkByte.hamyar.auth.api.dto.AuthSessionResponse;
 import ir.ArkByte.hamyar.auth.api.dto.AuthTokensResponse;
+import ir.ArkByte.hamyar.auth.api.dto.CsrfTokenResponse;
 import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LoginRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LogoutRequest;
@@ -62,6 +66,14 @@ public class AuthController {
         this.authService = authService;
         this.authCookies = authCookies;
     }
+
+        @Operation(operationId = "getCsrfToken", summary = "Get a CSRF token",
+                        description = "Returns the token required in `X-XSRF-TOKEN` for state-changing requests.")
+        @ApiResponse(responseCode = "200", description = "CSRF token issued.")
+        @GetMapping("/csrf")
+        public CsrfTokenResponse csrfToken(@RequestAttribute("_csrf") CsrfToken csrfToken) {
+                return new CsrfTokenResponse(csrfToken.getToken());
+        }
 
     /** Step 1 of 3 (2.1.1) - request the verification code; returns the request token. */
     @Operation(operationId = "sendRegistrationCode",

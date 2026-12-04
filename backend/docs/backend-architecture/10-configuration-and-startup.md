@@ -97,6 +97,7 @@ sequenceDiagram
 | `hamyar.time-zone` | `Asia/Tehran` | bean `ZoneId`؛ روزهای تقویمی، تولید اسلات |
 | `spring.data.redis.host/port/password/database` | `${REDIS_*}` | بدون پیش‌فرض |
 | `spring.jpa.show-sql` | فقط `dev=true`؛ `prod=false` | در تنظیمات مشترک خاموش است |
+| `hamyar.auth.cookie-secure` / `cookie-same-site` | `dev=false/Lax`؛ `prod=true/Lax` | کوکی‌های نشست در همهٔ محیط‌ها `HttpOnly` هستند |
 | `hamyar.auth.jwt-secret` | `${HAMYAR_AUTH_JWT_SECRET}` | در dev تهی مجاز، در prod کشنده |
 | `server.error.include-message` | `never` | بدنه‌های خطا فقط از advice می‌آیند |
 | `server.error.include-stacktrace` | `never` | |
@@ -144,8 +145,10 @@ propertyهایی که با `@Value` خوانده می‌شوند اما در `ap
   - `LoggingEmailNotificationSender` با `@Profile("!prod")` → در `dev` و در اجرای پیش‌فرض فعال است.
   - `JwtSecretGuard` با `@Profile("prod")` → غیرفعال است مگر `-Dspring.profiles.active=prod` (یا
     `SPRING_PROFILES_ACTIVE=prod`) داده شود.
-- فعال‌سازی production با `--spring.profiles.active=prod`، تنظیم SMTP را بارگذاری و بررسی کلید JWT را فعال
-  می‌کند؛ `application-prod.properties` نیز `ddl-auto=validate` و `show-sql=false` را صریحاً اعمال می‌کند.
+- فعال‌سازی production با `SPRING_PROFILES_ACTIVE=prod` (Compose: `SPRING_PROFILES_ACTIVE=prod`)
+  بارگذاری SMTP و guard کلید JWT را فعال می‌کند. `application-prod.properties` نیز `ddl-auto=validate`,
+  `show-sql=false`, `cookie-secure=true`, `cookie-same-site=Lax` و logging در سطح `INFO` را اعمال می‌کند;
+  کلیدهای دسترسی production باید از environment تأمین شوند، نه از فایل‌های properties.
 
 ## ۱۰.۶ ایرادهای پیکربندی که باید بدانید
 

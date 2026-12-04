@@ -14,10 +14,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -32,7 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Stateless security wiring of the REST API.
  *
- * <p>Publicly reachable: registration, login, refresh, the specialty list, the public doctor
+ * <p>Publicly reachable: CSRF bootstrap, registration, login, refresh, the specialty list, the public doctor
  * surface (search, nearby, profile, slots, next-available, reviews) and the read-only OpenAPI
  * document and Swagger UI. Everything else needs a valid access token; role rules live on the
  * controller methods as {@code @PreAuthorize} expressions so they stay next to the endpoint they
@@ -53,6 +54,8 @@ public class SecurityConfig {
     private final ObjectMapper objectMapper;
     private final List<String> allowedOrigins;
     private final boolean allowCredentials;
+        private final boolean secureCookies;
+        private final String cookieSameSite;
 
     public SecurityConfig(JwtAccessTokenIssuer accessTokenIssuer,
                           AccessTokenStore accessTokenStore,
@@ -61,7 +64,9 @@ public class SecurityConfig {
                           Environment environment,
                           @Value("${hamyar.cors.allowed-origin:http://localhost:5173,http://127.0.0.1:5173}")
                           String allowedOriginsProperty,
-                          @Value("${hamyar.cors.allow-credentials:true}") boolean allowCredentials) {
+                          @Value("${hamyar.cors.allow-credentials:true}") boolean allowCredentials,
+                          @Value("${hamyar.auth.cookie-secure:false}") boolean secureCookies,
+                          @Value("${hamyar.auth.cookie-same-site:Lax}") String cookieSameSite) {
         this.accessTokenIssuer = accessTokenIssuer;
         this.accessTokenStore = accessTokenStore;
         this.activeUserDirectory = activeUserDirectory;
@@ -70,6 +75,8 @@ public class SecurityConfig {
         this.allowedOrigins = parseAllowedOrigins(allowedOriginsProperty,
                 environment.matchesProfiles("dev"));
         this.allowCredentials = allowCredentials;
+        this.secureCookies = secureCookies;
+        this.cookieSameSite = cookieSameSite;
     }
 
     /**
@@ -125,8 +132,15 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfTokenRepository.setCookieCustomizer(cookie -> cookie
+                .path("/")
+                .secure(secureCookies)
+                .sameSite(cookieSameSite));
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository)
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 // Only same-origin resources may load; the bundled page at "/" uses inline
                 // style and script, which JSON responses never reference.
@@ -145,6 +159,7 @@ public class SecurityConfig {
                                 "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         // The bundled utility page that drives the three-step auth flows.
                         .requestMatchers(HttpMethod.GET, "/", "/index.html").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/doctor/register",
                                 "/auth/register/send-code", "/auth/register/verify-code",
                                 "/auth/password/send-code", "/auth/password/verify-code",
@@ -176,7 +191,7 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-XSRF-TOKEN"));
         configuration.setExposedHeaders(List.of("Location"));
         configuration.setAllowCredentials(allowCredentials);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

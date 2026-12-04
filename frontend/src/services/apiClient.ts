@@ -25,13 +25,44 @@ export class ApiError extends Error {
   }
 }
 
+let csrfTokenPromise: Promise<string> | null = null;
+
+async function csrfToken(): Promise<string> {
+  if (!csrfTokenPromise) {
+    csrfTokenPromise = (async () => {
+      const response = await fetch(`${API_BASE_URL}/auth/csrf`, { credentials: 'include' });
+      if (!response.ok) {
+        throw new ApiError('دریافت توکن امنیتی ناموفق بود.', response.status);
+      }
+      const data: unknown = await response.json();
+      if (!data || typeof data !== 'object' || !('token' in data) || typeof data.token !== 'string') {
+        throw new ApiError('پاسخ توکن امنیتی نامعتبر است.', response.status);
+      }
+      return data.token;
+    })().catch((error: unknown) => {
+      csrfTokenPromise = null;
+      throw error;
+    });
+  }
+  return csrfTokenPromise;
+}
+
+export async function csrfFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method || 'GET').toUpperCase();
+  const headers = new Headers(init.headers);
+  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    headers.set('X-XSRF-TOKEN', await csrfToken());
+  }
+  return fetch(input, { ...init, headers });
+}
+
 let refreshPromise: Promise<boolean> | null = null;
 
 async function tryRefreshSession(): Promise<boolean> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      const res = await csrfFetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' }
@@ -73,7 +104,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await csrfFetch(url, {
       ...rest,
       credentials: 'include',
       headers: requestHeaders,
@@ -83,7 +114,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (response.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
       const refreshed = await tryRefreshSession();
       if (refreshed) {
-        response = await fetch(url, {
+        response = await csrfFetch(url, {
           ...rest,
           credentials: 'include',
           headers: requestHeaders,

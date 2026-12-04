@@ -56,13 +56,18 @@ Jackson 2 است). کلید از `hamyar.auth.jwt-secret` می‌آید: نبو�
 
 | کوکی | Path | HttpOnly | SameSite | `Secure` | Max-Age |
 |---|---|---|---|---|---|
-| `hamyar_access_token` | `/` | بله | `Lax` (`hamyar.auth.cookie-same-site`) | پیش‌فرض `false` (`hamyar.auth.cookie-secure`) | ۹۰۰ ثانیه |
-| `hamyar_refresh_token` | `/auth` | بله | همان | همان | ۷ روز |
+| `hamyar_access_token` | `/` | بله | `Lax` (`hamyar.auth.cookie-same-site`) | `false` در dev، `true` در prod | ۹۰۰ ثانیه |
+| `hamyar_refresh_token` | `/auth` | بله | `Lax` | `false` در dev، `true` در prod | ۷ روز |
 
 `cleared()` هر دو را با `Max-Age=0` می‌سازد. کنترلر این `ResponseCookie`ها را به‌صورت هدر `Set-Cookie`
 روی پاسخ می‌گذارد (helper `withCookies`)، و در مسیر خروج علاوه بر پاسخ ۲۰۴، همان دو کوکی به پاسخ
 `ErrorResponse` نیز افزوده می‌شود تا مرورگر حتی هنگام ۴۰۱ بیرون برود. کوکی تمدید به `/auth` محدود است تا
 به مسیرهای معمولی API فرستاده نشود.
+
+`GET /auth/csrf` کوکی جداگانهٔ `XSRF-TOKEN` را مقداردهی و مقدار آن را برای bootstrap به کلاینت می‌دهد.
+هر درخواست تغییردهندهٔ وضعیت باید همان مقدار را در هدر `X-XSRF-TOKEN` بفرستد؛ access و refresh cookieها
+همچنان `HttpOnly` هستند. React از `/api` و صفحهٔ auth از reverse proxy هم‌مبدأ استفاده می‌کنند، بنابراین
+`SameSite=Lax` با جریان login، refresh و logout سازگار است؛ اعتبارسنجی CSRF همچنان حفاظت اصلی است، نه فقط SameSite.
 
 **رجیستری Redis** (`AccessTokenStore`)، نگاه کنید به فصل ۸:
 `hamyar:auth:access:<jwt>` → `userId` (TTL ۹۰۰ ثانیه) و `hamyar:auth:access:user:<userId>` → مجموعهٔ
@@ -461,12 +466,12 @@ Redis را — فهرست ایرادهای تأییدشده در فصل ۱۵.
 | توکن تمدید | `findByTokenHash` + `token.user.id.equals(callerId)` |
 
 ### جزئیات پیکربندی امنیت
-
-- `csrf` **خاموش** است و API بدون‌حالت است، **در حالی که** نشست مرورگر کوکی‌محور است. کاهش ریسک با
-  `SameSite=Lax` روی هر دو کوکی (ارسال فرم بین‌سایتی آن‌ها را حمل نمی‌کند) و این واقعیت است که روی
-  مسیرهای داده فقط `GET` عمومی است. هر کسی سیاست کوکی را تغییر دهد باید CSRF را بازبینی کند.
+- CSRF با `CookieCsrfTokenRepository` فعال است. `GET /auth/csrf` توکن bootstrap می‌دهد و تمام درخواست‌های
+    تغییردهندهٔ وضعیت باید کوکی `XSRF-TOKEN` و هدر متناظر `X-XSRF-TOKEN` ارائه کنند. `SameSite=Lax` کاهش
+    ریسک مکمل است، نه جایگزین اعتبارسنجی CSRF.
 - CORS: دقیقاً یک origin مجاز (`hamyar.cors.allowed-origin`)، credentials مجاز، متدهای
-  `GET/POST/PUT/PATCH/DELETE/OPTIONS`، هدرهای `Authorization, Content-Type`، هدر نمایان `Location`.
+    `GET/POST/PUT/PATCH/DELETE/OPTIONS`، هدرهای `Authorization, Content-Type, X-XSRF-TOKEN`،
+    هدر نمایان `Location`.
   constructor در برابر `*` همراه با credentials خطا می‌دهد.
 - هدرها: `frameOptions.deny()`، CSP
   `default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'`

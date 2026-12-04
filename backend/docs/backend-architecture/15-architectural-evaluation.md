@@ -111,10 +111,9 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
 
 ### P11 — پروفایل production بدون propertyهای production
 
-`spring.profiles.default=dev` وجود دارد، beanهای `@Profile("prod")` و `@Profile("!prod")` وجود دارند، و
-هیچ `application-prod.properties` وجود ندارد. اجرا با `prod` فقط تعیین می‌کند کدام فرستندهٔ ایمیل وجود
-دارد و `JwtSecretGuard` را روشن می‌کند؛ هر مقدار دیگر (لاگ SQL، `ddl-auto=update`، میزبان Gmail) همان
-مقدار توسعه است. سازوکار پروفایل حاضر است اما فقط نیمه سیم‌کشی شده.
+این مورد در پیکربندی فعلی اصلاح شده است: `application-prod.properties` مالک تنظیمات امن production است؛
+`SPRING_PROFILES_ACTIVE=prod` آن را فعال می‌کند، `JwtSecretGuard` کلید خارجی و غیرپیش‌فرض را الزام می‌کند،
+و Hibernate فقط `validate` اجرا می‌کند.
 
 ### P12 — انتقال ایمیل به Gmail سخت‌بند شده
 
@@ -147,8 +146,6 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
 
 | # | ریسک | محرک |
 |---|---|---|
-| R1 | CSRF: کوکی‌ها API را احراز هویت می‌کنند در حالی که `csrf` خاموش است | کلاینتی در مبدأ دیگر که فرم/`fetch` بین‌سایتی POST می‌فرستد؛ تنها کاهش ریسک `SameSite=Lax` است که برای زیردامنه‌های هم‌مبدأ شکست می‌خورد |
-| R2 | پیش‌فرض `secure=false` برای کوکی | استقراری که TLS را در پروکسی پایان می‌دهد اما به مرورگر HTTP سرو می‌کند، توکن را به‌صورت متن روشن می‌فرستد |
 | R3 | بدون محدودسازی نرخ ورود/تمدید | فقط قفل per-account وجود دارد؛ credential stuffing روی بسیاری از حساب‌ها محدود نمی‌شود و `/auth/refresh` حدس نامحدود می‌پذیرد (توکن ۱۲۸ بیتی حدس را غیرممکن می‌کند، اما endpoint همچنان تولیدکنندهٔ کار رایگان است) |
 | R4 | Redis وابستگی سخت در فیلتر است | Redis خاموش ⇒ هر درخواست احرازشده شکست می‌خورد (۵۰۰ کانتینر، فصل ۱۳ §۱۳.۷)؛ بدون circuit breaker یا حالت تخریب |
 | R5 | map `ActiveUserDirectory` بی‌کران است | یک ورودی برای هر کاربر متمایز در هر JVM، هرگز حذف نمی‌شود؛ امروز ناچیز، برای فرایند دیرزیست با حساب‌های زیاد یک نشت |
@@ -214,7 +211,7 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
 
 به ترتیب کاهش ریسک به ازای واحد کار:
 
-1. **تغییر اعتبارنامه باید توکن دسترسی را هم ابطال کند** — فراخوانی `accessTokenStore.revokeAllForUser` در
+1. **تکمیل شد:** تغییر رمز و خروج اکنون access/refresh tokenها را در scope همان session یا کاربر باطل می‌کنند.
    `UserService.changePassword` و `deleteAccount`، و ابطال توکن جاری در خروج (P4/P6).
 2. **مالکیت اسکیما را روشن کنید** — خط تکراری `ddl-auto` را حذف و در هر محیط غیر-تست `validate` را نگه
    دارید؛ `show-sql` را per-profile تنظیم کنید (P1/P2).
@@ -224,8 +221,8 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
    ارسال) P8 را بدون زیرساخت جدید می‌بندد.
 5. **`ActiveUserDirectory.invalidate` را از `AdminService.updateUserStatus` فراخوانی کنید** و map را کران‌دار
    کنید (P5/R5).
-6. **`application-prod.properties` اضافه کنید** با `show-sql=false`، `ddl-auto=validate`، کوکی
-   `secure=true` (P11/R2).
+6. **تکمیل شد:** `application-prod.properties` شامل `show-sql=false`, `ddl-auto=validate` و کوکی
+   `secure=true` است؛ `JwtSecretGuard` در profile `prod` فعال است.
 7. **قواعد تکراری رزرو را** به یک اعتبارسنج واحد که هر دو سرویس صدا می‌زنند استخراج کنید (P13).
 8. **تست‌های سرویس غایب را اضافه کنید**، شروع از `UserService.changePassword`، جست‌وجو/نزدیک‌ترین
    `DoctorService`، پنجرهٔ `SessionService` و `BookingProposalService.confirm` (P15).

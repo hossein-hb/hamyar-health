@@ -1,4 +1,4 @@
-import { ApiError } from './apiClient';
+import { ApiError, csrfFetch } from './apiClient';
 import {
   User,
   UserRole,
@@ -118,7 +118,7 @@ class AuthService {
   public async restoreSession(): Promise<void> {
     if (AuthService.developmentAuthEnabled && this.currentUser?.email === 'test') return;
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
+      const response = await csrfFetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
       if (!response.ok) { this.clearLocalSession(); return; }
       const session = await response.json();
       if (session?.user) this.saveAuthSession(session);
@@ -186,7 +186,7 @@ class AuthService {
       purpose === 'REGISTRATION' ? '/auth/register/send-code' : '/auth/password/send-code';
 
     try {
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      const response = await csrfFetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -293,7 +293,7 @@ class AuthService {
       purpose === 'REGISTRATION' ? '/auth/register/verify-code' : '/auth/password/verify-code';
 
     try {
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      const response = await csrfFetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -423,7 +423,7 @@ class AuthService {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      const response = await csrfFetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -522,7 +522,7 @@ class AuthService {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/password/reset`, {
+      const response = await csrfFetch(`${API_BASE_URL}/auth/password/reset`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -611,7 +611,7 @@ class AuthService {
     if (this.useMockMode) return this.mockLogin(normalizedEmail, password);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+      const response = await csrfFetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -701,7 +701,7 @@ class AuthService {
    */
   public async logout(): Promise<void> {
     if (!(AuthService.developmentAuthEnabled && this.currentUser?.email === 'test')) {
-      try { await fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
+      try { await csrfFetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
     }
     this.accessToken = null;
     this.refreshToken = null;
