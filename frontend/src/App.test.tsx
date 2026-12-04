@@ -85,7 +85,6 @@ describe('App role-aware routing, senior experience, and doctor verification gua
       simpleMode: true,
       voiceEnabled: true,
       highContrast: false,
-      reminderLeadTimeMinutes: 60
     });
     vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([]);
     vi.spyOn(appointmentService, 'listMyAppointments').mockResolvedValue({
@@ -101,6 +100,6 @@ describe('App role-aware routing, senior experience, and doctor verification gua
     await waitFor(() => {
       expect(screen.getByLabelText('داشبورد ویژه سالمندان')).toBeDefined();
     });
-    expect(screen.getByRole('button', { name: 'یادآور جدید' })).toBeDefined();
+    expect(screen.getAllByRole('button', { name: 'نوبت پزشک' }).length).toBeGreaterThan(0);
   });
 });

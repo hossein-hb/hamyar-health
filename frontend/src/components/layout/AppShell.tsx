@@ -23,7 +23,6 @@ import {
 import {
   Menu as MenuIcon,
   Dashboard as DashboardIcon,
-  NotificationsActive as ReminderIcon,
   CalendarMonth as ScheduleIcon,
   LocalHospital as DoctorIcon,
   MedicalServices as AssessmentIcon,
@@ -74,14 +73,12 @@ export function AppShell({
   const patientNavItems: NavItem[] = [
     { id: 'patient-dashboard', label: 'داشبورد سلامت', icon: <DashboardIcon /> },
     { id: 'my-schedule', label: 'برنامه روزانه من', icon: <ScheduleIcon /> },
-    { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'doctors-list', label: 'جستجو و نوبت‌دهی پزشک', icon: <DoctorIcon /> },
     { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> }
   ];
 
   const seniorNavItems: NavItem[] = [
     { id: 'senior-dashboard', label: 'صفحه اصلی سالمند', icon: <DashboardIcon /> },
-    { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'my-schedule', label: 'برنامه من', icon: <ScheduleIcon /> },
     { id: 'doctors-list', label: 'نوبت پزشک', icon: <DoctorIcon /> }
   ];
@@ -89,7 +86,6 @@ export function AppShell({
   const doctorNavItems: NavItem[] = [
     { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
     { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
-    { id: 'reminders-list', label: 'یادآورهای شخصی', icon: <ReminderIcon /> }
   ];
 
   const adminNavItems: NavItem[] = [

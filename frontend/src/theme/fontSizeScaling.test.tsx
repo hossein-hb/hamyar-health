@@ -46,7 +46,7 @@ describe('Font size preference scaling across UI', () => {
     window.history.pushState({}, '', '/dashboard');
   });
 
-  it('scales headings, body text, buttons, inputs, navigation, and dialogs across SMALL, MEDIUM, and LARGE', async () => {
+  it('scales dashboard text, buttons, and navigation across SMALL, MEDIUM, and LARGE', async () => {
     const readPx = (el: Element | null) =>
       el ? parseFloat(getComputedStyle(el).fontSize) : NaN;
 
@@ -60,7 +60,6 @@ describe('Font size preference scaling across UI', () => {
         simpleMode: false,
         voiceEnabled: true,
         highContrast: false,
-        reminderLeadTimeMinutes: 60
       });
 
       const { unmount } = render(<App />);
@@ -70,27 +69,15 @@ describe('Font size preference scaling across UI', () => {
       });
 
       const dashHeading = screen.getByRole('heading', { name: 'داشبورد سلامت من' });
-      const dashBody = screen.getByText('خلاصه برنامه امروز، یادآورهای دارویی و نوبت‌های پزشکی شما');
-      const dashButton = screen.getByRole('button', { name: 'یادآور جدید' });
+      const dashBody = screen.getByText('مدیریت نوبت‌های پزشکی و دسترسی به خدمات سلامت');
+      const dashButton = screen.getByRole('button', { name: 'جستجوی پزشک' });
       const navItem = screen.getByText('تنظیمات حساب');
-
-      // Open manual reminder dialog
-      fireEvent.click(dashButton);
-      await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeDefined();
-      });
-      const dialogTitle = screen.getByRole('heading', { name: 'یادآور جدید' });
-      const dialogInput = screen.getByLabelText(/عنوان یادآور/);
-      const dialogSubmit = screen.getByRole('button', { name: 'ثبت یادآور' });
 
       results[size] = {
         dashHeading: readPx(dashHeading),
         dashBody: readPx(dashBody),
         dashButton: readPx(dashButton),
-        navItem: readPx(navItem),
-        dialogTitle: readPx(dialogTitle),
-        dialogInput: readPx(dialogInput),
-        dialogSubmit: readPx(dialogSubmit)
+        navItem: readPx(navItem)
       };
 
       unmount();
@@ -110,11 +97,7 @@ describe('Font size preference scaling across UI', () => {
     expect(results.SMALL.navItem).toBeLessThan(results.MEDIUM.navItem);
     expect(results.MEDIUM.navItem).toBeLessThan(results.LARGE.navItem);
 
-    expect(results.SMALL.dialogTitle).toBeLessThan(results.MEDIUM.dialogTitle);
-    expect(results.MEDIUM.dialogTitle).toBeLessThan(results.LARGE.dialogTitle);
 
-    expect(results.SMALL.dialogInput).toBeLessThan(results.MEDIUM.dialogInput);
-    expect(results.MEDIUM.dialogInput).toBeLessThan(results.LARGE.dialogInput);
   });
 
   it('persists font size via PUT /users/me/preferences from Settings and keeps it independent of simpleMode', async () => {
@@ -124,7 +107,6 @@ describe('Font size preference scaling across UI', () => {
       simpleMode: true,
       voiceEnabled: true,
       highContrast: false,
-      reminderLeadTimeMinutes: 60
     });
 
     render(<App />);

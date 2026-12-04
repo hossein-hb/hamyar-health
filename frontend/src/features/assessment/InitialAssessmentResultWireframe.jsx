@@ -175,7 +175,7 @@ export default function InitialAssessmentResultWireframe({
         </div>
       </WireframeCard>
 
-      {/* 3. General Self-Care Reminders */}
+      {/* 3. General Self-Care Guidance */}
       <WireframeCard title="۳. توصیه‌های مراقبتی احتیاطی در منزل">
         <ul style={{ paddingRight: '20px', lineHeight: '2' }}>
           <li>از تغییر وضعیت ناگهانی از حالت خوابیده به نشسته یا ایستاده پرهیز کنید.</li>

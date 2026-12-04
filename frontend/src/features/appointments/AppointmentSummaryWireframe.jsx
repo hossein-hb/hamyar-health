@@ -113,7 +113,7 @@ export default function AppointmentSummaryWireframe({
                 [اطلاعات اتصال به جلسه مجازی (Virtual Meeting Placeholder)]
               </div>
               <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-main)', lineHeight: 1.6 }}>
-                جلسه به صورت ویدیویی و صوتی امن (WebRTC/Jitsi) در محیط سامانه برگزار می‌شود. لینک اختصاصی ورود به اتاق پزشک ۱۵ دقیقه قبل از زمان نوبت فعال شده و پیامک یادآوری حاوی لینک نیز به شماره همراه شما ارسال خواهد شد.
+                جلسه به صورت ویدیویی و صوتی امن (WebRTC/Jitsi) در محیط سامانه برگزار می‌شود. لینک اختصاصی ورود به اتاق پزشک ۱۵ دقیقه قبل از زمان نوبت فعال شده و
               </p>
               <div style={{ marginTop: '10px', fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>
                 شناسه جلسه امن: <code>https://hamyar.health/meet/room-v742-sec</code>

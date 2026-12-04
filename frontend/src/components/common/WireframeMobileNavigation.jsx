@@ -11,7 +11,6 @@ export default function WireframeMobileNavigation({
 }) {
   const patientTabs = [
     { id: 'patient-dashboard', label: 'خانه', icon: '[⌂]' },
-    { id: 'reminder-create', label: 'یادآور +', icon: '[+]' },
     { id: 'my-schedule', label: 'برنامه', icon: '[📅]' },
     { id: 'doctors-list', label: 'پزشکان', icon: '[🩺]' },
     { id: 'accessibility-guidelines', label: 'راهنما', icon: '[♿]' }

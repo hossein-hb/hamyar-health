@@ -676,7 +676,6 @@ class AuthService {
 
     try {
       if (prevUserId && authData.user?.id && prevUserId !== authData.user.id) {
-        localStorage.removeItem('hamyar_reminders_v1');
       }
       if (authData.accessToken) {
         localStorage.setItem(STORAGE_TOKEN_KEY, authData.accessToken);
@@ -711,7 +710,6 @@ class AuthService {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
       localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
       localStorage.removeItem(STORAGE_USER_KEY);
-      localStorage.removeItem('hamyar_reminders_v1');
     } catch {
       // Ignore
     }

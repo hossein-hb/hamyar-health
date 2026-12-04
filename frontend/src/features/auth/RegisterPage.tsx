@@ -150,7 +150,6 @@ export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeAct
             simpleMode: true,
             voiceEnabled: true,
             highContrast: false,
-            reminderLeadTimeMinutes: 60
           })
           .catch(() => null);
         onSeniorModeActivated?.();
@@ -378,7 +377,7 @@ export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeAct
         <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderRight: '1px solid', borderColor: 'divider' }}>
           <HealthIllustration />
           <Typography variant="h5" sx={{ fontWeight: 800, textAlign: 'center', mt: 1 }}>همراه سلامت خود باشید</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 320, mt: 1 }}>با ساخت حساب، یادآورها و خدمات سلامت را در یک فضای امن و ساده دنبال کنید.</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 320, mt: 1 }}>با ساخت حساب، خدمات سلامت را در یک فضای امن و ساده دنبال کنید.</Typography>
         </Box>
         </Box>
       </Card>

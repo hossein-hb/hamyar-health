@@ -34,7 +34,7 @@ export default function WireframeHeader({
         </div>
         <div className="wf-brand-text">
           <h1>همیار</h1>
-          <p>دستیار هوشمند سلامت و مدیریت یادآورها</p>
+          <p>دستیار هوشمند سلامت</p>
         </div>
       </div>
 

@@ -56,7 +56,7 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
                 عنوان بخش‌ها و کارت‌ها (Heading 2) — اندازه: 22px تا 24px (1.5rem) — وزن: 700
               </div>
               <div style={{ fontSize: '1.5rem', fontWeight: '700' }}>
-                یادآورهای امروز و زمان‌بندی مصرف داروها
+                نوبت‌های امروز و برنامه مراقبت از سلامت
               </div>
             </div>
 
@@ -99,10 +99,10 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
 
           <WireframeCard title="دکمه بزرگ اقدام اصلی (حداقل ۵۶px)">
             <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)', marginBottom: '12px' }}>
-              برای اقدامات مهمی مانند «ثبت یادآور»، «تأیید نوبت» و «ورود».
+              برای اقدامات مهمی مانند «ذخیره تنظیمات»، «تأیید نوبت» و «ورود».
             </p>
             <WireframeButton variant="primary" size="lg" fullWidth>
-              + ثبت یادآور جدید (56px)
+              تأیید نوبت (56px)
             </WireframeButton>
           </WireframeCard>
         </div>
@@ -124,7 +124,7 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
             />
 
             <WireframeInput
-              label="ساعت یادآوری"
+              label="ساعت نوبت"
               name="sample-time"
               placeholder="۰۸:۳۰"
               hint="حداقل ارتفاع کادر ورودی ۴۸ پیکسل با خط حاشیه ۲ پیکسلی"

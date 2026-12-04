@@ -106,7 +106,7 @@ export default function DoctorBookingPage() {
         sessionType,
         notes: notes.trim() || undefined
       });
-      setBookingSuccess('نوبت شما با موفقیت ثبت شد و یادآور آن به صورت خودکار ایجاد گردید.');
+      setBookingSuccess('نوبت شما با موفقیت ثبت شد.');
       setActiveDoctor(null);
     } catch (err: unknown) {
       setDialogError(extractErrorMessage(err, 'خطا در ثبت نوبت.'));

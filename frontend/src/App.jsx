@@ -13,7 +13,6 @@ import PasswordResetPage from './features/auth/PasswordResetPage';
 import PatientDashboardPage from './features/patient/PatientDashboardPage';
 import SeniorDashboardPage from './features/patient/SeniorDashboardPage';
 import MySchedulePage from './features/patient/MySchedulePage';
-import RemindersPage from './features/reminders/RemindersPage';
 import DoctorBookingPage from './features/appointments/DoctorBookingPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
@@ -26,10 +25,6 @@ const protectedScreens = new Set([
   'patient-dashboard',
   'senior-dashboard',
   'my-schedule',
-  'reminders-list',
-  'reminder-create',
-  'reminder-edit',
-  'reminder-draft-confirm',
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
@@ -49,10 +44,6 @@ const paths = {
   'patient-dashboard': '/dashboard',
   'senior-dashboard': '/senior',
   'my-schedule': '/schedule',
-  'reminders-list': '/reminders',
-  'reminder-create': '/reminders/new',
-  'reminder-edit': '/reminders/edit',
-  'reminder-draft-confirm': '/reminders/draft',
   'doctors-list': '/doctors',
   'appointment-booking': '/appointments/book',
   'appointment-summary': '/appointments/summary',
@@ -69,10 +60,6 @@ const patientAllowedScreens = new Set([
   'patient-dashboard',
   'senior-dashboard',
   'my-schedule',
-  'reminders-list',
-  'reminder-create',
-  'reminder-edit',
-  'reminder-draft-confirm',
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
@@ -85,7 +72,6 @@ const patientAllowedScreens = new Set([
 const doctorAllowedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
-  'reminders-list',
   'settings',
   'accessibility-guidelines'
 ]);
@@ -105,7 +91,6 @@ const DEFAULT_PREFERENCES = {
   simpleMode: false,
   voiceEnabled: true,
   highContrast: false,
-  reminderLeadTimeMinutes: 60
 };
 
 export default function App() {
@@ -342,11 +327,6 @@ export default function App() {
         return <SeniorDashboardPage onNavigate={navigate} />;
       case 'my-schedule':
         return <MySchedulePage />;
-      case 'reminders-list':
-      case 'reminder-create':
-      case 'reminder-edit':
-      case 'reminder-draft-confirm':
-        return <RemindersPage />;
       case 'doctors-list':
       case 'appointment-booking':
       case 'appointment-summary':

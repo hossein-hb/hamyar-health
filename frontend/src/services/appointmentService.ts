@@ -105,9 +105,13 @@ export const appointmentService = {
   bookAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON'; notes?: string }) =>
     apiRequest<AppointmentSummary>('/appointments', { method: 'POST', body: payload }),
 
-  listMyAppointments: (params: { status?: string; page?: number; size?: number } = {}) => {
+  listMyAppointments: (params: { status?: string; from?: string; to?: string; page?: number; size?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.status) query.set('status', params.status);
+    // Send concrete bounds when filters are omitted. The backend's current optional-null query
+    // cannot be planned by PostgreSQL when it binds an untyped null timestamp.
+    query.set('from', params.from ?? '0001-01-01T00:00:00Z');
+    query.set('to', params.to ?? '9999-12-31T23:59:59.999999Z');
     if (params.page !== undefined) query.set('page', String(params.page));
     if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();

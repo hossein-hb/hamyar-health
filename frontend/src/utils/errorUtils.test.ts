@@ -5,13 +5,13 @@ import { extractErrorMessage, extractFieldErrors } from './errorUtils';
 describe('errorUtils', () => {
   it('extracts message and fieldErrors from ApiError', () => {
     const err = new ApiError('اعتبارسنجی ناموفق بود.', 422, 'VAL-010', [
-      { field: 'remindAt', message: 'زمان یادآور باید در آینده باشد.' },
+      { field: 'email', message: 'ایمیل نامعتبر است.' },
       { field: 'title', message: 'عنوان الزامی است.' }
     ]);
 
     expect(extractErrorMessage(err)).toBe('اعتبارسنجی ناموفق بود.');
     expect(extractFieldErrors(err)).toEqual({
-      remindAt: 'زمان یادآور باید در آینده باشد.',
+      email: 'ایمیل نامعتبر است.',
       title: 'عنوان الزامی است.'
     });
   });

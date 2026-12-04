@@ -60,7 +60,7 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
                   <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>همیار سلامت</Typography>
                 </Stack>
                 <Typography variant="h4" sx={{ fontWeight: 800, mb: 1 }}>خوش آمدید</Typography>
-                <Typography variant="body2" color="text.secondary">برای مدیریت یادآورها، نوبت‌های پزشکی و پرونده سلامت وارد شوید.</Typography>
+                <Typography variant="body2" color="text.secondary">برای مدیریت نوبت‌های پزشکی، نوبت‌های پزشکی و پرونده سلامت وارد شوید.</Typography>
               </Box>
               {errorMsg && <Alert severity="error" role="alert" sx={{ textAlign: 'right', '& .MuiAlert-icon': { mr: 0, ml: 1 } }}>{errorMsg}</Alert>}
               <Box component="form" onSubmit={handleSubmit} noValidate>
@@ -79,7 +79,7 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
         <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderRight: '1px solid', borderColor: 'divider' }}>
           <HealthIllustration />
           <Typography variant="h5" sx={{ fontWeight: 800, textAlign: 'center', mt: 1 }}>سلامتی، همراه شما</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 300, mt: 1 }}>یادآوری‌های روزانه و خدمات سلامت را در یک فضای امن و ساده مدیریت کنید.</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 300, mt: 1 }}>نوبت‌های پزشکی و خدمات سلامت را در یک فضای امن و ساده مدیریت کنید.</Typography>
         </Box>
       </Box>
     </Card>

@@ -16,8 +16,33 @@ export interface UserPreferences {
   simpleMode: boolean;
   voiceEnabled: boolean;
   highContrast: boolean;
-  reminderLeadTimeMinutes: number;
 }
+
+// The backend currently requires this legacy field. Keep it internal until its DTO changes.
+type PreferencesRequest = UserPreferences & { reminderLeadTimeMinutes: number };
+type PreferencesResponse = UserPreferences & { reminderLeadTimeMinutes: number };
+let legacyReminderLeadTimeMinutes = 60;
+
+const readPreferences = async (): Promise<UserPreferences> => {
+  const response = await apiRequest<PreferencesResponse>('/users/me/preferences');
+  if (Number.isFinite(response.reminderLeadTimeMinutes)) {
+    legacyReminderLeadTimeMinutes = response.reminderLeadTimeMinutes;
+  }
+  const { reminderLeadTimeMinutes: _legacy, ...preferences } = response;
+  return preferences;
+};
+
+const writePreferences = async (payload: UserPreferences): Promise<UserPreferences> => {
+  const response = await apiRequest<PreferencesResponse>('/users/me/preferences', {
+    method: 'PUT',
+    body: { ...payload, reminderLeadTimeMinutes: legacyReminderLeadTimeMinutes } satisfies PreferencesRequest
+  });
+  return readResponsePreferences(response);
+};
+
+const readResponsePreferences = ({ reminderLeadTimeMinutes: _legacy, ...preferences }: PreferencesResponse) => {
+  return preferences;
+};
 
 export const userService = {
   getProfile: () => apiRequest<UserProfile>('/users/me'),
@@ -28,10 +53,9 @@ export const userService = {
   changePassword: (payload: { currentPassword: string; newPassword: string }) =>
     apiRequest<void>('/users/me/password', { method: 'PUT', body: payload }),
 
-  getPreferences: () => apiRequest<UserPreferences>('/users/me/preferences'),
+  getPreferences: readPreferences,
 
-  updatePreferences: (payload: UserPreferences) =>
-    apiRequest<UserPreferences>('/users/me/preferences', { method: 'PUT', body: payload }),
+  updatePreferences: writePreferences,
 
   exportData: () => apiRequest<unknown>('/users/me/data-export'),
 

@@ -52,7 +52,7 @@ export default function SettingsWireframe({ onNavigate, role = 'patient' }) {
             <WireframeInput
               type="select"
               label="حالت ساده‌سازی رابط کاربری (Elderly Mode)"
-              hint="پنهان کردن گزینه‌های فرعی و تمرکز بر یادآورهای دارویی"
+              hint="پنهان کردن گزینه‌های فرعی و تمرکز بر اطلاعات اصلی سلامت"
               options={[
                 'فعال (حالت فوق‌ساده با دکمه‌های بزرگ)',
                 'غیرفعال (حالت استاندارد)'
@@ -84,7 +84,7 @@ export default function SettingsWireframe({ onNavigate, role = 'patient' }) {
               type="select"
               label="ارسال هشدار به مخاطب در صورت فراموشی دارو"
               options={[
-                'پس از ۳۰ دقیقه عدم پاسخ به یادآور',
+                'در صورت نیاز به پیگیری',
                 'پس از ۴۵ دقیقه عدم پاسخ',
                 'غیرفعال'
               ]}

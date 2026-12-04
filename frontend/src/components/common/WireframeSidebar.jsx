@@ -11,8 +11,6 @@ export default function WireframeSidebar({
 }) {
   const patientNavItems = [
     { id: 'patient-dashboard', label: 'داشبورد بیمار (خانه)', icon: '[⌂]' },
-    { id: 'reminders-list', label: 'لیست تمام یادآورها', icon: '[⏰]' },
-    { id: 'reminder-create', label: 'ایجاد یادآور جدید', icon: '[+]' },
     { id: 'my-schedule', label: 'برنامه من', icon: '[📅]' },
     { id: 'doctors-list', label: 'نوبت‌دهی و پزشکان', icon: '[🩺]' },
     { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: '[📋]' },

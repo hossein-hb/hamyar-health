@@ -32,7 +32,6 @@ const DEFAULT_PREFS: UserPreferences = {
   simpleMode: false,
   voiceEnabled: true,
   highContrast: false,
-  reminderLeadTimeMinutes: 60
 };
 
 export default function SettingsPage({
@@ -109,7 +108,7 @@ export default function SettingsPage({
       if (updated.simpleMode !== elderlyMode) {
         onToggleElderlyMode();
       }
-      setSuccess('تنظیمات دسترسی‌پذیری و یادآور با موفقیت ذخیره شد.');
+      setSuccess('تنظیمات دسترسی‌پذیری با موفقیت ذخیره شد.');
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در ذخیره تنظیمات دسترسی‌پذیری.'));
       setFieldErrors(extractFieldErrors(err));
@@ -146,7 +145,7 @@ export default function SettingsPage({
           تنظیمات حساب کاربری
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          مدیریت مشخصات فردی، تنظیمات نمایش ویژه سالمندان و زمان‌بندی یادآور نوبت
+          مدیریت مشخصات فردی و تنظیمات نمایش ویژه سالمندان
         </Typography>
       </Box>
 
@@ -239,20 +238,6 @@ export default function SettingsPage({
                     </Select>
                   </FormControl>
                   {savingFontSize && <Typography variant="caption" color="text.secondary">در حال ذخیره اندازه متن...</Typography>}
-                  <TextField
-                    label="زمان یادآوری پیش از نوبت (دقیقه)"
-                    type="number"
-                    value={prefs.reminderLeadTimeMinutes}
-                    onChange={(e) =>
-                      setPrefs((p) => ({
-                        ...p,
-                        reminderLeadTimeMinutes: Number(e.target.value) || 60
-                      }))
-                    }
-                    error={Boolean(fieldErrors.reminderLeadTimeMinutes)}
-                    helperText={fieldErrors.reminderLeadTimeMinutes || 'بین ۵ تا ۱۴۴۰ دقیقه'}
-                    slotProps={{ htmlInput: { min: 5, max: 1440 } }}
-                  />
                   <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={savingPrefs}>
                     {savingPrefs ? 'در حال ذخیره...' : 'ذخیره تنظیمات دسترسی‌پذیری'}
                   </Button>
