@@ -47,6 +47,19 @@ public class AccessTokenStore {
                 && Boolean.TRUE.equals(redis.hasKey(TOKEN_PREFIX + token));
     }
 
+    /** Revokes one token only when it is registered to the authenticated account. */
+    public void revokeForUser(Long userId, String token) {
+        if (userId == null || token == null || token.isBlank()) {
+            return;
+        }
+        String tokenKey = TOKEN_PREFIX + token;
+        if (!String.valueOf(userId).equals(redis.opsForValue().get(tokenKey))) {
+            return;
+        }
+        redis.delete(tokenKey);
+        redis.opsForSet().remove(USER_PREFIX + userId, token);
+    }
+
     /** Revokes every live access token of the account, e.g. after a password reset. */
     public void revokeAllForUser(Long userId) {
         if (userId == null) {

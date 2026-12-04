@@ -2080,8 +2080,8 @@ paths:
       summary: Change the own password
       description: |
         Compares the current password and stores the new hash, then revokes every
-        refresh token and every access token of the account, so all other sessions end
-        immediately.
+        refresh token and every access token of the account, so all sessions, including
+        the current one, end immediately.
 
         Any authenticated role.
       operationId: changePassword
@@ -9601,10 +9601,10 @@ paths:
       - Authentication
       summary: Sign out
       description: |
-        Revokes the presented refresh token and expires both session cookies. When
-        neither the body nor the cookie carries a token, every live refresh token of the
-        account is revoked. The access token keeps working until it expires (at most 15
-        minutes) unless it was revoked with the session.
+        Revokes the authenticated access token and the presented refresh token, then
+        expires both session cookies. The access token comes from the bearer header first,
+        then the access cookie. Without a refresh token in the body or cookie, every live
+        access and refresh token of the account is revoked.
 
         Requires a valid access token (`ROLE_PATIENT`, `ROLE_DOCTOR` or `ROLE_ADMIN`).
       operationId: logout
@@ -9615,10 +9615,10 @@ paths:
               $ref: "#/components/schemas/LogoutRequest"
       responses:
         "204":
-          description: Session ended; the token cookies are expired.
+          description: Session ended; its access token is revoked and the token cookies are expired.
         "401":
-          description: "`AUTH-002` no valid access token, or the body token does not\
-            \ belong to the caller."
+          description: "`AUTH-002` no valid access token, or the supplied refresh token is\
+            \ invalid or does not belong to the caller."
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -22245,13 +22245,13 @@ components:
       - message
     LogoutRequest:
       type: object
-      description: "Body of `POST /auth/logout`. Optional: without a token every live\
-        \ refresh token of the caller is revoked."
+      description: "Body of `POST /auth/logout`. Optional: without a refresh token every live\
+        \ access and refresh token of the caller is revoked."
       properties:
         refreshToken:
           type: string
-          description: Refresh token to revoke. Omitted means "every live token of
-            this account".
+          description: Refresh token to revoke. Omitted means every live session of this
+            account is revoked.
           writeOnly: true
     LoginRequest:
       type: object

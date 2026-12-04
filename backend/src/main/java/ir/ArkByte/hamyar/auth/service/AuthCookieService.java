@@ -69,6 +69,18 @@ public class AuthCookieService {
         return readCookie(request, ACCESS_COOKIE);
     }
 
+    /** The access token as presented by the bearer header, or the browser cookie as fallback. */
+    public static Optional<String> readPresentedAccessToken(HttpServletRequest request) {
+        String authorization = request.getHeader("Authorization");
+        if (authorization != null && authorization.startsWith("Bearer ")) {
+            String token = authorization.substring("Bearer ".length()).trim();
+            if (!token.isEmpty()) {
+                return Optional.of(token);
+            }
+        }
+        return readAccessToken(request);
+    }
+
     /** The refresh token presented as a cookie, if any. */
     public static Optional<String> readRefreshToken(HttpServletRequest request) {
         return readCookie(request, REFRESH_COOKIE);

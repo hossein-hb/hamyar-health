@@ -311,22 +311,22 @@ public class AuthController {
     }
 
     /**
-     * 2.1.4 (S2) - revoke the presented refresh token and expire the session cookies. An absent
-     * body and cookie revokes every live token of the account.
+        * 2.1.4 (S2) - revoke the presented session and expire its cookies. Without a refresh token,
+        * every access and refresh session of the account is revoked.
      */
     @Operation(operationId = "logout",
             summary = "Sign out",
             description = """
-                    Revokes the presented refresh token and expires both session cookies. When
-                    neither the body nor the cookie carries a token, every live refresh token of the
-                    account is revoked. The access token keeps working until it expires (at most 15
-                    minutes) unless it was revoked with the session.
+                    Revokes the authenticated access token and the presented refresh token, then
+                    expires both session cookies. The access token is read from the bearer header
+                    first, then the access cookie. Without a refresh token in the body or cookie,
+                    every live access and refresh token of the account is revoked.
 
                     Requires a valid access token (`ROLE_PATIENT`, `ROLE_DOCTOR` or `ROLE_ADMIN`).
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "204",
-                    description = "Session ended; the token cookies are expired."),
+                    description = "Session ended and its access token revoked; the token cookies are expired."),
             @ApiResponse(responseCode = "401",
                     description = "`AUTH-002` no valid access token, or the body token does not "
                             + "belong to the caller.")
@@ -339,6 +339,7 @@ public class AuthController {
         String refreshToken = request != null && hasText(request.refreshToken())
                 ? request.refreshToken()
                 : AuthCookieService.readRefreshToken(httpRequest).orElse(null);
+        String accessToken = AuthCookieService.readPresentedAccessToken(httpRequest).orElse(null);
         List<ResponseCookie> cleared = authCookies.cleared();
         // The browser is signed out even when the service rejects the presented token: the same
         // cookies travel with the 401 body that GlobalExceptionHandler writes (LogoutCookieAdvice).
@@ -346,7 +347,7 @@ public class AuthController {
         ResponseEntity<Void> noContent = withCookies(
                 ResponseEntity.status(HttpStatus.NO_CONTENT), cleared).build();
         authService.logout(principal.id(),
-                refreshToken == null ? null : new LogoutRequest(refreshToken));
+                refreshToken == null ? null : new LogoutRequest(refreshToken), accessToken);
         return noContent;
     }
 

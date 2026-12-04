@@ -72,13 +72,13 @@ public class UserController {
     @Operation(operationId = "changePassword", summary = "Change the own password",
             description = """
                     Compares the current password and stores the new hash, then revokes every
-                    refresh token and every access token of the account, so all other sessions end
-                    immediately.
+                    refresh token and every access token of the account, so all sessions, including
+                    the current one, end immediately.
 
                     Any authenticated role.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "204", description = "Password changed; other sessions "
+            @ApiResponse(responseCode = "204", description = "Password changed; all sessions "
                     + "were revoked."),
             @ApiResponse(responseCode = "401", description = "`AUTH-001` the current password is "
                     + "wrong.")

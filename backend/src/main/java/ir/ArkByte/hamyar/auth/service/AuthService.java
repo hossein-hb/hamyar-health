@@ -317,15 +317,13 @@ public class AuthService {
     }
 
     /**
-     * Sprint 2: POST /auth/logout - revokes the presented refresh token.
+        * Sprint 2: POST /auth/logout - revokes the presented access token and refresh session.
      *
-     * <p>The body may omit the token. The DTO describes that case as "the current session's token",
-     * which the service cannot identify without the request context it is not allowed to read, so
-     * omitting it revokes every live refresh token of the account. The access token itself expires
-     * after 15 minutes.</p>
+        * <p>With a refresh token, only that refresh token and the authenticated access token are
+        * revoked. Without one, all access and refresh tokens of the account are revoked.</p>
      */
     @Transactional
-    public void logout(Long userId, LogoutRequest request) {
+    public void logout(Long userId, LogoutRequest request, String accessToken) {
         Instant now = clock.instant();
         if (request != null && request.refreshToken() != null && !request.refreshToken().isBlank()) {
             RefreshToken token = refreshTokenRepository.findByTokenHash(hash(request.refreshToken()))
@@ -336,9 +334,11 @@ public class AuthService {
                 token.setRevokedAt(now);
                 refreshTokenRepository.save(token);
             }
+            accessTokenStore.revokeForUser(userId, accessToken);
             return;
         }
         refreshTokenRepository.revokeAllActiveByUserId(userId, now);
+        accessTokenStore.revokeAllForUser(userId);
     }
 
     /**

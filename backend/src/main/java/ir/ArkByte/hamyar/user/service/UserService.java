@@ -19,6 +19,7 @@ import ir.ArkByte.hamyar.assessment.mapper.AssessmentMapper;
 import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
 import ir.ArkByte.hamyar.assessment.service.AssessmentMessages;
 import ir.ArkByte.hamyar.audit.service.AuditService;
+import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
@@ -56,6 +57,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final UserPreferenceRepository preferenceRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AccessTokenStore accessTokenStore;
     private final DoctorRepository doctorRepository;
     private final ReminderRepository reminderRepository;
     private final AppointmentRepository appointmentRepository;
@@ -72,7 +74,8 @@ public class UserService {
     private final Clock clock;
 
     public UserService(UserRepository userRepository, UserPreferenceRepository preferenceRepository,
-                       RefreshTokenRepository refreshTokenRepository, DoctorRepository doctorRepository,
+                       RefreshTokenRepository refreshTokenRepository, AccessTokenStore accessTokenStore,
+                       DoctorRepository doctorRepository,
                        ReminderRepository reminderRepository, AppointmentRepository appointmentRepository,
                        AiAssessmentRepository assessmentRepository,
                        BookingProposalRepository proposalRepository,
@@ -84,6 +87,7 @@ public class UserService {
         this.userRepository = userRepository;
         this.preferenceRepository = preferenceRepository;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.accessTokenStore = accessTokenStore;
         this.doctorRepository = doctorRepository;
         this.reminderRepository = reminderRepository;
         this.appointmentRepository = appointmentRepository;
@@ -114,9 +118,9 @@ public class UserService {
     }
 
     /**
-     * Sprint 3: PUT /users/me/password - verifies the current password, stores the new hash and
-     * revokes every refresh token so other devices are signed out ({@code 401 AUTH-001} when the
-     * current password is wrong).
+        * Sprint 3: PUT /users/me/password - verifies the current password, stores the new hash and
+        * revokes every refresh and access token ({@code 401 AUTH-001} when the current password is
+        * wrong).
      */
     @Transactional
     public void changePassword(Long userId, ChangePasswordRequest request) {
@@ -125,11 +129,12 @@ public class UserService {
             throw new InvalidCredentialsException();
         }
         Instant now = clock.instant();
-        auditService.recordActor(userId);
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         user.setPasswordChangedAt(now);
         userRepository.save(user);
+        auditService.recordActor(userId);
         refreshTokenRepository.revokeAllActiveByUserId(userId, now);
+        accessTokenStore.revokeAllForUser(userId);
     }
 
     /** Sprint 2: GET /users/me/preferences - defaults are created on first read. */

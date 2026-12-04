@@ -34,9 +34,6 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    private static final String HEADER = "Authorization";
-    private static final String PREFIX = "Bearer ";
-
     private final JwtAccessTokenIssuer accessTokenIssuer;
     private final AccessTokenStore accessTokenStore;
     private final ActiveUserDirectory activeUserDirectory;
@@ -73,16 +70,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     /** The bearer header wins; a browser session presents the same token as a cookie. */
     private static Optional<String> presentedToken(HttpServletRequest request) {
-        Optional<String> header = bearerToken(request);
-        return header.isPresent() ? header : AuthCookieService.readAccessToken(request);
-    }
-
-    private static Optional<String> bearerToken(HttpServletRequest request) {
-        String header = request.getHeader(HEADER);
-        if (header == null || !header.startsWith(PREFIX)) {
-            return Optional.empty();
-        }
-        String token = header.substring(PREFIX.length()).trim();
-        return token.isEmpty() ? Optional.empty() : Optional.of(token);
+        return AuthCookieService.readPresentedAccessToken(request);
     }
 }
