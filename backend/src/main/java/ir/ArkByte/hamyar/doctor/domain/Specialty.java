@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.doctor.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -14,6 +17,8 @@ import jakarta.validation.constraints.Size;
  */
 @Entity
 @Table(name = "specialties")
+@Getter
+@Setter
 public class Specialty {
 
     @Id
@@ -54,15 +59,6 @@ public class Specialty {
         return "Specialty{id=" + id + ", name=" + name + "}";
     }
 
-    public Integer getId() {
-        return id;
-    }
 
-    public String getName() {
-        return name;
-    }
 
-    public void setName(String name) {
-        this.name = name;
-    }
 }

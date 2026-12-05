@@ -23,8 +23,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
-import org.springframework.http.HttpStatusCode;
-
 import jakarta.validation.ConstraintViolationException;
 
 /**
@@ -50,8 +48,8 @@ public class GlobalExceptionHandler {
         List<FieldErrorResponse> fieldErrors = exception.getBindingResult().getFieldErrors().stream()
                 .map(this::toFieldError)
                 .toList();
-        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
-        "اطلاعات ارسالی معتبر نیست", fieldErrors);
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.FIELD_VALIDATION,
+                "اطلاعات ارسالی معتبر نیست", fieldErrors);
     }
 
     /**
@@ -63,8 +61,8 @@ public class GlobalExceptionHandler {
         List<FieldErrorResponse> fieldErrors = exception.getBindingResult().getFieldErrors().stream()
                 .map(this::toFieldError)
                 .toList();
-        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
-        "اطلاعات ارسالی معتبر نیست", fieldErrors);
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.FIELD_VALIDATION,
+                "اطلاعات ارسالی معتبر نیست", fieldErrors);
     }
 
     /** Method-level validation of query or path parameters (422 VAL-010). */
@@ -77,8 +75,8 @@ public class GlobalExceptionHandler {
                                 result.getMethodParameter().getParameterName(),
                                 error.getDefaultMessage())))
                 .toList();
-        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
-        "اطلاعات ارسالی معتبر نیست", fieldErrors);
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.FIELD_VALIDATION,
+                "اطلاعات ارسالی معتبر نیست", fieldErrors);
     }
 
     /** Bean-validation failures on query parameters or path variables (422 VAL-010). */
@@ -88,8 +86,8 @@ public class GlobalExceptionHandler {
                 .map(violation -> new FieldErrorResponse(
                         violation.getPropertyPath().toString(), violation.getMessage()))
                 .toList();
-        return build(HttpStatusCode.valueOf(422), ErrorCodes.FIELD_VALIDATION,
-        "اطلاعات ارسالی معتبر نیست", fieldErrors);
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.FIELD_VALIDATION,
+                "اطلاعات ارسالی معتبر نیست", fieldErrors);
     }
 
     /** Malformed JSON or a value of the wrong type (400 VAL-001). */
@@ -130,7 +128,7 @@ public class GlobalExceptionHandler {
     /** Multipart upload larger than the configured limit (413 VAL-003). */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException exception) {
-        return build(HttpStatusCode.valueOf(413), ErrorCodes.UPLOAD_TOO_LARGE,
+        return build(HttpStatus.CONTENT_TOO_LARGE, ErrorCodes.UPLOAD_TOO_LARGE,
                 "حجم فایل بیش از حد مجاز است", List.of());
     }
 
@@ -176,11 +174,8 @@ public class GlobalExceptionHandler {
         return new FieldErrorResponse(fieldError.getField(), message);
     }
 
-    private static ResponseEntity<ErrorResponse> build(
-        HttpStatusCode status,
-        String code,
-        String message,
-        List<FieldErrorResponse> fieldErrors) {
+    private static ResponseEntity<ErrorResponse> build(HttpStatus status, String code, String message,
+                                                       List<FieldErrorResponse> fieldErrors) {
         return ResponseEntity.status(status)
                 .body(new ErrorResponse(Instant.now(), status.value(), code, message, fieldErrors));
     }

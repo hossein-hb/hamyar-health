@@ -1,6 +1,7 @@
 package ir.ArkByte.hamyar.reminder.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -13,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
@@ -31,20 +33,23 @@ import ir.ArkByte.hamyar.reminder.api.dto.UpdateReminderRequest;
 import ir.ArkByte.hamyar.reminder.domain.Reminder;
 import ir.ArkByte.hamyar.reminder.domain.ReminderAction;
 import ir.ArkByte.hamyar.reminder.domain.ReminderActionType;
+import ir.ArkByte.hamyar.reminder.domain.ReminderSource;
 import ir.ArkByte.hamyar.reminder.domain.ReminderStatus;
+import ir.ArkByte.hamyar.reminder.domain.ReminderType;
 import ir.ArkByte.hamyar.reminder.mapper.ReminderMapper;
 import ir.ArkByte.hamyar.reminder.repository.ReminderActionRepository;
 import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
 import ir.ArkByte.hamyar.user.domain.User;
+import ir.ArkByte.hamyar.user.domain.UserPreference;
+import ir.ArkByte.hamyar.user.repository.UserPreferenceRepository;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 
 /**
  * Reminder lifecycle (Sprint 2: 2.2.1-2.2.9, 2.3.1; FR-01).
  *
- * <p>The repeat semantics are the single-row model of ERD D32: a repeating reminder keeps its next
- * occurrence in {@code remindAt}, completing or dismissing it advances that instant and appends a
- * {@code reminder_actions} row, and {@code GET /reminders/today} computes the day's occurrences
- * without persisting them. Draft and rejected rows belong to
+ * <p>Every reminder is one occurrence stored in {@code remindAt}; completing or dismissing it
+ * appends a {@code reminder_actions} row, and {@code GET /reminders/today} returns the reminders
+ * whose occurrence falls inside the local day. Draft and rejected rows belong to
  * {@link ReminderDraftService} and are never listed here.</p>
  */
 @Service
@@ -59,6 +64,7 @@ public class ReminderService {
     private final ReminderRepository reminderRepository;
     private final ReminderActionRepository reminderActionRepository;
     private final UserRepository userRepository;
+    private final UserPreferenceRepository userPreferenceRepository;
     private final AppointmentRepository appointmentRepository;
     private final ReminderMapper reminderMapper;
     private final AppointmentMapper appointmentMapper;
@@ -68,12 +74,14 @@ public class ReminderService {
     public ReminderService(ReminderRepository reminderRepository,
                            ReminderActionRepository reminderActionRepository,
                            UserRepository userRepository,
+                           UserPreferenceRepository userPreferenceRepository,
                            AppointmentRepository appointmentRepository,
                            ReminderMapper reminderMapper, AppointmentMapper appointmentMapper,
                            Clock clock, ZoneId zone) {
         this.reminderRepository = reminderRepository;
         this.reminderActionRepository = reminderActionRepository;
         this.userRepository = userRepository;
+        this.userPreferenceRepository = userPreferenceRepository;
         this.appointmentRepository = appointmentRepository;
         this.reminderMapper = reminderMapper;
         this.appointmentMapper = appointmentMapper;
@@ -113,8 +121,7 @@ public class ReminderService {
         Instant dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant();
 
         return reminderRepository.findRelevantForDay(userId, dayStart, dayEnd).stream()
-                .flatMap(reminder -> ReminderOccurrences.within(reminder, dayStart, dayEnd, zone).stream()
-                        .map(time -> reminderMapper.toOccurrence(reminder, time, now)))
+                .map(reminder -> reminderMapper.toOccurrence(reminder, reminder.getRemindAt(), now))
                 .sorted(Comparator.comparing(ReminderOccurrenceResponse::time))
                 .toList();
     }
@@ -144,15 +151,16 @@ public class ReminderService {
         requireFuture(request.remindAt(), now, "زمان یادآور باید در آینده باشد");
         reminderMapper.applyUpdate(reminder, request);
         reminder.setConfirmedAt(now);
+        // The occurrence moved: the new time must notify again.
+        reminder.clearNotificationSent();
         return reminderMapper.toResponse(reminderRepository.save(reminder), now);
     }
 
     /**
      * Sprint 2: PATCH /reminders/{id}/complete.
      *
-     * <p>One-time: {@code COMPLETED} + {@code completedAt}. Repeating: the row stays confirmed and
-     * {@code remindAt} moves to the next occurrence. Both log a {@code DONE} action (ERD D32, D22).
-     * </p>
+     * <p>The row becomes {@code COMPLETED} with {@code completedAt} and a {@code DONE} action is
+     * logged (ERD D22).</p>
      */
     @Transactional
     public ReminderResponse complete(Long userId, Long reminderId) {
@@ -160,7 +168,8 @@ public class ReminderService {
         Instant now = clock.instant();
         requireConfirmed(reminder, "این یادآور قابل تکمیل نیست");
         logAction(reminder, ReminderActionType.DONE);
-        advanceOrClose(reminder, now);
+        reminder.setStatus(ReminderStatus.COMPLETED);
+        reminder.setCompletedAt(now);
         return reminderMapper.toResponse(reminderRepository.save(reminder), now);
     }
 
@@ -175,13 +184,14 @@ public class ReminderService {
         Instant base = reminder.getRemindAt() == null || reminder.getRemindAt().isBefore(now)
                 ? now : reminder.getRemindAt();
         reminder.setRemindAt(base.plusSeconds(minutes * 60L));
+        reminder.clearNotificationSent();
         logAction(reminder, ReminderActionType.SNOOZE);
         return reminderMapper.toResponse(reminderRepository.save(reminder), now);
     }
 
     /**
-     * Sprint 2: PATCH /reminders/{id}/dismiss - skips the current occurrence: a repeating reminder
-     * advances, a one-time reminder becomes {@code CANCELLED} (ERD D22).
+     * Sprint 2: PATCH /reminders/{id}/dismiss - skips the reminder: it becomes {@code CANCELLED}
+     * (ERD D22).
      */
     @Transactional
     public ReminderResponse dismiss(Long userId, Long reminderId) {
@@ -189,12 +199,20 @@ public class ReminderService {
         Instant now = clock.instant();
         requireConfirmed(reminder, "این یادآور قابل رد کردن نیست");
         logAction(reminder, ReminderActionType.DISMISS);
-        if (reminder.getRepeatRule() == null) {
-            reminder.setStatus(ReminderStatus.CANCELLED);
-        } else {
-            reminder.setRemindAt(ReminderOccurrences.next(reminder, now, zone));
-        }
+        reminder.setStatus(ReminderStatus.CANCELLED);
         return reminderMapper.toResponse(reminderRepository.save(reminder), now);
+    }
+
+    /**
+     * Records that the due notification of a reminder has been dispatched (called by the
+     * scheduler). Re-reading the row keeps the marker idempotent under concurrent polls.
+     */
+    @Transactional
+    public void markNotificationSent(Long reminderId) {
+        reminderRepository.findById(reminderId).ifPresent(reminder -> {
+            reminder.markNotificationSent(clock.instant());
+            reminderRepository.save(reminder);
+        });
     }
 
     /** Sprint 2: DELETE /reminders/{id} - hard delete; actions and deliveries cascade. */
@@ -212,9 +230,8 @@ public class ReminderService {
 
         List<ReminderOccurrenceResponse> occurrences =
                 reminderRepository.findRelevantForDay(userId, dayStart, dayEnd).stream()
-                        .flatMap(reminder -> ReminderOccurrences.within(reminder, dayStart, dayEnd, zone)
-                                .stream()
-                                .map(time -> reminderMapper.toOccurrence(reminder, time, now)))
+                        .map(reminder -> reminderMapper.toOccurrence(reminder,
+                                reminder.getRemindAt(), now))
                         .sorted(Comparator.comparing(ReminderOccurrenceResponse::time))
                         .toList();
 
@@ -228,6 +245,94 @@ public class ReminderService {
         return reminderMapper.toSchedule(day, occurrences, appointments);
     }
 
+    /** The user's lead time; the documented default applies when no preferences row exists yet. */
+    public int leadTimeMinutes(Long userId) {
+        return userPreferenceRepository.findByUserId(userId)
+                .map(UserPreference::getReminderLeadTimeMinutes)
+                .filter(value -> value != null)
+                .orElse(UserPreference.DEFAULT_REMINDER_LEAD_TIME_MINUTES);
+    }
+
+    /**
+     * Creates or re-times the single reminder of an appointment.
+     *
+     * <p>The occurrence is always {@code startAt - leadTime} of the patient, which is why there is
+     * one reminder per appointment and no offsets. When the occurrence already lies in the past
+     * (a visit booked later than the lead time allows), the existing reminder is cancelled rather
+     * than left to fire an outdated message.</p>
+     *
+     * @return the live reminder, or {@code null} when it could not be scheduled
+     */
+    @Transactional
+    public Reminder syncAppointmentReminder(Appointment appointment) {
+        Instant now = clock.instant();
+        Instant remindAt = appointment.getStartAt()
+                .minus(Duration.ofMinutes(leadTimeMinutes(appointment.getPatient().getId())));
+        List<Reminder> existing = reminderRepository.findByAppointmentIdAndSource(appointment.getId(),
+                ReminderSource.APPOINTMENT);
+
+        if (!remindAt.isAfter(now)) {
+            existing.stream()
+                    .filter(reminder -> reminder.getStatus() == ReminderStatus.CONFIRMED)
+                    .forEach(reminder -> {
+                        reminder.setStatus(ReminderStatus.CANCELLED);
+                        reminderRepository.save(reminder);
+                    });
+            return null;
+        }
+
+        Reminder reminder = existing.isEmpty() ? null : existing.get(0);
+        if (reminder == null) {
+            reminder = new Reminder(appointment.getPatient(), appointmentReminderTitle(appointment));
+            reminder.setAppointment(appointment);
+            reminder.setSource(ReminderSource.APPOINTMENT);
+            reminder.setReminderType(ReminderType.APPOINTMENT);
+        } else if (reminder.getStatus() != ReminderStatus.CONFIRMED) {
+            reminder.setStatus(ReminderStatus.CONFIRMED);
+        }
+        reminder.setTitle(appointmentReminderTitle(appointment));
+        reminder.setRemindAt(remindAt);
+        reminder.setConfirmedAt(now);
+        reminder.clearNotificationSent();
+        Reminder saved = reminderRepository.save(reminder);
+
+        // One reminder per appointment: close any duplicate a previous state may have left behind.
+        existing.stream().skip(1)
+                .filter(duplicate -> duplicate.getStatus() == ReminderStatus.CONFIRMED)
+                .forEach(duplicate -> {
+                    duplicate.setStatus(ReminderStatus.CANCELLED);
+                    reminderRepository.save(duplicate);
+                });
+        return saved;
+    }
+
+    /** Cancels (never deletes) the appointment reminders so the delivery history stays honest. */
+    @Transactional
+    public void cancelAppointmentReminders(Appointment appointment) {
+        reminderRepository.findByAppointmentIdAndSource(appointment.getId(), ReminderSource.APPOINTMENT)
+                .stream()
+                .filter(reminder -> reminder.getStatus() == ReminderStatus.CONFIRMED)
+                .forEach(reminder -> {
+                    reminder.setStatus(ReminderStatus.CANCELLED);
+                    reminderRepository.save(reminder);
+                });
+    }
+
+    /**
+     * Recomputes the reminders of every future appointment of a patient, used when the lead-time
+     * preference changes.
+     */
+    @Transactional
+    public void realignAppointmentReminders(Long userId) {
+        List<Appointment> upcoming = appointmentRepository.findUpcomingForPatient(userId,
+                List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED), clock.instant());
+        upcoming.forEach(this::syncAppointmentReminder);
+    }
+
+    private static String appointmentReminderTitle(Appointment appointment) {
+        return "یادآوری نوبت " + appointment.getDoctor().getUser().getFullName();
+    }
+
     private Reminder owned(Long userId, Long reminderId) {
         return reminderRepository.findByIdAndUserId(reminderId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("یادآور یافت نشد"));
@@ -236,15 +341,6 @@ public class ReminderService {
     private void requireConfirmed(Reminder reminder, String message) {
         if (reminder.getStatus() != ReminderStatus.CONFIRMED) {
             throw ConflictException.invalidState(message);
-        }
-    }
-
-    private void advanceOrClose(Reminder reminder, Instant now) {
-        if (reminder.getRepeatRule() == null) {
-            reminder.setStatus(ReminderStatus.COMPLETED);
-            reminder.setCompletedAt(now);
-        } else {
-            reminder.setRemindAt(ReminderOccurrences.next(reminder, now, zone));
         }
     }
 

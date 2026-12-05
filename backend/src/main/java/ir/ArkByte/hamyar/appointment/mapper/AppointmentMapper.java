@@ -81,24 +81,22 @@ public class AppointmentMapper {
     /**
      * Side-effect-free booking preview.
      *
-     * @param attendance              the attendance block computed from the resolved type
-     * @param assessmentShared        whether the caller's assessment will be shared
-     * @param reminderOffsetsMinutes  the planned offsets, defaults resolved by the service
+     * @param attendance             the attendance block computed from the resolved type
+     * @param assessmentShared       whether the caller's assessment will be shared
+     * @param reminderLeadTimeMinutes the patient's reminder lead time, resolved by the service
      */
     public AppointmentPreviewResponse toPreview(Doctor doctor, AvailabilitySlot slot,
                                                 ConsultationType sessionType,
                                                 AttendanceResponse attendance,
                                                 boolean assessmentShared,
-                                                List<Integer> reminderOffsetsMinutes,
-                                                boolean notifyFamily) {
+                                                int reminderLeadTimeMinutes) {
         return new AppointmentPreviewResponse(
                 doctorMapper.toSummary(doctor),
                 new SlotTimeResponse(slot.getId(), slot.getStartAt(), slot.getEndAt()),
                 sessionType,
                 attendance,
                 assessmentShared,
-                reminderOffsetsMinutes,
-                notifyFamily);
+                reminderLeadTimeMinutes);
     }
 
     /** Result of a successful booking, including the generated appointment reminder ids. */

@@ -42,7 +42,7 @@ public class AuthMapper {
     /**
      * Builds a self-service account with its default preferences.
      *
-     * @param role                  the PATIENT or ELDERLY role row, resolved by the service
+     * @param role                  the PATIENT role row, resolved by the service
      * @param passwordHash          the already hashed password
      * @param normalizedNationalId  the ASCII national ID after digit normalisation (ERD D15)
      * @param normalizedPhone       the ASCII phone number, or null

@@ -47,6 +47,8 @@ public final class ErrorCodes {
     public static final String SERVER_ERROR = "SRV-001";
     /** 503: an external integration (LLM, speech-to-text) is not available. */
     public static final String INTEGRATION_UNAVAILABLE = "SRV-002";
+    /** 503: the e-mail provider rejected a message the caller depends on (a one-time code). */
+    public static final String NOTIFICATION_FAILED = "SRV-003";
 
     private ErrorCodes() {
     }

@@ -11,7 +11,6 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 import ir.ArkByte.hamyar.reminder.domain.ReminderType;
-import ir.ArkByte.hamyar.reminder.domain.RepeatRule;
 
 /**
  * Rule-based fallback parser for reminder requests (FR-02).
@@ -34,35 +33,19 @@ public class RuleBasedReminderParser implements ReminderTextParser {
     public ParsedReminder parse(String text, Instant now, ZoneId zone) {
         String normalized = normalizeDigits(text == null ? "" : text).trim();
         ReminderType type = detectType(normalized);
-        RepeatRule repeatRule = detectRepeat(normalized);
         Instant remindAt = detectTime(normalized, now, zone);
-        return new ParsedReminder(title(normalized), remindAt, type, repeatRule);
+        return new ParsedReminder(title(normalized), remindAt, type);
     }
 
+    /**
+     * A sentence about a visit is an appointment reminder; everything else is preparation for one
+     * (fasting, documents, medication before a test), which is the only other category.
+     */
     private static ReminderType detectType(String text) {
-        if (containsAny(text, "دارو", "قرص", "شربت", "تزریق", "انسولین", "ویتامین")) {
-            return ReminderType.MEDICATION;
-        }
         if (containsAny(text, "نوبت", "ویزیت", "دکتر", "پزشک")) {
             return ReminderType.APPOINTMENT;
         }
-        if (containsAny(text, "ورزش", "پیاده‌روی", "آب خوردن", "قدم")) {
-            return ReminderType.DAILY;
-        }
-        return ReminderType.OTHER;
-    }
-
-    private static RepeatRule detectRepeat(String text) {
-        if (containsAny(text, "هر روز", "روزانه", "هرروز")) {
-            return RepeatRule.DAILY;
-        }
-        if (containsAny(text, "هر هفته", "هفتگی", "هرهفته")) {
-            return RepeatRule.WEEKLY;
-        }
-        if (containsAny(text, "هر ماه", "ماهانه", "هرماه")) {
-            return RepeatRule.MONTHLY;
-        }
-        return null;
+        return ReminderType.PREPARATION;
     }
 
     /** Resolves "tomorrow at 08:00" into the next future occurrence; null when no time is stated. */

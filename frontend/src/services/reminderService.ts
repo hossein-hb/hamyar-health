@@ -1,3 +1,4 @@
+import { apiRequest } from './apiClient';
 import { Reminder, ReminderFormData } from '../types/reminder';
 
 const STORAGE_KEY = 'hamyar_reminders_v1';
@@ -241,6 +242,58 @@ class ReminderService {
   public resetToDefaults(): void {
     this.reminders = [...INITIAL_REMINDERS];
     this.saveToStorage();
+  }
+
+  // OpenAPI-connected async methods
+  public async fetchAll(params: { page?: number; size?: number } = {}): Promise<unknown> {
+    const query = new URLSearchParams();
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<unknown>(`/reminders${qs ? `?${qs}` : ''}`);
+  }
+
+  public async fetchToday(): Promise<unknown[]> {
+    return apiRequest<unknown[]>('/reminders/today');
+  }
+
+  public async fetchById(id: number | string): Promise<unknown> {
+    return apiRequest<unknown>(`/reminders/${id}`);
+  }
+
+  public async createAsync(payload: {
+    title: string;
+    description?: string;
+    remindAt: string;
+    type: 'APPOINTMENT' | 'PREPARATION' | string;
+  }): Promise<unknown> {
+    return apiRequest<unknown>('/reminders', { method: 'POST', body: payload });
+  }
+
+  public async updateAsync(
+    id: number | string,
+    payload: { title?: string; description?: string; remindAt?: string; type?: string }
+  ): Promise<unknown> {
+    return apiRequest<unknown>(`/reminders/${id}`, { method: 'PUT', body: payload });
+  }
+
+  public async deleteAsync(id: number | string): Promise<void> {
+    return apiRequest<void>(`/reminders/${id}`, { method: 'DELETE' });
+  }
+
+  public async completeAsync(id: number | string): Promise<unknown> {
+    return apiRequest<unknown>(`/reminders/${id}/complete`, { method: 'PATCH' });
+  }
+
+  public async dismissAsync(id: number | string): Promise<unknown> {
+    return apiRequest<unknown>(`/reminders/${id}/dismiss`, { method: 'PATCH' });
+  }
+
+  public async snoozeAsync(id: number | string, minutes: number): Promise<unknown> {
+    return apiRequest<unknown>(`/reminders/${id}/snooze`, {
+      method: 'PATCH',
+      body: { minutes }
+    });
   }
 }
 

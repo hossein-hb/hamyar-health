@@ -1,207 +1,66 @@
-import React, { useState } from 'react';
-import { WireframeLayout } from './components/common';
+import React, { useEffect, useState } from 'react';
+import { Box, CircularProgress } from '@mui/material';
+import { ThemeRegistry } from './theme/ThemeRegistry';
+import { AppShell } from './components/layout/AppShell';
+import { authService } from './services/authService';
+import LoginPage from './features/auth/LoginPage';
+import RegisterPage from './features/auth/RegisterPage';
+import PasswordResetPage from './features/auth/PasswordResetPage';
+import PatientDashboardPage from './features/patient/PatientDashboardPage';
+import MySchedulePage from './features/patient/MySchedulePage';
+import RemindersPage from './features/reminders/RemindersPage';
+import DoctorBookingPage from './features/appointments/DoctorBookingPage';
+import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
+import AssessmentPage from './features/assessment/AssessmentPage';
+import SettingsPage from './features/settings/SettingsPage';
+import AccessibilityPage from './features/accessibility/AccessibilityPage';
 
-// Patient Features (B1-08)
-import PatientDashboardWireframe from './features/patient/PatientDashboardWireframe';
-import MyScheduleWireframe from './features/patient/MyScheduleWireframe';
-
-// Reminders & Auth Features (B1-09 & B2-08)
-import RemindersListPage from './features/reminders/RemindersListPage';
-import CreateReminderWireframe from './features/reminders/CreateReminderWireframe';
-import EditReminderWireframe from './features/reminders/EditReminderWireframe';
-import ReminderDraftConfirmationWireframe from './features/reminders/ReminderDraftConfirmationWireframe';
-import LoginWireframe from './features/auth/LoginWireframe';
-import RegisterWireframe from './features/auth/RegisterWireframe';
-import PasswordResetWireframe from './features/auth/PasswordResetWireframe';
-
-// Doctor & Appointment Features (B1-10)
-import DoctorDashboardWireframe from './features/doctor/DoctorDashboardWireframe';
-import ManageDoctorAvailabilityWireframe from './features/doctor/ManageDoctorAvailabilityWireframe';
-import DoctorSelectionWireframe from './features/appointments/DoctorSelectionWireframe';
-import AppointmentBookingWireframe from './features/appointments/AppointmentBookingWireframe';
-import AppointmentSummaryWireframe from './features/appointments/AppointmentSummaryWireframe';
-
-// Initial Assessment Features (B1-10 F)
-import InitialAssessmentQuestionnaireWireframe from './features/assessment/InitialAssessmentQuestionnaireWireframe';
-import InitialAssessmentResultWireframe from './features/assessment/InitialAssessmentResultWireframe';
-
-// Accessibility Guidelines (B1-11)
-import AccessibilityGuidelinesWireframe from './features/accessibility/AccessibilityGuidelinesWireframe';
-
-// Settings (B1-08)
-import SettingsWireframe from './features/settings/SettingsWireframe';
+const protectedScreens = new Set(['patient-dashboard', 'my-schedule', 'reminders-list', 'reminder-create', 'reminder-edit', 'reminder-draft-confirm', 'doctors-list', 'appointment-booking', 'appointment-summary', 'doctor-dashboard', 'doctor-availability', 'initial-assessment', 'assessment-result', 'settings', 'accessibility-guidelines']);
+const paths = { login: '/login', register: '/register', 'reset-password': '/reset-password', 'patient-dashboard': '/dashboard', 'my-schedule': '/schedule', 'reminders-list': '/reminders', 'reminder-create': '/reminders/new', 'reminder-edit': '/reminders/edit', 'reminder-draft-confirm': '/reminders/draft', 'doctors-list': '/doctors', 'appointment-booking': '/appointments/book', 'appointment-summary': '/appointments/summary', 'doctor-dashboard': '/doctor', 'doctor-availability': '/doctor/availability', 'initial-assessment': '/assessment', 'assessment-result': '/assessment/result', settings: '/settings', 'accessibility-guidelines': '/accessibility' };
+const screenForPath = (pathname) => Object.entries(paths).find(([, path]) => path === pathname)?.[0] || (pathname === '/' ? 'login' : 'not-found');
 
 export default function App() {
-  const [activeScreen, setActiveScreen] = useState('patient-dashboard');
-  const [role, setRole] = useState('patient'); // 'patient' | 'doctor'
-  const [viewportMode, setViewportMode] = useState('desktop'); // 'desktop' | 'mobile'
-
-  // Shared prototype state for realistic user flows
-  const [selectedDoctor, setSelectedDoctor] = useState(null);
-  const [bookingDetails, setBookingDetails] = useState(null);
-  const [symptomsData, setSymptomsData] = useState(null);
-  const [activeReminderId, setActiveReminderId] = useState(null);
-
-  const screensList = [
-    // Patient Flow
-    { id: 'patient-dashboard', category: 'بیمار', title: 'داشبورد اصلی بیمار (B1-08 / B2-07)' },
-    { id: 'reminders-list', category: 'یادآورها', title: 'لیست کامل یادآورها (B2-08)' },
-    { id: 'reminder-create', category: 'یادآورها', title: 'ایجاد یادآور جدید (B1-09 A)' },
-    { id: 'reminder-edit', category: 'یادآورها', title: 'ویرایش یادآور دارویی (B1-09 B)' },
-    { id: 'reminder-draft-confirm', category: 'یادآورها', title: 'تأیید پیش‌نویس استخراج‌شده (B1-09 C)' },
-    { id: 'my-schedule', category: 'بیمار', title: 'برنامه من / تقویم سلامت' },
-    
-    // Auth Flow
-    { id: 'login', category: 'احراز هویت', title: 'صفحه ورود به سامانه (B1-09 D)' },
-    { id: 'register', category: 'احراز هویت', title: 'صفحه ثبت‌نام ۳ مرحله‌ای با کد ایمیل (B1-09 E)' },
-    { id: 'reset-password', category: 'احراز هویت', title: 'بازیابی رمز عبور (کد یک‌بار مصرف ایمیل)' },
-
-    // Doctor Flow
-    { id: 'doctor-dashboard', category: 'پزشک', title: 'داشبورد و میز کار پزشک (B1-10 A)' },
-    { id: 'doctor-availability', category: 'پزشک', title: 'مدیریت ساعات حضور پزشک (B1-10 B)' },
-
-    // Booking Flow
-    { id: 'doctors-list', category: 'نوبت‌دهی', title: 'لیست و انتخاب پزشکان (B1-10 C)' },
-    { id: 'appointment-booking', category: 'نوبت‌دهی', title: 'رزرو نوبت حضوری/مجازی (B1-10 D)' },
-    { id: 'appointment-summary', category: 'نوبت‌دهی', title: 'خلاصه و پیش‌نمایش نوبت (B1-10 E)' },
-
-    // Initial Assessment Flow
-    { id: 'initial-assessment', category: 'ارزیابی علائم', title: 'پرسشنامه ارزیابی اولیه علائم' },
-    { id: 'assessment-result', category: 'ارزیابی علائم', title: 'نتیجه ارزیابی اولیه (B1-10 F)' },
-
-    // Guidelines & Settings
-    { id: 'accessibility-guidelines', category: 'طراحی', title: 'راهنمای دسترسی‌پذیری (B1-11)' },
-    { id: 'settings', category: 'عمومی', title: 'تنظیمات حساب کاربری' }
-  ];
-
-  const handleNavigate = (screenId, params) => {
+  const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser());
+  const [activeScreen, setActiveScreen] = useState(() => screenForPath(window.location.pathname));
+  const [elderlyMode, setElderlyMode] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const unsubscribe = authService.subscribe(setCurrentUser);
+    authService.restoreSession().finally(() => { if (alive) setAuthReady(true); });
+    const syncPath = () => setActiveScreen(screenForPath(window.location.pathname));
+    window.addEventListener('popstate', syncPath);
+    return () => { alive = false; unsubscribe(); window.removeEventListener('popstate', syncPath); };
+  }, []);
+  const navigate = (screenId, params = {}) => {
     setActiveScreen(screenId);
-    if (params && params.reminderId) {
-      setActiveReminderId(params.reminderId);
-    } else if (screenId === 'reminder-create') {
-      setActiveReminderId(null);
-    }
+    const path = paths[screenId] || '/not-found';
+    if (window.location.pathname !== path) window.history.pushState({ ...params, screenId }, '', path);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  const handleRoleChange = (newRole) => {
-    setRole(newRole);
-    if (newRole === 'doctor' && activeScreen === 'patient-dashboard') {
-      setActiveScreen('doctor-dashboard');
-    } else if (newRole === 'patient' && activeScreen === 'doctor-dashboard') {
-      setActiveScreen('patient-dashboard');
-    }
-  };
-
-  const renderActiveScreen = () => {
+  useEffect(() => {
+    if (!authReady) return;
+    if (protectedScreens.has(activeScreen) && !currentUser) navigate('login');
+    else if (['login', 'register', 'reset-password'].includes(activeScreen) && currentUser) navigate(currentUser.role === 'DOCTOR' ? 'doctor-dashboard' : 'patient-dashboard');
+  }, [authReady, currentUser, activeScreen]);
+  const handleLogout = async () => { await authService.logout(); navigate('login'); };
+  const role = currentUser?.role === 'DOCTOR' ? 'doctor' : 'patient';
+  const renderScreen = () => {
     switch (activeScreen) {
-      // Patient Screens
-      case 'patient-dashboard':
-        return <PatientDashboardWireframe onNavigate={handleNavigate} />;
-      case 'my-schedule':
-        return <MyScheduleWireframe onNavigate={handleNavigate} />;
-
-      // Reminder Screens
-      case 'reminders-list':
-        return <RemindersListPage onNavigate={handleNavigate} />;
-      case 'reminder-create':
-        return <CreateReminderWireframe onNavigate={handleNavigate} />;
-      case 'reminder-edit':
-        return <EditReminderWireframe onNavigate={handleNavigate} reminderId={activeReminderId} />;
-      case 'reminder-draft-confirm':
-        return <ReminderDraftConfirmationWireframe onNavigate={handleNavigate} />;
-
-      // Auth Screens
-      case 'login':
-        return (
-          <LoginWireframe
-            onNavigate={handleNavigate}
-            onRoleChange={handleRoleChange}
-          />
-        );
-      case 'register':
-        return (
-          <RegisterWireframe
-            onNavigate={handleNavigate}
-            onRoleChange={handleRoleChange}
-          />
-        );
-      case 'reset-password':
-        return (
-          <PasswordResetWireframe
-            onNavigate={handleNavigate}
-            onRoleChange={handleRoleChange}
-          />
-        );
-
-      // Doctor Screens
-      case 'doctor-dashboard':
-        return <DoctorDashboardWireframe onNavigate={handleNavigate} />;
-      case 'doctor-availability':
-        return <ManageDoctorAvailabilityWireframe onNavigate={handleNavigate} />;
-
-      // Appointment Screens
-      case 'doctors-list':
-        return (
-          <DoctorSelectionWireframe
-            onNavigate={handleNavigate}
-            onSelectDoctor={(doc) => setSelectedDoctor(doc)}
-          />
-        );
-      case 'appointment-booking':
-        return (
-          <AppointmentBookingWireframe
-            onNavigate={handleNavigate}
-            selectedDoctor={selectedDoctor}
-            onBookingDetails={(details) => setBookingDetails(details)}
-          />
-        );
-      case 'appointment-summary':
-        return (
-          <AppointmentSummaryWireframe
-            onNavigate={handleNavigate}
-            bookingDetails={bookingDetails}
-          />
-        );
-
-      // Initial Assessment Screens
-      case 'initial-assessment':
-        return (
-          <InitialAssessmentQuestionnaireWireframe
-            onNavigate={handleNavigate}
-            onSubmitSymptoms={(data) => setSymptomsData(data)}
-          />
-        );
-      case 'assessment-result':
-        return (
-          <InitialAssessmentResultWireframe
-            onNavigate={handleNavigate}
-            symptomsData={symptomsData}
-          />
-        );
-
-      // Accessibility & Settings
-      case 'accessibility-guidelines':
-        return <AccessibilityGuidelinesWireframe onNavigate={handleNavigate} />;
-      case 'settings':
-        return <SettingsWireframe onNavigate={handleNavigate} role={role} />;
-
-      default:
-        return <PatientDashboardWireframe onNavigate={handleNavigate} />;
+      case 'login': return <LoginPage onNavigate={navigate} />;
+      case 'register': return <RegisterPage onNavigate={navigate} />;
+      case 'reset-password': return <PasswordResetPage onNavigate={navigate} />;
+      case 'patient-dashboard': return <PatientDashboardPage onNavigate={navigate} />;
+      case 'my-schedule': return <MySchedulePage />;
+      case 'reminders-list': case 'reminder-create': case 'reminder-edit': case 'reminder-draft-confirm': return <RemindersPage />;
+      case 'doctors-list': case 'appointment-booking': case 'appointment-summary': return <DoctorBookingPage />;
+      case 'doctor-dashboard': case 'doctor-availability': return <DoctorDashboardPage />;
+      case 'initial-assessment': case 'assessment-result': return <AssessmentPage onNavigate={navigate} />;
+      case 'settings': return <SettingsPage elderlyMode={elderlyMode} onToggleElderlyMode={() => setElderlyMode((v) => !v)} />;
+      case 'accessibility-guidelines': return <AccessibilityPage />;
+      default: return <Box sx={{ p: 4, textAlign: 'center' }}>صفحه موردنظر پیدا نشد.</Box>;
     }
   };
-
-  return (
-    <WireframeLayout
-      activeScreen={activeScreen}
-      onNavigate={handleNavigate}
-      role={role}
-      onRoleChange={handleRoleChange}
-      viewportMode={viewportMode}
-      onToggleViewport={setViewportMode}
-      screensList={screensList}
-    >
-      {renderActiveScreen()}
-    </WireframeLayout>
-  );
+  const publicScreen = ['login', 'register', 'reset-password', 'not-found'].includes(activeScreen);
+  return <ThemeRegistry elderlyMode={elderlyMode}>{!authReady ? <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><CircularProgress aria-label="در حال بررسی نشست" /></Box> : publicScreen ? <Box component="main" sx={{ minHeight: '100vh', display: 'grid', alignItems: 'center', p: { xs: 2, sm: 4 } }}>{renderScreen()}</Box> : <AppShell activeScreen={activeScreen} onNavigate={navigate} currentUser={currentUser} role={role} elderlyMode={elderlyMode} onToggleElderlyMode={() => setElderlyMode((v) => !v)} onLogout={handleLogout}>{renderScreen()}</AppShell>}</ThemeRegistry>;
 }

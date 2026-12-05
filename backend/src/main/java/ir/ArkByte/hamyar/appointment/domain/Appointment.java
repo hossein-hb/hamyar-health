@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
@@ -28,6 +31,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "appointments")
+@Getter
+@Setter
 public class Appointment {
 
     @Id
@@ -142,131 +147,35 @@ public class Appointment {
         return "Appointment{id=" + id + ", startAt=" + startAt + ", status=" + status + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getPatient() {
-        return patient;
-    }
 
-    public void setPatient(User patient) {
-        this.patient = patient;
-    }
 
-    public Doctor getDoctor() {
-        return doctor;
-    }
 
-    public void setDoctor(Doctor doctor) {
-        this.doctor = doctor;
-    }
 
-    public AvailabilitySlot getSlot() {
-        return slot;
-    }
 
-    public void setSlot(AvailabilitySlot slot) {
-        this.slot = slot;
-    }
 
-    public Instant getStartAt() {
-        return startAt;
-    }
 
-    public void setStartAt(Instant startAt) {
-        this.startAt = startAt;
-    }
 
-    public Instant getEndAt() {
-        return endAt;
-    }
 
-    public void setEndAt(Instant endAt) {
-        this.endAt = endAt;
-    }
 
-    public ConsultationType getSessionType() {
-        return sessionType;
-    }
 
-    public void setSessionType(ConsultationType sessionType) {
-        this.sessionType = sessionType;
-    }
 
-    public AppointmentStatus getStatus() {
-        return status;
-    }
 
-    public void setStatus(AppointmentStatus status) {
-        this.status = status;
-    }
 
-    public String getReason() {
-        return reason;
-    }
 
-    public void setReason(String reason) {
-        this.reason = reason;
-    }
 
-    public AiAssessment getAssessment() {
-        return assessment;
-    }
 
-    public void setAssessment(AiAssessment assessment) {
-        this.assessment = assessment;
-    }
 
-    public boolean isShareSummaryWithDoctor() {
-        return shareSummaryWithDoctor;
-    }
 
-    public void setShareSummaryWithDoctor(boolean shareSummaryWithDoctor) {
-        this.shareSummaryWithDoctor = shareSummaryWithDoctor;
-    }
 
-    public Instant getCancelledAt() {
-        return cancelledAt;
-    }
 
-    public void setCancelledAt(Instant cancelledAt) {
-        this.cancelledAt = cancelledAt;
-    }
 
-    public User getCancelledBy() {
-        return cancelledBy;
-    }
 
-    public void setCancelledBy(User cancelledBy) {
-        this.cancelledBy = cancelledBy;
-    }
 
-    public String getCancellationReason() {
-        return cancellationReason;
-    }
 
-    public void setCancellationReason(String cancellationReason) {
-        this.cancellationReason = cancellationReason;
-    }
 
-    public Appointment getRescheduledFrom() {
-        return rescheduledFrom;
-    }
 
-    public void setRescheduledFrom(Appointment rescheduledFrom) {
-        this.rescheduledFrom = rescheduledFrom;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 
-    public long getVersion() {
-        return version;
-    }
 }

@@ -1,0 +1,66 @@
+import { apiRequest } from './apiClient';
+import type { DoctorProfile, PageResponse, Specialty } from './appointmentService';
+
+export interface AdminReviewItem {
+  id: number;
+  appointmentId: number;
+  doctorId: number;
+  patientName?: string;
+  rating: number;
+  comment?: string | null;
+  approved: boolean;
+  createdAt: string;
+}
+
+export const adminService = {
+  listDoctors: (params: { status?: string; page?: number; size?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<PageResponse<DoctorProfile>>(`/admin/doctors${qs ? `?${qs}` : ''}`);
+  },
+
+  verifyDoctor: (id: number) =>
+    apiRequest<DoctorProfile>(`/admin/doctors/${id}/verify`, { method: 'PATCH' }),
+
+  rejectDoctor: (id: number, reason?: string) =>
+    apiRequest<DoctorProfile>(`/admin/doctors/${id}/reject`, {
+      method: 'PATCH',
+      body: reason ? { reason } : undefined
+    }),
+
+  updateUserStatus: (id: number, payload: { active: boolean; reason?: string }) =>
+    apiRequest<void>(`/admin/users/${id}/status`, {
+      method: 'PATCH',
+      body: payload
+    }),
+
+  listReviews: (params: { approved?: boolean; page?: number; size?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.approved !== undefined) query.set('approved', String(params.approved));
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<PageResponse<AdminReviewItem>>(`/admin/reviews${qs ? `?${qs}` : ''}`);
+  },
+
+  approveReview: (id: number) =>
+    apiRequest<AdminReviewItem>(`/admin/reviews/${id}/approve`, { method: 'PATCH' }),
+
+  createSpecialty: (payload: { name: string; slug: string }) =>
+    apiRequest<Specialty>('/admin/specialties', {
+      method: 'POST',
+      body: payload
+    }),
+
+  updateSpecialty: (id: number, payload: { name: string; slug: string }) =>
+    apiRequest<Specialty>(`/admin/specialties/${id}`, {
+      method: 'PUT',
+      body: payload
+    }),
+
+  listAssessmentScenarios: () =>
+    apiRequest<unknown[]>('/admin/assessment-scenarios')
+};

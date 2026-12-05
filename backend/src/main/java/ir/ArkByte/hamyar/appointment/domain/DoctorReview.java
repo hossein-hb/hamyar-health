@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
@@ -25,6 +28,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "doctor_reviews")
+@Getter
+@Setter
 public class DoctorReview {
 
     @Id
@@ -104,71 +109,20 @@ public class DoctorReview {
         return "DoctorReview{id=" + id + ", rating=" + rating + ", isApproved=" + isApproved + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Doctor getDoctor() {
-        return doctor;
-    }
 
-    public void setDoctor(Doctor doctor) {
-        this.doctor = doctor;
-    }
 
-    public User getPatient() {
-        return patient;
-    }
 
-    public void setPatient(User patient) {
-        this.patient = patient;
-    }
 
-    public Appointment getAppointment() {
-        return appointment;
-    }
 
-    public void setAppointment(Appointment appointment) {
-        this.appointment = appointment;
-    }
 
-    public Short getRating() {
-        return rating;
-    }
 
-    public void setRating(Short rating) {
-        this.rating = rating;
-    }
 
-    public String getComment() {
-        return comment;
-    }
 
-    public void setComment(String comment) {
-        this.comment = comment;
-    }
 
-    public boolean isApproved() {
-        return isApproved;
-    }
 
-    public void setApproved(boolean isApproved) {
-        this.isApproved = isApproved;
-    }
 
-    public User getApprovedBy() {
-        return approvedBy;
-    }
 
-    public void setApprovedBy(User approvedBy) {
-        this.approvedBy = approvedBy;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

@@ -14,7 +14,7 @@ import {
 const STORAGE_TOKEN_KEY = 'hamyar_access_token';
 const STORAGE_REFRESH_TOKEN_KEY = 'hamyar_refresh_token';
 const STORAGE_USER_KEY = 'hamyar_current_user';
-const API_BASE_URL = ''; // Direct context path as configured in Spring Boot
+const API_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || '/api';
 
 interface StoredOtpData {
   code: string;
@@ -32,16 +32,17 @@ class AuthService {
   private refreshToken: string | null = null;
   private listeners: Set<AuthListener> = new Set();
 
-  // Simulated OTP cache for offline/mock development: key is email:purpose
+  // Simulated OTP cache for unit tests: key is email:purpose
   private otpStore: Map<string, StoredOtpData> = new Map();
-  // Simulated registered users in memory/localStorage for realistic mock tests
+  // Simulated registered users for unit tests
   private mockUsers: Map<string, { user: User; password: string }> = new Map();
 
-  // Active request tokens per email:purpose to seamlessly pass between Step 1 and Step 2
+  // Active request tokens per email:purpose
   private activeRequestTokens: Map<string, string> = new Map();
 
-  // By default true in prototype/wireframe and test environments, can be toggled to false when backend is active
-  private useMockMode: boolean = true;
+  // Real backend by default; unit tests can call setMockMode(true)
+  private useMockMode: boolean = false;
+  private static readonly developmentAuthEnabled = import.meta.env.DEV;
 
   constructor() {
     this.init();
@@ -110,6 +111,26 @@ class AuthService {
 
   public getCurrentUser(): User | null {
     return this.currentUser;
+  }
+
+  /** Revalidate the HttpOnly cookie session before rendering protected screens. */
+  public async restoreSession(): Promise<void> {
+    if (AuthService.developmentAuthEnabled && this.currentUser?.email === 'test') return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
+      if (!response.ok) { this.clearLocalSession(); return; }
+      const session = await response.json();
+      if (session?.user) this.saveAuthSession(session);
+      else this.clearLocalSession();
+    } catch {
+      this.clearLocalSession();
+    }
+  }
+
+  private clearLocalSession(): void {
+    this.accessToken = null; this.refreshToken = null; this.currentUser = null;
+    try { localStorage.removeItem(STORAGE_TOKEN_KEY); localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY); localStorage.removeItem(STORAGE_USER_KEY); } catch { /* storage may be unavailable */ }
+    this.notify();
   }
 
   public getAccessToken(): string | null {
@@ -602,9 +623,12 @@ class AuthService {
   public async login(email: string, password: string): Promise<AuthResponse> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (this.useMockMode) {
-      return this.mockLogin(normalizedEmail, password);
+    if (AuthService.developmentAuthEnabled && normalizedEmail === 'test' && password === 'test') {
+      const authData: AuthResponse = { user: { id: 0, email: 'test', fullName: 'کاربر آزمایشی', role: 'PATIENT' }, accessToken: 'development-only', refreshToken: 'development-only', tokenType: 'Bearer', expiresIn: 3600 };
+      this.saveAuthSession(authData);
+      return authData;
     }
+    if (this.useMockMode) return this.mockLogin(normalizedEmail, password);
 
     try {
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
@@ -630,7 +654,7 @@ class AuthService {
         throw err;
       }
 
-      return this.mockLogin(normalizedEmail, password);
+      throw this.createApiError(0, 'NET-001', 'ارتباط با سرور برقرار نشد. اتصال را بررسی و دوباره تلاش کنید.');
     }
   }
 
@@ -690,7 +714,10 @@ class AuthService {
   /**
    * Clear session and log out (Aligned with POST /auth/logout)
    */
-  public logout(): void {
+  public async logout(): Promise<void> {
+    if (!(AuthService.developmentAuthEnabled && this.currentUser?.email === 'test')) {
+      try { await fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
+    }
     this.accessToken = null;
     this.refreshToken = null;
     this.currentUser = null;

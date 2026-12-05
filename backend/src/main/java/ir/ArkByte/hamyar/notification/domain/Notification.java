@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.notification.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.user.domain.User;
@@ -24,6 +27,8 @@ import org.hibernate.annotations.CreationTimestamp;
  */
 @Entity
 @Table(name = "notifications")
+@Getter
+@Setter
 public class Notification {
 
     @Id
@@ -96,67 +101,19 @@ public class Notification {
         return "Notification{id=" + id + ", notificationType=" + notificationType + ", isRead=" + isRead + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public NotificationType getNotificationType() {
-        return notificationType;
-    }
 
-    public void setNotificationType(NotificationType notificationType) {
-        this.notificationType = notificationType;
-    }
 
-    public String getTitle() {
-        return title;
-    }
 
-    public void setTitle(String title) {
-        this.title = title;
-    }
 
-    public String getBody() {
-        return body;
-    }
 
-    public void setBody(String body) {
-        this.body = body;
-    }
 
-    public NotificationEntityType getEntityType() {
-        return entityType;
-    }
 
-    public void setEntityType(NotificationEntityType entityType) {
-        this.entityType = entityType;
-    }
 
-    public Long getEntityId() {
-        return entityId;
-    }
 
-    public void setEntityId(Long entityId) {
-        this.entityId = entityId;
-    }
 
-    public boolean isRead() {
-        return isRead;
-    }
 
-    public void setRead(boolean isRead) {
-        this.isRead = isRead;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 }

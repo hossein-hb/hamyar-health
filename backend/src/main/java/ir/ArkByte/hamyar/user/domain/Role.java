@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.user.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,6 +17,8 @@ import org.hibernate.annotations.Immutable;
 @Entity
 @Table(name = "roles")
 @Immutable
+@Getter
+@Setter
 public class Role {
 
     @Id
@@ -53,15 +58,6 @@ public class Role {
         return "Role{id=" + id + ", name=" + name + "}";
     }
 
-    public Short getId() {
-        return id;
-    }
 
-    public RoleName getName() {
-        return name;
-    }
 
-    public void setName(RoleName name) {
-        this.name = name;
-    }
 }

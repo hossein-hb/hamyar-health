@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
@@ -24,6 +27,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "prescriptions")
+@Getter
+@Setter
 public class Prescription {
 
     @Id
@@ -95,63 +100,18 @@ public class Prescription {
         return "Prescription{id=" + id + ", status=" + status + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Appointment getAppointment() {
-        return appointment;
-    }
 
-    public void setAppointment(Appointment appointment) {
-        this.appointment = appointment;
-    }
 
-    public Doctor getDoctor() {
-        return doctor;
-    }
 
-    public void setDoctor(Doctor doctor) {
-        this.doctor = doctor;
-    }
 
-    public User getPatient() {
-        return patient;
-    }
 
-    public void setPatient(User patient) {
-        this.patient = patient;
-    }
 
-    public String getNotes() {
-        return notes;
-    }
 
-    public void setNotes(String notes) {
-        this.notes = notes;
-    }
 
-    public PrescriptionStatus getStatus() {
-        return status;
-    }
 
-    public void setStatus(PrescriptionStatus status) {
-        this.status = status;
-    }
 
-    public Instant getIssuedAt() {
-        return issuedAt;
-    }
 
-    public void setIssuedAt(Instant issuedAt) {
-        this.issuedAt = issuedAt;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.user.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -25,6 +28,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "users")
+@Getter
+@Setter
 public class User {
 
     @Id
@@ -121,111 +126,30 @@ public class User {
         return "User{id=" + id + ", isActive=" + isActive + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public String getEmail() {
-        return email;
-    }
 
-    public void setEmail(String email) {
-        this.email = email;
-    }
 
-    public String getPasswordHash() {
-        return passwordHash;
-    }
 
-    public void setPasswordHash(String passwordHash) {
-        this.passwordHash = passwordHash;
-    }
 
-    public String getFullName() {
-        return fullName;
-    }
 
-    public void setFullName(String fullName) {
-        this.fullName = fullName;
-    }
 
-    public String getNationalId() {
-        return nationalId;
-    }
 
-    public void setNationalId(String nationalId) {
-        this.nationalId = nationalId;
-    }
 
-    public String getPhone() {
-        return phone;
-    }
 
-    public void setPhone(String phone) {
-        this.phone = phone;
-    }
 
-    public LocalDate getBirthDate() {
-        return birthDate;
-    }
 
-    public void setBirthDate(LocalDate birthDate) {
-        this.birthDate = birthDate;
-    }
 
-    public Role getRole() {
-        return role;
-    }
 
-    public void setRole(Role role) {
-        this.role = role;
-    }
 
-    public boolean isActive() {
-        return isActive;
-    }
 
-    public void setActive(boolean isActive) {
-        this.isActive = isActive;
-    }
 
-    public Instant getLastLoginAt() {
-        return lastLoginAt;
-    }
 
-    public void setLastLoginAt(Instant lastLoginAt) {
-        this.lastLoginAt = lastLoginAt;
-    }
 
-    public Integer getFailedLoginAttempts() {
-        return failedLoginAttempts;
-    }
 
-    public void setFailedLoginAttempts(Integer failedLoginAttempts) {
-        this.failedLoginAttempts = failedLoginAttempts;
-    }
 
-    public Instant getLockedUntil() {
-        return lockedUntil;
-    }
 
-    public void setLockedUntil(Instant lockedUntil) {
-        this.lockedUntil = lockedUntil;
-    }
 
-    public Instant getPasswordChangedAt() {
-        return passwordChangedAt;
-    }
 
-    public void setPasswordChangedAt(Instant passwordChangedAt) {
-        this.passwordChangedAt = passwordChangedAt;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

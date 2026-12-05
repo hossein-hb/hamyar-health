@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.user.domain.User;
@@ -22,6 +25,8 @@ import org.hibernate.annotations.CreationTimestamp;
  */
 @Entity
 @Table(name = "document_access_logs")
+@Getter
+@Setter
 public class DocumentAccessLog {
 
     @Id
@@ -78,35 +83,11 @@ public class DocumentAccessLog {
         return "DocumentAccessLog{id=" + id + ", action=" + action + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public MedicalDocument getDocument() {
-        return document;
-    }
 
-    public void setDocument(MedicalDocument document) {
-        this.document = document;
-    }
 
-    public User getAccessedBy() {
-        return accessedBy;
-    }
 
-    public void setAccessedBy(User accessedBy) {
-        this.accessedBy = accessedBy;
-    }
 
-    public DocumentAccessAction getAction() {
-        return action;
-    }
 
-    public void setAction(DocumentAccessAction action) {
-        this.action = action;
-    }
 
-    public Instant getAccessedAt() {
-        return accessedAt;
-    }
 }

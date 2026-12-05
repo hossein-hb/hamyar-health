@@ -58,8 +58,8 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
  * <p>Registration and the password reset are three-step flows, mirrored from the auth service of the
  * project: the e-mail receives a short-lived code kept in Redis, the matching code is exchanged for
  * a short-lived token, and that token unlocks the step that finally writes the account (or the new
- * password). A patient or an elderly user is signed in at the end of the flow; a doctor is not,
- * because the profile waits for the admin's verification (ERD D31).</p>
+ * password). A patient is signed in at the end of the flow; a doctor is not, because the profile
+ * waits for the admin's verification (ERD D31).</p>
  *
  * <p>Security rules implemented here come from ERD D15, D16 and D30: passwords are BCrypt hashes,
  * the national id is normalised to ASCII and never returned, five consecutive failures lock the
@@ -142,7 +142,7 @@ public class AuthService {
     }
 
     /**
-     * Third step of registration: a PATIENT or ELDERLY account, auto-logged in. The e-mail must
+     * Third step of registration: a PATIENT account, auto-logged in. The e-mail must
      * carry the token of the verified code; the token is consumed once the account is written.
      */
     @Transactional

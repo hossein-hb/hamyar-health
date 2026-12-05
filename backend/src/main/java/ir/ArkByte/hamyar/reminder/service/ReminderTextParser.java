@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 
 import ir.ArkByte.hamyar.reminder.domain.ReminderType;
-import ir.ArkByte.hamyar.reminder.domain.RepeatRule;
 
 /**
  * Port that turns one natural-language request into the fields of a reminder draft (Sprint 3:
@@ -28,6 +27,6 @@ public interface ReminderTextParser {
     ParsedReminder parse(String text, Instant now, ZoneId zone);
 
     /** Parsed fields of a draft; the service persists them into a {@code DRAFT} reminder row. */
-    record ParsedReminder(String title, Instant remindAt, ReminderType type, RepeatRule repeatRule) {
+    record ParsedReminder(String title, Instant remindAt, ReminderType type) {
     }
 }

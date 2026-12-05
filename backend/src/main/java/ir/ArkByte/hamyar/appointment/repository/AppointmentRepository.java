@@ -120,6 +120,23 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
                                  @Param("startAt") Instant startAt,
                                  @Param("endAt") Instant endAt);
 
+    /**
+     * Future appointments of one patient: the rows whose reminder must follow the patient's
+     * lead-time preference (API 2.1.8).
+     */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user"})
+    @Query("""
+            select a
+              from Appointment a
+             where a.patient.id = :patientId
+               and a.status in :statuses
+               and a.startAt > :now
+             order by a.startAt asc
+            """)
+    List<Appointment> findUpcomingForPatient(@Param("patientId") Long patientId,
+                                             @Param("statuses") Collection<AppointmentStatus> statuses,
+                                             @Param("now") Instant now);
+
     /** API 4.3.1: the appointment section of the personal data export. */
     @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "doctor.specialty", "slot"})
     List<Appointment> findByPatientIdOrderByStartAtDesc(Long patientId);

@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.user.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -21,7 +24,16 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "user_preferences")
+@Getter
+@Setter
 public class UserPreference {
+
+    /** Default time before an appointment at which its reminder fires (one hour). */
+    public static final int DEFAULT_REMINDER_LEAD_TIME_MINUTES = 60;
+    /** Lower bound: five minutes before the visit is the shortest useful lead time. */
+    public static final int MIN_REMINDER_LEAD_TIME_MINUTES = 5;
+    /** Upper bound: one day before the visit. */
+    public static final int MAX_REMINDER_LEAD_TIME_MINUTES = 1440;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -44,6 +56,10 @@ public class UserPreference {
 
     @Column(name = "high_contrast", nullable = false)
     private boolean highContrast = false;             // DB default FALSE
+
+    /** Minutes before an appointment at which the user wants the reminder notification. */
+    @Column(name = "reminder_lead_time_minutes", nullable = false)
+    private Integer reminderLeadTimeMinutes = DEFAULT_REMINDER_LEAD_TIME_MINUTES;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -81,55 +97,18 @@ public class UserPreference {
         return "UserPreference{id=" + id + ", fontSize=" + fontSize + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public FontSize getFontSize() {
-        return fontSize;
-    }
 
-    public void setFontSize(FontSize fontSize) {
-        this.fontSize = fontSize;
-    }
 
-    public boolean isSimpleMode() {
-        return simpleMode;
-    }
 
-    public void setSimpleMode(boolean simpleMode) {
-        this.simpleMode = simpleMode;
-    }
 
-    public boolean isVoiceEnabled() {
-        return voiceEnabled;
-    }
 
-    public void setVoiceEnabled(boolean voiceEnabled) {
-        this.voiceEnabled = voiceEnabled;
-    }
 
-    public boolean isHighContrast() {
-        return highContrast;
-    }
 
-    public void setHighContrast(boolean highContrast) {
-        this.highContrast = highContrast;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
+
+
 }

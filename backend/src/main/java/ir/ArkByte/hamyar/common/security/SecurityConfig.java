@@ -30,10 +30,11 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Stateless security wiring of the REST API.
  *
- * <p>Publicly reachable: registration, login, refresh, the specialty list and the public doctor
- * surface (search, nearby, profile, slots, next-available, reviews). Everything else needs a valid
- * access token; role rules live on the controller methods as {@code @PreAuthorize} expressions so
- * they stay next to the endpoint they guard.</p>
+ * <p>Publicly reachable: registration, login, refresh, the specialty list, the public doctor
+ * surface (search, nearby, profile, slots, next-available, reviews) and the read-only OpenAPI
+ * document and Swagger UI. Everything else needs a valid access token; role rules live on the
+ * controller methods as {@code @PreAuthorize} expressions so they stay next to the endpoint they
+ * guard.</p>
  */
 @Configuration
 @EnableMethodSecurity
@@ -95,15 +96,16 @@ public class SecurityConfig {
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
+                        // API documentation: the OpenAPI document and Swagger UI are read-only and
+                        // expose no data of any account, so they need no session.
+                        .requestMatchers("/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**",
+                                "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         // The bundled utility page that drives the three-step auth flows.
                         .requestMatchers(HttpMethod.GET, "/", "/index.html").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/doctor/register",
                                 "/auth/register/send-code", "/auth/register/verify-code",
                                 "/auth/password/send-code", "/auth/password/verify-code",
                                 "/auth/password/reset", "/auth/login", "/auth/refresh").permitAll()
-                        // A family contact has no account: it confirms or refuses by token (phase 4).
-                        .requestMatchers(HttpMethod.POST, "/contacts/verify", "/contacts/opt-out")
-                        .permitAll()
                         .requestMatchers(HttpMethod.GET, "/specialties").permitAll()
                         // Geography reference used by the public doctor filters (phase 3.5).
                         .requestMatchers(HttpMethod.GET, "/locations/provinces",

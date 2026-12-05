@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -15,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
-import ir.ArkByte.hamyar.appointment.api.dto.AppointmentRemindersRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceMethod;
@@ -50,25 +48,23 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
-import ir.ArkByte.hamyar.notification.service.FamilyNotificationService;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
-import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
 import ir.ArkByte.hamyar.reminder.domain.Reminder;
-import ir.ArkByte.hamyar.reminder.domain.ReminderSource;
-import ir.ArkByte.hamyar.reminder.domain.ReminderStatus;
-import ir.ArkByte.hamyar.reminder.domain.ReminderType;
-import ir.ArkByte.hamyar.reminder.mapper.ReminderMapper;
-import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
+import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 
 /**
- * Appointment lifecycle (Sprint 3: 3.4.14-3.4.15, 3.5.1-3.5.8, 3.5.11; FR-06).
+ * Appointment lifecycle (Sprint 3: 3.4.14-3.4.15, 3.5.1-3.5.8; FR-06).
  *
  * <p>Booking runs in one transaction that locks the slot row ({@code SELECT ... FOR UPDATE}),
- * re-validates it, inserts the appointment, the virtual session row and the appointment reminders,
- * and notifies both parties. The database exclusion constraints stay the final guard, so a lost
- * race surfaces as {@code 409 BIZ-002} rather than a duplicate booking.</p>
+ * re-validates it, inserts the appointment, the virtual session row and the appointment reminder,
+ * and notifies both parties through {@link NotificationService}. The database exclusion
+ * constraints stay the final guard, so a lost race surfaces as {@code 409 BIZ-002} rather than a
+ * duplicate booking.</p>
+ *
+ * <p>The reminder itself is owned by {@link ReminderService}: it fires at the patient's own lead
+ * time, is re-timed on every reschedule and is cancelled with the appointment.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -77,9 +73,6 @@ public class AppointmentService {
     private static final List<AppointmentStatus> ACTIVE_STATUSES =
             List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
 
-    /** Documented default reminder offsets, in minutes (API 3.5.2). */
-    private static final List<Integer> DEFAULT_REMINDER_OFFSETS = List.of(1440, 60);
-
     private static final String RESCHEDULED_REASON = "RESCHEDULED";
 
     private final AppointmentRepository appointmentRepository;
@@ -87,12 +80,10 @@ public class AppointmentService {
     private final DoctorRepository doctorRepository;
     private final UserRepository userRepository;
     private final AiAssessmentRepository assessmentRepository;
-    private final ReminderRepository reminderRepository;
     private final AppointmentMapper appointmentMapper;
-    private final ReminderMapper reminderMapper;
     private final MeetingUrlGenerator meetingUrlGenerator;
     private final NotificationService notificationService;
-    private final FamilyNotificationService familyNotificationService;
+    private final ReminderService reminderService;
     private final SessionService sessionService;
     private final AuditService auditService;
     private final Clock clock;
@@ -103,12 +94,10 @@ public class AppointmentService {
                               DoctorRepository doctorRepository,
                               UserRepository userRepository,
                               AiAssessmentRepository assessmentRepository,
-                              ReminderRepository reminderRepository,
                               AppointmentMapper appointmentMapper,
-                              ReminderMapper reminderMapper,
                               MeetingUrlGenerator meetingUrlGenerator,
                               NotificationService notificationService,
-                              FamilyNotificationService familyNotificationService,
+                              ReminderService reminderService,
                               SessionService sessionService,
                               AuditService auditService,
                               Clock clock, ZoneId zone) {
@@ -117,12 +106,10 @@ public class AppointmentService {
         this.doctorRepository = doctorRepository;
         this.userRepository = userRepository;
         this.assessmentRepository = assessmentRepository;
-        this.reminderRepository = reminderRepository;
         this.appointmentMapper = appointmentMapper;
-        this.reminderMapper = reminderMapper;
         this.meetingUrlGenerator = meetingUrlGenerator;
         this.notificationService = notificationService;
-        this.familyNotificationService = familyNotificationService;
+        this.reminderService = reminderService;
         this.sessionService = sessionService;
         this.auditService = auditService;
         this.clock = clock;
@@ -135,11 +122,12 @@ public class AppointmentService {
         Doctor doctor = requireSlotDoctor(slot, request.doctorId());
         ConsultationType sessionType = resolveType(slot, request.sessionType());
         requireBookable(slot, clock.instant());
-        return appointmentMapper.toPreview(doctor, slot, sessionType, attendanceOf(slot, sessionType),
-                false, DEFAULT_REMINDER_OFFSETS, false);
+        return appointmentMapper.toPreview(doctor, slot, sessionType,
+                attendanceOf(slot, sessionType), false,
+                reminderService.leadTimeMinutes(userId));
     }
 
-    /** Sprint 3: POST /appointments - the final booking (locked slot, reminders, notifications). */
+    /** Sprint 3: POST /appointments - the final booking (locked slot, reminder, notifications). */
     @Transactional
     public BookAppointmentResponse book(Long userId, BookAppointmentRequest request) {
         User patient = requireUser(userId);
@@ -161,12 +149,11 @@ public class AppointmentService {
         Appointment saved = appointmentRepository.save(appointment);
         sessionService.openIfVirtual(saved);
 
-        List<Reminder> reminders = createAppointmentReminders(saved, request.reminderOffsetsMinutes(),
-                Boolean.TRUE.equals(request.notifyFamily()), now);
+        Reminder reminder = reminderService.syncAppointmentReminder(saved);
         notifyBooked(saved);
         auditService.recordActor(userId);
 
-        List<Long> reminderIds = reminders.stream().map(Reminder::getId).toList();
+        List<Long> reminderIds = reminder == null ? List.of() : List.of(reminder.getId());
         return appointmentMapper.toBookResponse(saved, reminderIds);
     }
 
@@ -222,26 +209,17 @@ public class AppointmentService {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
         }
 
-        List<Reminder> oldReminders = reminderRepository
-                .findByAppointmentIdAndSource(previous.getId(), ReminderSource.APPOINTMENT);
-        List<Integer> offsets = oldReminders.stream()
-                .map(reminder -> (int) Math.max(0,
-                        java.time.Duration.between(reminder.getRemindAt(), previous.getStartAt()).toMinutes()))
-                .distinct()
-                .toList();
-        boolean notifyFamily = oldReminders.stream().anyMatch(Reminder::isNotifyFamily);
-
         User actor = requireUser(userId);
         appointmentMapper.applyCancellation(previous, new CancelAppointmentRequest(RESCHEDULED_REASON),
                 actor, now);
         appointmentRepository.save(previous);
-        cancelAppointmentReminders(previous);
+        reminderService.cancelAppointmentReminders(previous);
         sessionService.end(previous, VirtualSessionStatus.CANCELLED);
 
         Appointment replacement = appointmentMapper.toRescheduledAppointment(previous, slot, sessionType);
         Appointment saved = appointmentRepository.save(replacement);
         sessionService.openIfVirtual(saved);
-        createAppointmentReminders(saved, offsets.isEmpty() ? null : offsets, notifyFamily, now);
+        reminderService.syncAppointmentReminder(saved);
 
         notifyBoth(saved, NotificationType.APPOINTMENT_RESCHEDULED, "نوبت جابه‌جا شد",
                 "نوبت شما به زمان جدید منتقل شد.");
@@ -263,7 +241,7 @@ public class AppointmentService {
         appointmentMapper.applyCancellation(appointment, request == null
                 ? new CancelAppointmentRequest(null) : request, actor, now);
         appointmentRepository.save(appointment);
-        cancelAppointmentReminders(appointment);
+        reminderService.cancelAppointmentReminders(appointment);
         sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
         releaseGeneratedRoom(appointment);
 
@@ -309,25 +287,6 @@ public class AppointmentService {
         AiAssessment assessment = requireOwnAssessment(userId, request.assessmentId());
         appointmentMapper.applyShareSummary(appointment, assessment, request.shareSummaryWithDoctor());
         return appointmentMapper.toPatientView(appointmentRepository.save(appointment));
-    }
-
-    /**
-     * Sprint 3: PUT /appointments/{id}/reminders - replaces the appointment reminder rows
-     * ({@code source=APPOINTMENT}) with the requested offsets.
-     */
-    @Transactional
-    public List<ReminderResponse> updateReminders(Long userId, Long appointmentId,
-                                                  AppointmentRemindersRequest request) {
-        Appointment appointment = appointmentRepository.findByIdAndPatientId(appointmentId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
-        Instant now = clock.instant();
-        if (!ACTIVE_STATUSES.contains(appointment.getStatus())) {
-            throw ConflictException.invalidState("این نوبت فعال نیست");
-        }
-        cancelAppointmentReminders(appointment);
-        List<Reminder> created = createAppointmentReminders(appointment, request.offsetsMinutes(),
-                Boolean.TRUE.equals(request.notifyFamily()), now);
-        return created.stream().map(reminder -> reminderMapper.toResponse(reminder, now)).toList();
     }
 
     /** Sprint 3: GET /doctors/me/appointments/{id}/patient-summary lives in the shared service. */
@@ -430,46 +389,6 @@ public class AppointmentService {
     }
 
     /**
-     * Creates the appointment reminder rows (ERD D12): {@code source=APPOINTMENT},
-     * {@code type=APPOINTMENT}, one per offset, skipping offsets that already lie in the past.
-     */
-    private List<Reminder> createAppointmentReminders(Appointment appointment, List<Integer> offsets,
-                                                      boolean notifyFamily, Instant now) {
-        List<Integer> effective = offsets == null || offsets.isEmpty()
-                ? DEFAULT_REMINDER_OFFSETS : offsets;
-        List<Reminder> created = new ArrayList<>();
-        for (Integer minutes : effective.stream().distinct().toList()) {
-            Instant remindAt = appointment.getStartAt()
-                    .minus(java.time.Duration.ofMinutes(minutes.longValue()));
-            if (!remindAt.isAfter(now)) {
-                continue;
-            }
-            Reminder reminder = new Reminder(appointment.getPatient(),
-                    "یادآوری نوبت " + appointment.getDoctor().getUser().getFullName());
-            reminder.setAppointment(appointment);
-            reminder.setRemindAt(remindAt);
-            reminder.setReminderType(ReminderType.APPOINTMENT);
-            reminder.setSource(ReminderSource.APPOINTMENT);
-            reminder.setStatus(ReminderStatus.CONFIRMED);
-            reminder.setConfirmedAt(now);
-            reminder.setNotifyFamily(notifyFamily);
-            created.add(reminderRepository.save(reminder));
-        }
-        return created;
-    }
-
-    /** Cancels (never deletes) the appointment reminder rows so the delivery history stays honest. */
-    private void cancelAppointmentReminders(Appointment appointment) {
-        reminderRepository.findByAppointmentIdAndSource(appointment.getId(), ReminderSource.APPOINTMENT)
-                .stream()
-                .filter(reminder -> reminder.getStatus() == ReminderStatus.CONFIRMED)
-                .forEach(reminder -> {
-                    reminder.setStatus(ReminderStatus.CANCELLED);
-                    reminderRepository.save(reminder);
-                });
-    }
-
-    /**
      * A cancelled virtual appointment gets a fresh room so a rebooked patient never receives the
      * previous join URL (NFR-04, API 3.5.10).
      */
@@ -484,23 +403,23 @@ public class AppointmentService {
         }
     }
 
+    /** Booking: the patient gets the e-mail too, the doctor an in-app copy. */
     private void notifyBooked(Appointment appointment) {
-        notificationService.notify(appointment.getPatient(), NotificationType.APPOINTMENT_BOOKED,
-                "نوبت ثبت شد", "نوبت شما با " + appointment.getDoctor().getUser().getFullName()
-                        + " ثبت شد.", NotificationEntityType.APPOINTMENT, appointment.getId());
+        notificationService.notifyAppointment(appointment.getPatient(),
+                NotificationType.APPOINTMENT_BOOKED, "نوبت ثبت شد",
+                "نوبت شما با " + appointment.getDoctor().getUser().getFullName() + " ثبت شد.",
+                appointment.getId(), appointment.getStartAt());
         notificationService.notify(appointment.getDoctor().getUser(),
                 NotificationType.APPOINTMENT_BOOKED, "نوبت جدید",
                 "نوبت جدیدی برای شما ثبت شد.", NotificationEntityType.APPOINTMENT,
                 appointment.getId());
-        // Phase 4: the same event reaches the eligible family contacts by email.
-        familyNotificationService.notifyAppointment(appointment, NotificationType.APPOINTMENT_BOOKED);
     }
 
+    /** Cancel/reschedule: both parties get the in-app row, the patient also the e-mail. */
     private void notifyBoth(Appointment appointment, NotificationType type, String title, String body) {
-        notificationService.notify(appointment.getPatient(), type, title, body,
-                NotificationEntityType.APPOINTMENT, appointment.getId());
+        notificationService.notifyAppointment(appointment.getPatient(), type, title, body,
+                appointment.getId(), appointment.getStartAt());
         notificationService.notify(appointment.getDoctor().getUser(), type, title, body,
                 NotificationEntityType.APPOINTMENT, appointment.getId());
-        familyNotificationService.notifyAppointment(appointment, type);
     }
 }

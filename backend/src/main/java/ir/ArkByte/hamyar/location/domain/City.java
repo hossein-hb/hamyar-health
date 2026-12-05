@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.location.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -19,6 +22,8 @@ import jakarta.validation.constraints.Size;
  */
 @Entity
 @Table(name = "cities")
+@Getter
+@Setter
 public class City {
 
     @Id
@@ -65,23 +70,8 @@ public class City {
         return "City{id=" + id + ", name=" + name + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Province getProvince() {
-        return province;
-    }
 
-    public void setProvince(Province province) {
-        this.province = province;
-    }
 
-    public String getName() {
-        return name;
-    }
 
-    public void setName(String name) {
-        this.name = name;
-    }
 }

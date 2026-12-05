@@ -5,7 +5,6 @@ package ir.ArkByte.hamyar.user.domain;
  */
 public enum RoleName {
     PATIENT,
-    ELDERLY,
     DOCTOR,
     ADMIN
 }

@@ -20,10 +20,10 @@ public class LoggingEmailNotificationSender implements EmailNotificationSender {
 
     @Override
     public EmailSendResult send(EmailMessage message) {
-        // Deliberately only a log line: no SMTP, no HTTP, no queue.
+        // Deliberately only a log line: no SMTP, no HTTP, no queue. The body is never logged: it may
+        // carry a one-time code.
         log.info("email stub: to={} subject={} bodyLength={}", message.to(), message.subject(),
                 message.body() == null ? 0 : message.body().length());
-        log.debug("email stub body: {}", message.body());
         return EmailSendResult.sent();
     }
 }

@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
@@ -27,6 +30,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "booking_proposals")
+@Getter
+@Setter
 public class BookingProposal {
 
     @Id
@@ -106,87 +111,24 @@ public class BookingProposal {
         return "BookingProposal{id=" + id + ", status=" + status + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public AiAssessment getAssessment() {
-        return assessment;
-    }
 
-    public void setAssessment(AiAssessment assessment) {
-        this.assessment = assessment;
-    }
 
-    public Specialty getSpecialty() {
-        return specialty;
-    }
 
-    public void setSpecialty(Specialty specialty) {
-        this.specialty = specialty;
-    }
 
-    public Doctor getDoctor() {
-        return doctor;
-    }
 
-    public void setDoctor(Doctor doctor) {
-        this.doctor = doctor;
-    }
 
-    public AvailabilitySlot getSlot() {
-        return slot;
-    }
 
-    public void setSlot(AvailabilitySlot slot) {
-        this.slot = slot;
-    }
 
-    public ConsultationType getSessionType() {
-        return sessionType;
-    }
 
-    public void setSessionType(ConsultationType sessionType) {
-        this.sessionType = sessionType;
-    }
 
-    public Appointment getAppointment() {
-        return appointment;
-    }
 
-    public void setAppointment(Appointment appointment) {
-        this.appointment = appointment;
-    }
 
-    public String getOriginalRequest() {
-        return originalRequest;
-    }
 
-    public void setOriginalRequest(String originalRequest) {
-        this.originalRequest = originalRequest;
-    }
 
-    public BookingProposalStatus getStatus() {
-        return status;
-    }
 
-    public void setStatus(BookingProposalStatus status) {
-        this.status = status;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

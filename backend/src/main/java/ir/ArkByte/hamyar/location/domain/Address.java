@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.location.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -30,6 +33,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "addresses")
+@Getter
+@Setter
 public class Address {
 
     @Id
@@ -156,68 +161,23 @@ public class Address {
         return "Address{id=" + id + ", district=" + district + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public City getCity() {
-        return city;
-    }
 
-    public void setCity(City city) {
-        this.city = city;
-    }
 
-    public String getDistrict() {
-        return district;
-    }
 
     public void setDistrict(String district) {
         this.district = district;
         this.districtKey = keyOf(district);
     }
 
-    public String getDistrictKey() {
-        return districtKey;
-    }
 
-    public String getAddressLine() {
-        return addressLine;
-    }
 
-    public void setAddressLine(String addressLine) {
-        this.addressLine = addressLine;
-    }
 
-    public String getPostalCode() {
-        return postalCode;
-    }
 
-    public void setPostalCode(String postalCode) {
-        this.postalCode = postalCode;
-    }
 
-    public BigDecimal getLatitude() {
-        return latitude;
-    }
 
-    public void setLatitude(BigDecimal latitude) {
-        this.latitude = latitude;
-    }
 
-    public BigDecimal getLongitude() {
-        return longitude;
-    }
 
-    public void setLongitude(BigDecimal longitude) {
-        this.longitude = longitude;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

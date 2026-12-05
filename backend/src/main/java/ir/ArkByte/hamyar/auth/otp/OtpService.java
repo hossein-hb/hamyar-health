@@ -13,9 +13,8 @@ import org.springframework.stereotype.Service;
 import ir.ArkByte.hamyar.auth.api.dto.OtpTokenResponse;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
-import ir.ArkByte.hamyar.notification.email.EmailMessage;
-import ir.ArkByte.hamyar.notification.email.EmailNotificationSender;
-import ir.ArkByte.hamyar.notification.email.EmailTemplates;
+import ir.ArkByte.hamyar.common.exception.NotificationDeliveryException;
+import ir.ArkByte.hamyar.notification.service.NotificationService;
 
 /**
  * Short-lived verification codes and the tokens that follow them, all in Redis.
@@ -26,7 +25,8 @@ import ir.ArkByte.hamyar.notification.email.EmailTemplates;
  * consume the same code or race past the cooldown.</p>
  *
  * <p>Wrong codes are counted per address; the fifth one blocks the address for fifteen minutes.
- * Nothing but the code is sent by e-mail, and the code never appears in a response body.</p>
+ * The code is handed to {@link NotificationService}, which owns the e-mail channel: this service
+ * never talks to a mail provider itself, and the code never appears in a response body.</p>
  */
 @Service
 public class OtpService {
@@ -71,11 +71,11 @@ public class OtpService {
             Long.class);
 
     private final StringRedisTemplate redis;
-    private final EmailNotificationSender emailSender;
+    private final NotificationService notificationService;
 
-    public OtpService(StringRedisTemplate redis, EmailNotificationSender emailSender) {
+    public OtpService(StringRedisTemplate redis, NotificationService notificationService) {
         this.redis = redis;
-        this.emailSender = emailSender;
+        this.notificationService = notificationService;
     }
 
     /**
@@ -99,11 +99,13 @@ public class OtpService {
                     + " ثانیه دیگر دوباره تلاش کنید");
         }
 
-        EmailMessage message = EmailTemplates.otp(email, code);
-        if (!emailSender.send(message).delivered()) {
+        try {
+            notificationService.sendOtp(email, code);
+        } catch (NotificationDeliveryException exception) {
             // The code exists but never reached the mailbox; release the cooldown so a retry works.
             redis.delete(List.of(scope.sendLockKey(email), scope.otpKey(email)));
-            throw ConflictException.invalidState("ارسال ایمیل تایید ناموفق بود؛ دوباره تلاش کنید");
+            throw new NotificationDeliveryException(
+                    "ارسال ایمیل تایید ناموفق بود؛ دوباره تلاش کنید", exception);
         }
 
         return new OtpTokenResponse(requestToken, "کد تایید به ایمیل شما ارسال شد");

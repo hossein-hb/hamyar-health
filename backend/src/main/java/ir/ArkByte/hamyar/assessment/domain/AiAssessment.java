@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.assessment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
@@ -26,6 +29,8 @@ import org.hibernate.annotations.CreationTimestamp;
  */
 @Entity
 @Table(name = "ai_assessments")
+@Getter
+@Setter
 public class AiAssessment {
 
     @Id
@@ -93,59 +98,17 @@ public class AiAssessment {
         return "AiAssessment{id=" + id + ", isEmergency=" + isEmergency + ", engine=" + engine + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public String getSymptomText() {
-        return symptomText;
-    }
 
-    public void setSymptomText(String symptomText) {
-        this.symptomText = symptomText;
-    }
 
-    public Specialty getRecommendedSpecialty() {
-        return recommendedSpecialty;
-    }
 
-    public void setRecommendedSpecialty(Specialty recommendedSpecialty) {
-        this.recommendedSpecialty = recommendedSpecialty;
-    }
 
-    public boolean isEmergency() {
-        return isEmergency;
-    }
 
-    public void setEmergency(boolean isEmergency) {
-        this.isEmergency = isEmergency;
-    }
 
-    public Short getUsefulnessRating() {
-        return usefulnessRating;
-    }
 
-    public void setUsefulnessRating(Short usefulnessRating) {
-        this.usefulnessRating = usefulnessRating;
-    }
 
-    public AssessmentEngine getEngine() {
-        return engine;
-    }
 
-    public void setEngine(AssessmentEngine engine) {
-        this.engine = engine;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 }

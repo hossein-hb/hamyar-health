@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.doctor.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -32,6 +35,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "doctors")
+@Getter
+@Setter
 public class Doctor {
 
     @Id
@@ -133,115 +138,31 @@ public class Doctor {
         return "Doctor{id=" + id + ", verificationStatus=" + verificationStatus + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public Specialty getSpecialty() {
-        return specialty;
-    }
 
-    public void setSpecialty(Specialty specialty) {
-        this.specialty = specialty;
-    }
 
-    public String getLicenseNumber() {
-        return licenseNumber;
-    }
 
-    public void setLicenseNumber(String licenseNumber) {
-        this.licenseNumber = licenseNumber;
-    }
 
-    public String getBio() {
-        return bio;
-    }
 
-    public void setBio(String bio) {
-        this.bio = bio;
-    }
 
-    public String getClinicAddress() {
-        return clinicAddress;
-    }
 
-    public void setClinicAddress(String clinicAddress) {
-        this.clinicAddress = clinicAddress;
-    }
 
-    public Address getAddress() {
-        return address;
-    }
 
-    public void setAddress(Address address) {
-        this.address = address;
-    }
 
-    public BigDecimal getLatitude() {
-        return latitude;
-    }
 
-    public void setLatitude(BigDecimal latitude) {
-        this.latitude = latitude;
-    }
 
-    public BigDecimal getLongitude() {
-        return longitude;
-    }
 
-    public void setLongitude(BigDecimal longitude) {
-        this.longitude = longitude;
-    }
 
-    public boolean isAcceptingBookings() {
-        return isAcceptingBookings;
-    }
 
-    public void setAcceptingBookings(boolean isAcceptingBookings) {
-        this.isAcceptingBookings = isAcceptingBookings;
-    }
 
-    public DoctorVerificationStatus getVerificationStatus() {
-        return verificationStatus;
-    }
 
-    public void setVerificationStatus(DoctorVerificationStatus verificationStatus) {
-        this.verificationStatus = verificationStatus;
-    }
 
-    public Instant getVerifiedAt() {
-        return verifiedAt;
-    }
 
-    public void setVerifiedAt(Instant verifiedAt) {
-        this.verifiedAt = verifiedAt;
-    }
 
-    public String getRejectionReason() {
-        return rejectionReason;
-    }
 
-    public void setRejectionReason(String rejectionReason) {
-        this.rejectionReason = rejectionReason;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 
-    public long getVersion() {
-        return version;
-    }
 }

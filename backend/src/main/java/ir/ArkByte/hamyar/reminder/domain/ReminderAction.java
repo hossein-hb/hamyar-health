@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.reminder.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.user.domain.User;
@@ -22,6 +25,8 @@ import org.hibernate.annotations.CreationTimestamp;
  */
 @Entity
 @Table(name = "reminder_actions")
+@Getter
+@Setter
 public class ReminderAction {
 
     @Id
@@ -79,35 +84,11 @@ public class ReminderAction {
         return "ReminderAction{id=" + id + ", action=" + action + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Reminder getReminder() {
-        return reminder;
-    }
 
-    public void setReminder(Reminder reminder) {
-        this.reminder = reminder;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public ReminderActionType getAction() {
-        return action;
-    }
 
-    public void setAction(ReminderActionType action) {
-        this.action = action;
-    }
 
-    public Instant getActedAt() {
-        return actedAt;
-    }
 }

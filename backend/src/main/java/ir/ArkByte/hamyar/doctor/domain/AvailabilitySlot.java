@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.doctor.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -24,6 +27,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "availability_slots")
+@Getter
+@Setter
 public class AvailabilitySlot {
 
     @Id
@@ -104,75 +109,21 @@ public class AvailabilitySlot {
         return "AvailabilitySlot{id=" + id + ", startAt=" + startAt + ", endAt=" + endAt + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Doctor getDoctor() {
-        return doctor;
-    }
 
-    public void setDoctor(Doctor doctor) {
-        this.doctor = doctor;
-    }
 
-    public Instant getStartAt() {
-        return startAt;
-    }
 
-    public void setStartAt(Instant startAt) {
-        this.startAt = startAt;
-    }
 
-    public Instant getEndAt() {
-        return endAt;
-    }
 
-    public void setEndAt(Instant endAt) {
-        this.endAt = endAt;
-    }
 
-    public SlotSessionType getSessionType() {
-        return sessionType;
-    }
 
-    public void setSessionType(SlotSessionType sessionType) {
-        this.sessionType = sessionType;
-    }
 
-    public String getLocationAddress() {
-        return locationAddress;
-    }
 
-    public void setLocationAddress(String locationAddress) {
-        this.locationAddress = locationAddress;
-    }
 
-    public String getMeetingUrl() {
-        return meetingUrl;
-    }
 
-    public void setMeetingUrl(String meetingUrl) {
-        this.meetingUrl = meetingUrl;
-    }
 
-    public boolean isOpen() {
-        return isOpen;
-    }
 
-    public void setOpen(boolean isOpen) {
-        this.isOpen = isOpen;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 
-    public long getVersion() {
-        return version;
-    }
 }

@@ -125,7 +125,6 @@ public class ReminderDraftService {
         Reminder draft = new Reminder(user, parsed.title());
         draft.setRemindAt(parsed.remindAt());
         draft.setReminderType(parsed.type());
-        draft.setRepeatRule(parsed.repeatRule());
         draft.setStatus(ReminderStatus.DRAFT);
         draft.setSource(ReminderSource.AI_PARSED);
         draft.setOriginalText(text);

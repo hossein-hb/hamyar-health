@@ -1,7 +1,8 @@
 package ir.ArkByte.hamyar.notification.domain;
 
 /**
- * Kind of an in-app notification.
+ * Kind of a notification of the product. Every value except {@link #OTP} is also a row of the
+ * in-app feed; a one-time code is only ever an e-mail.
  */
 public enum NotificationType {
     REMINDER_DUE,
@@ -9,8 +10,8 @@ public enum NotificationType {
     APPOINTMENT_RESCHEDULED,
     APPOINTMENT_CANCELLED,
     APPOINTMENT_COMPLETED,
-    FAMILY_NOTIFICATION_SENT,
     DOCTOR_VERIFIED,
     DOCTOR_REJECTED,
-    TEST
+    TEST,
+    OTP
 }

@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.user.domain.User;
@@ -23,6 +26,8 @@ import org.hibernate.annotations.CreationTimestamp;
  */
 @Entity
 @Table(name = "medical_documents")
+@Getter
+@Setter
 public class MedicalDocument {
 
     @Id
@@ -98,59 +103,17 @@ public class MedicalDocument {
         return "MedicalDocument{id=" + id + ", mimeType=" + mimeType + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Appointment getAppointment() {
-        return appointment;
-    }
 
-    public void setAppointment(Appointment appointment) {
-        this.appointment = appointment;
-    }
 
-    public User getUploadedBy() {
-        return uploadedBy;
-    }
 
-    public void setUploadedBy(User uploadedBy) {
-        this.uploadedBy = uploadedBy;
-    }
 
-    public String getFileName() {
-        return fileName;
-    }
 
-    public void setFileName(String fileName) {
-        this.fileName = fileName;
-    }
 
-    public String getStorageKey() {
-        return storageKey;
-    }
 
-    public void setStorageKey(String storageKey) {
-        this.storageKey = storageKey;
-    }
 
-    public String getMimeType() {
-        return mimeType;
-    }
 
-    public void setMimeType(String mimeType) {
-        this.mimeType = mimeType;
-    }
 
-    public Integer getFileSize() {
-        return fileSize;
-    }
 
-    public void setFileSize(Integer fileSize) {
-        this.fileSize = fileSize;
-    }
 
-    public Instant getUploadedAt() {
-        return uploadedAt;
-    }
 }

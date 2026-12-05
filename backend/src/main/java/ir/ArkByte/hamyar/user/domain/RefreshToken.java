@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.user.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -21,6 +24,8 @@ import org.hibernate.annotations.CreationTimestamp;
  */
 @Entity
 @Table(name = "refresh_tokens")
+@Getter
+@Setter
 public class RefreshToken {
 
     @Id
@@ -79,43 +84,13 @@ public class RefreshToken {
         return "RefreshToken{id=" + id + ", expiresAt=" + expiresAt + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public User getUser() {
-        return user;
-    }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public String getTokenHash() {
-        return tokenHash;
-    }
 
-    public void setTokenHash(String tokenHash) {
-        this.tokenHash = tokenHash;
-    }
 
-    public Instant getExpiresAt() {
-        return expiresAt;
-    }
 
-    public void setExpiresAt(Instant expiresAt) {
-        this.expiresAt = expiresAt;
-    }
 
-    public Instant getRevokedAt() {
-        return revokedAt;
-    }
 
-    public void setRevokedAt(Instant revokedAt) {
-        this.revokedAt = revokedAt;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 }

@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.audit.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 import java.util.Map;
 
@@ -29,6 +32,8 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "audit_logs")
 @Immutable
+@Getter
+@Setter
 public class AuditLog {
 
     @Id
@@ -96,59 +101,17 @@ public class AuditLog {
         return "AuditLog{id=" + id + ", tableName=" + tableName + ", recordId=" + recordId + ", action=" + action + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public String getTableName() {
-        return tableName;
-    }
 
-    public void setTableName(String tableName) {
-        this.tableName = tableName;
-    }
 
-    public Long getRecordId() {
-        return recordId;
-    }
 
-    public void setRecordId(Long recordId) {
-        this.recordId = recordId;
-    }
 
-    public AuditAction getAction() {
-        return action;
-    }
 
-    public void setAction(AuditAction action) {
-        this.action = action;
-    }
 
-    public User getChangedBy() {
-        return changedBy;
-    }
 
-    public void setChangedBy(User changedBy) {
-        this.changedBy = changedBy;
-    }
 
-    public Instant getChangedAt() {
-        return changedAt;
-    }
 
-    public Map<String, Object> getOldData() {
-        return oldData;
-    }
 
-    public void setOldData(Map<String, Object> oldData) {
-        this.oldData = oldData;
-    }
 
-    public Map<String, Object> getNewData() {
-        return newData;
-    }
 
-    public void setNewData(Map<String, Object> newData) {
-        this.newData = newData;
-    }
 }

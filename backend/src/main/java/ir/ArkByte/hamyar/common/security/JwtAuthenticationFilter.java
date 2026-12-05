@@ -11,6 +11,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
+import ir.ArkByte.hamyar.auth.service.AuthCookieService;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import jakarta.servlet.FilterChain;
@@ -19,8 +20,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * Stateless authentication filter: turns the {@code Authorization: Bearer <jwt>} header into an
- * {@link HamyarPrincipal} with a single {@code ROLE_*} authority.
+ * Stateless authentication filter: turns the {@code Authorization: Bearer <jwt>} header, or the
+ * HttpOnly access-token cookie the auth endpoints set, into an {@link HamyarPrincipal} with a
+ * single {@code ROLE_*} authority.
  *
  * <p>An absent or invalid token is not an error here; the request continues unauthenticated and
  * the entry point answers {@code 401 AUTH-002}, which keeps public endpoints accessible.</p>
@@ -52,7 +54,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        Optional<String> token = bearerToken(request);
+        Optional<String> token = presentedToken(request);
         if (token.isPresent() && SecurityContextHolder.getContext().getAuthentication() == null) {
             accessTokenIssuer.verify(token.get(), clock.instant())
                     .filter(claims -> accessTokenStore.isActive(token.get()))
@@ -67,6 +69,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     });
         }
         chain.doFilter(request, response);
+    }
+
+    /** The bearer header wins; a browser session presents the same token as a cookie. */
+    private static Optional<String> presentedToken(HttpServletRequest request) {
+        Optional<String> header = bearerToken(request);
+        return header.isPresent() ? header : AuthCookieService.readAccessToken(request);
     }
 
     private static Optional<String> bearerToken(HttpServletRequest request) {

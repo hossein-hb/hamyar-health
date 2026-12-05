@@ -189,8 +189,7 @@ public class BookingProposalService {
         BookAppointmentRequest booking = new BookAppointmentRequest(doctor.getId(), slot.getId(),
                 sessionType,
                 proposal.getAssessment() == null ? null : proposal.getAssessment().getId(),
-                request == null ? null : request.shareSummaryWithDoctor(),
-                null, null);
+                request == null ? null : request.shareSummaryWithDoctor());
         BookAppointmentResponse booked = appointmentService.book(userId, booking);
 
         Appointment appointment = appointmentRepository.findById(booked.id())

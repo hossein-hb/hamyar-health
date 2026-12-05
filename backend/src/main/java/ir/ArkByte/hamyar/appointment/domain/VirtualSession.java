@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.appointment.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -23,6 +26,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "virtual_sessions")
+@Getter
+@Setter
 public class VirtualSession {
 
     @Id
@@ -85,55 +90,16 @@ public class VirtualSession {
         return "VirtualSession{id=" + id + ", status=" + status + "}";
     }
 
-    public Long getId() {
-        return id;
-    }
 
-    public Appointment getAppointment() {
-        return appointment;
-    }
 
-    public void setAppointment(Appointment appointment) {
-        this.appointment = appointment;
-    }
 
-    public Instant getStartedAt() {
-        return startedAt;
-    }
 
-    public void setStartedAt(Instant startedAt) {
-        this.startedAt = startedAt;
-    }
 
-    public Instant getEndedAt() {
-        return endedAt;
-    }
 
-    public void setEndedAt(Instant endedAt) {
-        this.endedAt = endedAt;
-    }
 
-    public String getRecordingUrl() {
-        return recordingUrl;
-    }
 
-    public void setRecordingUrl(String recordingUrl) {
-        this.recordingUrl = recordingUrl;
-    }
 
-    public VirtualSessionStatus getStatus() {
-        return status;
-    }
 
-    public void setStatus(VirtualSessionStatus status) {
-        this.status = status;
-    }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

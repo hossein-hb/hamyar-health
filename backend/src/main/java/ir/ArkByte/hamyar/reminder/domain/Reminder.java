@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.reminder.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
@@ -26,6 +29,8 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "reminders")
+@Getter
+@Setter
 public class Reminder {
 
     @Id
@@ -55,11 +60,7 @@ public class Reminder {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "type", nullable = false, length = 20)
-    private ReminderType reminderType = ReminderType.OTHER;             // DB default OTHER
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "repeat_rule", length = 10)                          // NULL = one-time
-    private RepeatRule repeatRule;
+    private ReminderType reminderType = ReminderType.PREPARATION;      // DB default PREPARATION
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 15)
@@ -72,8 +73,12 @@ public class Reminder {
     @Column(name = "original_text", columnDefinition = "text")
     private String originalText;
 
-    @Column(name = "notify_family", nullable = false)
-    private boolean notifyFamily = false;                               // DB default FALSE
+    /**
+     * When the due notification of the current occurrence went out; {@code null} means "not sent
+     * yet". It is cleared whenever the occurrence moves, so the new time notifies again.
+     */
+    @Column(name = "notification_sent_at")
+    private Instant notificationSentAt;
 
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
@@ -118,119 +123,39 @@ public class Reminder {
         return "Reminder{id=" + id + ", title=" + title + ", status=" + status + "}";
     }
 
-    public Long getId() {
-        return id;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    /** Records that the notification of the current occurrence has been dispatched. */
+    public void markNotificationSent(Instant sentAt) {
+        this.notificationSentAt = sentAt;
     }
 
-    public User getUser() {
-        return user;
+    /** Re-arms the reminder after its occurrence moved (edit, snooze, reschedule). */
+    public void clearNotificationSent() {
+        this.notificationSentAt = null;
     }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
 
-    public Appointment getAppointment() {
-        return appointment;
-    }
 
-    public void setAppointment(Appointment appointment) {
-        this.appointment = appointment;
-    }
 
-    public String getTitle() {
-        return title;
-    }
 
-    public void setTitle(String title) {
-        this.title = title;
-    }
 
-    public String getDescription() {
-        return description;
-    }
 
-    public void setDescription(String description) {
-        this.description = description;
-    }
-
-    public Instant getRemindAt() {
-        return remindAt;
-    }
-
-    public void setRemindAt(Instant remindAt) {
-        this.remindAt = remindAt;
-    }
-
-    public ReminderType getReminderType() {
-        return reminderType;
-    }
-
-    public void setReminderType(ReminderType reminderType) {
-        this.reminderType = reminderType;
-    }
-
-    public RepeatRule getRepeatRule() {
-        return repeatRule;
-    }
-
-    public void setRepeatRule(RepeatRule repeatRule) {
-        this.repeatRule = repeatRule;
-    }
-
-    public ReminderStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(ReminderStatus status) {
-        this.status = status;
-    }
-
-    public ReminderSource getSource() {
-        return source;
-    }
-
-    public void setSource(ReminderSource source) {
-        this.source = source;
-    }
-
-    public String getOriginalText() {
-        return originalText;
-    }
-
-    public void setOriginalText(String originalText) {
-        this.originalText = originalText;
-    }
-
-    public boolean isNotifyFamily() {
-        return notifyFamily;
-    }
-
-    public void setNotifyFamily(boolean notifyFamily) {
-        this.notifyFamily = notifyFamily;
-    }
-
-    public Instant getConfirmedAt() {
-        return confirmedAt;
-    }
-
-    public void setConfirmedAt(Instant confirmedAt) {
-        this.confirmedAt = confirmedAt;
-    }
-
-    public Instant getCompletedAt() {
-        return completedAt;
-    }
-
-    public void setCompletedAt(Instant completedAt) {
-        this.completedAt = completedAt;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

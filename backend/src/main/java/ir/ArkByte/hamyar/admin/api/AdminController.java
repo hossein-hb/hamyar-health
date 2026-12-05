@@ -31,9 +31,18 @@ import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.user.api.dto.UserSummaryResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /** Admin verification, reference data and moderation (Sprint 3: 3.7.1-3.7.8; Sprint 4: 4.2.1). */
+@Tag(name = "Administration", description = "Doctor verification, account status, specialty "
+        + "reference data and review moderation. Every operation requires `ROLE_ADMIN`.")
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/admin")
 @PreAuthorize("hasRole('ADMIN')")
@@ -46,6 +55,15 @@ public class AdminController {
     }
 
     /** 3.7.1 (S3) - the doctor verification queue. */
+    @Operation(operationId = "listDoctorsForAdmin", summary = "List doctors by verification state",
+            description = """
+                    The verification queue: doctor profiles with their license, profile data and
+                    current state. Filter by `status` to see the `PENDING` queue, the `VERIFIED`
+                    doctors or the `REJECTED` ones.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "One page of doctors."))
     @GetMapping("/doctors")
     public PageResponse<AdminDoctorSummaryResponse> doctors(
             @RequestParam(required = false) DoctorVerificationStatus status,
@@ -55,29 +73,90 @@ public class AdminController {
     }
 
     /** 3.7.2 (S3) - approve a pending or rejected doctor. */
+    @Operation(operationId = "verifyDoctor", summary = "Approve a doctor",
+            description = """
+                    Sets `verificationStatus = VERIFIED` and `verifiedAt`, which makes the profile
+                    searchable, allows the doctor to sign in and to publish slots, and notifies the
+                    doctor (`DOCTOR_VERIFIED`). A `PENDING` or a `REJECTED` profile can be approved,
+                    so a correction is possible.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The verified profile."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the doctor does not "
+                    + "exist."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-004` the doctor is already "
+                    + "VERIFIED.")
+    })
     @PatchMapping("/doctors/{id}/verify")
     public AdminDoctorSummaryResponse verify(@AuthenticationPrincipal HamyarPrincipal principal,
-                                             @PathVariable Long id) {
+                                            @Parameter(description = "Doctor id.", example = "12")
+                                            @PathVariable Long id) {
         return adminService.verify(principal.id(), id);
     }
 
     /** 3.7.3 (S3) - reject with a reason. */
+    @Operation(operationId = "rejectDoctor", summary = "Reject a doctor",
+            description = """
+                    Sets `verificationStatus = REJECTED` with the required reason and notifies the
+                    doctor (`DOCTOR_REJECTED`). A rejected doctor cannot sign in until approved
+                    again. An already `VERIFIED` profile cannot be rejected from here.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The rejected profile."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the doctor does not "
+                    + "exist."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-004` the doctor is already "
+                    + "VERIFIED and cannot be rejected.")
+    })
     @PatchMapping("/doctors/{id}/reject")
     public AdminDoctorSummaryResponse reject(@AuthenticationPrincipal HamyarPrincipal principal,
-                                             @PathVariable Long id,
+                                            @Parameter(description = "Doctor id.", example = "12")
+                                            @PathVariable Long id,
                                              @Valid @RequestBody AdminRejectDoctorRequest request) {
         return adminService.reject(principal.id(), id, request);
     }
 
     /** 3.7.4 (S3) - enable or disable an account (never the caller's own). */
+    @Operation(operationId = "updateUserStatus", summary = "Enable or disable an account",
+            description = """
+                    Sets the `isActive` flag of any account. A disabled account cannot sign in and
+                    its live sessions stop working. An admin cannot change their own status, which
+                    would lock them out.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The updated account summary."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the account does not "
+                    + "exist."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the target is the caller's "
+                    + "own account.")
+    })
     @PatchMapping("/users/{id}/status")
     public UserSummaryResponse updateUserStatus(@AuthenticationPrincipal HamyarPrincipal principal,
-                                                @PathVariable Long id,
+                                               @Parameter(description = "User id.", example = "42")
+                                               @PathVariable Long id,
                                                 @Valid @RequestBody AdminUpdateUserStatusRequest request) {
         return adminService.updateUserStatus(principal.id(), id, request);
     }
 
     /** 3.7.5 (S3) - add a specialty; 409 BIZ-001 on a duplicate name. */
+    @Operation(operationId = "createSpecialty", summary = "Add a specialty",
+            description = """
+                    Adds a medical specialty to the reference table, so it can be picked in doctor
+                    registration and in the search filters. The name is unique.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "The created specialty."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-001` another specialty already "
+                    + "uses this name.")
+    })
     @PostMapping("/specialties")
     @ResponseStatus(HttpStatus.CREATED)
     public SpecialtyResponse createSpecialty(@AuthenticationPrincipal HamyarPrincipal principal,
@@ -86,14 +165,34 @@ public class AdminController {
     }
 
     /** 3.7.6 (S3) - rename a specialty. */
+    @Operation(operationId = "updateSpecialty", summary = "Rename a specialty",
+            description = "Renames a specialty of the reference table. The id is an integer, "
+                    + "unlike the other resources. Requires `ROLE_ADMIN`.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The renamed specialty."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the specialty does not "
+                    + "exist."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-001` another specialty already "
+                    + "uses this name.")
+    })
     @PutMapping("/specialties/{id}")
     public SpecialtyResponse updateSpecialty(@AuthenticationPrincipal HamyarPrincipal principal,
-                                             @PathVariable Integer id,
+                                            @Parameter(description = "Specialty id.", example = "4")
+                                            @PathVariable Integer id,
                                              @Valid @RequestBody AdminSpecialtyRequest request) {
         return adminService.updateSpecialty(principal.id(), id, request);
     }
 
     /** 3.7.7 (S3) - the review moderation queue. */
+    @Operation(operationId = "listReviewsForAdmin", summary = "List reviews for moderation",
+            description = """
+                    The moderation queue, newest first, with the appointment, doctor and patient
+                    ids. Filter by `isApproved` to see what is still waiting (`false`) or what is
+                    already public (`true`).
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "One page of reviews."))
     @GetMapping("/reviews")
     public PageResponse<AdminReviewSummaryResponse> reviews(
             @RequestParam(required = false) Boolean isApproved,
@@ -103,13 +202,38 @@ public class AdminController {
     }
 
     /** 3.7.8 (S3) - approve a review; there is no reject state. */
+    @Operation(operationId = "approveReview", summary = "Approve a review",
+            description = """
+                    Makes a review public: it then appears in `GET /doctors/{id}/reviews` and counts
+                    towards the doctor's rating. There is deliberately no reject state; a review
+                    that is not approved simply stays invisible.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The approved review."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the review does not "
+                    + "exist."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-004` the review is already "
+                    + "approved.")
+    })
     @PatchMapping("/reviews/{id}/approve")
-    public AdminReviewSummaryResponse approveReview(@AuthenticationPrincipal HamyarPrincipal principal,
-                                                    @PathVariable Long id) {
+    public AdminReviewSummaryResponse approveReview(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Review id.", example = "88") @PathVariable Long id) {
         return adminService.approveReview(principal.id(), id);
     }
 
     /** 4.2.1 (S4) - the static KPI-6 assessment scenario set. */
+    @Operation(operationId = "listAssessmentScenarios", summary = "Read the assessment test scenarios",
+            description = """
+                    The static KPI-6 scenario set served from the classpath: an input text, the
+                    expected specialty and whether an emergency is expected. It documents how the
+                    assessment engine is measured and is not used by the patient flow.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "Every scenario."))
     @GetMapping("/assessment-scenarios")
     public List<AssessmentScenarioResponse> assessmentScenarios() {
         return adminService.assessmentScenarios();

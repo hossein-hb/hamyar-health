@@ -1,26 +1,36 @@
 package ir.ArkByte.hamyar.appointment.api.dto;
 
-import java.util.List;
-
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 
 /**
- * Body of POST /appointments (API 3.5.2). The reminder offsets are minutes before the visit,
- * positive and at most 43200 (30 days); the service defaults them to [1440, 60].
+ * Body of POST /appointments (API 3.5.2). The appointment reminder is derived from the patient's
+ * own lead-time preference instead of a per-request offset list.
  */
+@Schema(description = "Body of `POST /appointments`. The appointment reminder is derived from the "
+        + "patient's own lead-time preference.")
 public record BookAppointmentRequest(
+        @Schema(description = "Doctor to book.", example = "12",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull Long doctorId,
+        @Schema(description = "Slot to book; it must still be open.", example = "345",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull Long slotId,
+        @Schema(description = "Requested delivery mode; defaults to the slot's single mode when "
+                + "omitted.", example = "VIRTUAL", allowableValues = {"IN_PERSON", "VIRTUAL"},
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         ConsultationType sessionType,
+        @Schema(description = "Assessment of the caller to share with the doctor; required when "
+                + "`shareSummaryWithDoctor` is `true`.", example = "900",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         Long assessmentId,
-        Boolean shareSummaryWithDoctor,
-        Boolean notifyFamily,
-        List<@Positive @Max(43200) Integer> reminderOffsetsMinutes) {
+        @Schema(description = "Whether the linked assessment summary is shared with the doctor. "
+                + "Defaults to `false`.", example = "true",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Boolean shareSummaryWithDoctor) {
 
     /** Sharing a summary without linking an assessment is rejected by the database CHECK. */
     @AssertTrue(message = "assessmentId is required when shareSummaryWithDoctor is true")
@@ -28,14 +38,4 @@ public record BookAppointmentRequest(
     public boolean isShareSummaryConsistent() {
         return !Boolean.TRUE.equals(shareSummaryWithDoctor) || assessmentId != null;
     }
-
-    /** At most ten offsets; each must be 1…43200 minutes before the visit (checked per element). */
-    @AssertTrue(message = "at most 10 reminder offsets are allowed")
-    @JsonIgnore
-    public boolean isReminderOffsetCountAllowed() {
-        return reminderOffsetsMinutes == null || reminderOffsetsMinutes.size() <= MAX_REMINDER_OFFSETS;
-    }
-
-    /** Maximum number of reminder offsets of one appointment. */
-    public static final int MAX_REMINDER_OFFSETS = 10;
 }

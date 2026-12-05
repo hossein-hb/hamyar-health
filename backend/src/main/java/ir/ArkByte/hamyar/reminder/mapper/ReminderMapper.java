@@ -24,8 +24,8 @@ import ir.ArkByte.hamyar.user.domain.User;
  * Stateless mappings of {@link Reminder}.
  *
  * <p>Computed values are explicit parameters: {@code now} decides the overdue flag (remindAt in
- * the past and status CONFIRMED) and the occurrence time of a repeating reminder is computed by
- * the service from remindAt and repeatRule (ERD D32).
+ * the past and status CONFIRMED) and the occurrence time of a reminder is its stored
+ * {@code remindAt}.
  *
  * <p>Requires fetched: {@code reminder.appointment} when the reminder belongs to an appointment.
  */
@@ -40,10 +40,8 @@ public class ReminderMapper {
                 reminder.getDescription(),
                 reminder.getRemindAt(),
                 reminder.getReminderType(),
-                reminder.getRepeatRule(),
                 reminder.getStatus(),
                 reminder.getSource(),
-                reminder.isNotifyFamily(),
                 appointmentId(reminder),
                 isOverdue(reminder, now),
                 reminder.getCreatedAt(),
@@ -56,8 +54,6 @@ public class ReminderMapper {
         reminder.setDescription(request.description());
         reminder.setRemindAt(request.remindAt());
         reminder.setReminderType(request.type());
-        reminder.setRepeatRule(request.repeatRule());
-        reminder.setNotifyFamily(request.notifyFamily());
         reminder.setSource(ReminderSource.USER);
         reminder.setStatus(ReminderStatus.CONFIRMED);
         return reminder;
@@ -69,8 +65,6 @@ public class ReminderMapper {
         reminder.setDescription(request.description());
         reminder.setRemindAt(request.remindAt());
         reminder.setReminderType(request.type());
-        reminder.setRepeatRule(request.repeatRule());
-        reminder.setNotifyFamily(request.notifyFamily());
     }
 
     /** Draft projection: the reminder fields plus the original text and a confirmation flag. */
@@ -81,10 +75,8 @@ public class ReminderMapper {
                 reminder.getDescription(),
                 reminder.getRemindAt(),
                 reminder.getReminderType(),
-                reminder.getRepeatRule(),
                 reminder.getStatus(),
                 reminder.getSource(),
-                reminder.isNotifyFamily(),
                 appointmentId(reminder),
                 isOverdue(reminder, now),
                 reminder.getCreatedAt(),
@@ -109,16 +101,10 @@ public class ReminderMapper {
         if (request.type() != null) {
             reminder.setReminderType(request.type());
         }
-        if (request.repeatRule() != null) {
-            reminder.setRepeatRule(request.repeatRule());
-        }
-        if (request.notifyFamily() != null) {
-            reminder.setNotifyFamily(request.notifyFamily());
-        }
     }
 
     /**
-     * One occurrence of a repeating reminder.
+     * One occurrence of a reminder.
      *
      * @param occurrenceTime the occurrence computed by the service, not the stored next remindAt
      * @param now            the reference instant for the overdue flag
@@ -133,7 +119,6 @@ public class ReminderMapper {
                 reminder.getReminderType(),
                 occurrenceTime,
                 reminder.getStatus(),
-                reminder.isNotifyFamily(),
                 overdue);
     }
 

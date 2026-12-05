@@ -28,9 +28,17 @@ import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSearchParams;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateDoctorProfileRequest;
 import ir.ArkByte.hamyar.doctor.service.DoctorService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /** Doctor discovery and the doctor's own profile (Sprint 3: 3.4.2-3.4.3, 3.4.6-3.4.8, 3.4.14). */
+@Tag(name = "Doctors", description = "Public doctor discovery and the signed-in doctor's own "
+        + "profile and schedule.")
 @RestController
 @RequestMapping("/doctors")
 public class DoctorController {
@@ -44,6 +52,20 @@ public class DoctorController {
     }
 
     /** 3.4.2 (S3) - search VERIFIED doctors; public. */
+    @Operation(operationId = "searchDoctors", summary = "Search verified doctors",
+            description = """
+                    Searches the VERIFIED doctors only: `PENDING` and `REJECTED` profiles never
+                    appear. Every filter is optional and they combine with AND.
+
+                    `sessionType` matches doctors that have at least one open future slot of that
+                    type, where a `BOTH` slot matches both values. `date` requires an open slot on
+                    that local day. `provinceId`, `cityId` and `district` filter on the structured
+                    clinic address.
+
+                    Public: no access token required.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200",
+            description = "One page of matching doctor profiles."))
     @GetMapping
     public PageResponse<DoctorProfileResponse> search(@Valid @ModelAttribute DoctorSearchParams params,
                                                       @PageableDefault(size = 20) Pageable pageable) {
@@ -51,12 +73,41 @@ public class DoctorController {
     }
 
     /** 3.4.6 (S3) - VERIFIED doctors within a radius, by distance; public. */
+    @Operation(operationId = "findNearbyDoctors", summary = "Find verified doctors near a point",
+            description = """
+                    VERIFIED doctors that have coordinates and at least one future open `IN_PERSON`
+                    or `BOTH` slot, within `radiusKm` of the point, sorted by `distanceKm`.
+
+                    `lat` and `lng` are required together; `radiusKm` defaults to 10 and is capped
+                    at 100. Public: no access token required.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200",
+                    description = "Matching doctors, nearest first; an empty array when none is "
+                            + "in range."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the coordinates are "
+                    + "missing or out of range.")
+    })
     @GetMapping("/nearby")
     public List<DoctorProfileResponse> nearby(@Valid @ModelAttribute DoctorNearbyParams params) {
         return doctorService.nearby(params);
     }
 
     /** 3.4.7 (S3) - own profile including the verification state. */
+    @Operation(operationId = "getOwnDoctorProfile", summary = "Read the own doctor profile",
+            description = """
+                    The profile of the signed-in doctor plus what only its owner sees: e-mail,
+                    license number, verification status, verification instant, rejection reason and
+                    coordinates.
+
+                    Requires `ROLE_DOCTOR`; a patient receives `403 AUTH-011`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The caller's doctor profile."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the caller has no doctor "
+                    + "profile.")
+    })
+    @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/me/profile")
     @PreAuthorize("hasRole('DOCTOR')")
     public DoctorOwnProfileResponse ownProfile(@AuthenticationPrincipal HamyarPrincipal principal) {
@@ -64,6 +115,20 @@ public class DoctorController {
     }
 
     /** 3.4.8 (S3) - update the own profile. */
+    @Operation(operationId = "updateOwnDoctorProfile", summary = "Update the own doctor profile",
+            description = """
+                    Replaces the editable profile fields: specialty, bio, legacy clinic address,
+                    coordinates (both or neither) and whether new bookings are accepted. The license
+                    number, the e-mail and the verification state are not editable.
+
+                    Requires `ROLE_DOCTOR`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The updated profile."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the specialty does not "
+                    + "exist or the caller has no doctor profile.")
+    })
+    @SecurityRequirement(name = "bearerAuth")
     @PutMapping("/me/profile")
     @PreAuthorize("hasRole('DOCTOR')")
     public DoctorOwnProfileResponse updateOwnProfile(@AuthenticationPrincipal HamyarPrincipal principal,
@@ -72,20 +137,51 @@ public class DoctorController {
     }
 
     /** 3.4.14 (S3) - the doctor's own schedule, filtered by status, session type and day. */
+    @Operation(operationId = "listOwnDoctorAppointments",
+            summary = "List the doctor's own appointments",
+            description = """
+                    The appointments this doctor holds, newest slot first by default, with the
+                    optional `status`, `sessionType` and `date` filters. The patient identity is
+                    part of each row; contact and medical details are not.
+
+                    Requires `ROLE_DOCTOR`.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200",
+            description = "One page of the doctor's appointments."))
+    @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/me/appointments")
     @PreAuthorize("hasRole('DOCTOR')")
     public PageResponse<AppointmentSummaryResponse> ownAppointments(
             @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Only appointments in this lifecycle state.",
+                    example = "CONFIRMED")
             @RequestParam(required = false) AppointmentStatus status,
+            @Parameter(description = "Only appointments of this delivery mode.", example = "VIRTUAL")
             @RequestParam(required = false) ConsultationType sessionType,
+            @Parameter(description = "Only appointments starting on this local day.",
+                    example = "2026-11-09")
             @RequestParam(required = false) LocalDate date,
             @PageableDefault(size = 20, sort = "startAt") Pageable pageable) {
         return appointmentService.listForDoctor(principal.id(), status, sessionType, date, pageable);
     }
 
     /** 3.4.3 (S3) - public profile of a VERIFIED doctor. */
+    @Operation(operationId = "getDoctorProfile", summary = "Read a doctor's public profile",
+            description = """
+                    The public surface of one VERIFIED doctor: specialty, bio, clinic address,
+                    rating and whether bookings are accepted. A `PENDING` or `REJECTED` doctor is
+                    reported as not found, so the verification queue is not enumerable.
+
+                    Public: no access token required.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The doctor's public profile."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` no VERIFIED doctor has "
+                    + "this id.")
+    })
     @GetMapping("/{id}")
-    public DoctorProfileResponse publicProfile(@PathVariable("id") Long doctorId) {
+    public DoctorProfileResponse publicProfile(
+            @Parameter(description = "Doctor id.", example = "12") @PathVariable("id") Long doctorId) {
         return doctorService.publicProfile(doctorId);
     }
 }

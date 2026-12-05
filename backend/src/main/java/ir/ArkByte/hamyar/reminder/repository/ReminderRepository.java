@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,9 +20,7 @@ import ir.ArkByte.hamyar.reminder.domain.ReminderType;
 /**
  * Persistence access for {@link Reminder} rows, including unconfirmed AI drafts.
  *
- * <p>A repeating reminder is a single row whose {@code remindAt} always holds the next occurrence
- * (ERD D32); occurrence expansion therefore happens in the service from the persisted
- * {@code repeatRule}.</p>
+ * <p>A reminder is a single row with one occurrence stored in {@code remindAt}.</p>
  */
 @Repository
 public interface ReminderRepository extends JpaRepository<Reminder, Long> {
@@ -53,17 +52,15 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long> {
                                     Pageable pageable);
 
     /**
-     * API 2.2.3 and 2.3.1: confirmed reminders relevant to one day. A one-time reminder qualifies
-     * when it falls inside the window; a repeating one qualifies when its next occurrence is not
-     * after the window, because its earlier occurrences are computed by the service.
+     * API 2.2.3 and 2.3.1: confirmed reminders whose occurrence falls inside one day.
      */
     @Query("""
             select r
               from Reminder r
              where r.user.id = :userId
                and r.status = ir.ArkByte.hamyar.reminder.domain.ReminderStatus.CONFIRMED
-               and r.remindAt <= :dayEnd
-               and (r.repeatRule is not null or r.remindAt >= :dayStart)
+               and r.remindAt >= :dayStart
+               and r.remindAt < :dayEnd
              order by r.remindAt asc
             """)
     List<Reminder> findRelevantForDay(@Param("userId") Long userId,
@@ -71,10 +68,21 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long> {
                                       @Param("dayEnd") Instant dayEnd);
 
     /**
-     * Reminder scheduler poll: confirmed rows whose next occurrence is due. The caller passes
-     * {@code ReminderStatus.CONFIRMED} and the current instant.
+     * Due-reminder poll of the scheduler: confirmed rows whose next occurrence has arrived and that
+     * have not been notified yet. The owner is fetched with the row because the scheduler runs
+     * outside a transaction.
      */
-    List<Reminder> findByStatusAndRemindAtLessThanEqualOrderByRemindAtAsc(ReminderStatus status, Instant now);
+    @EntityGraph(attributePaths = {"user"})
+    @Query("""
+            select r
+              from Reminder r
+             where r.status = ir.ArkByte.hamyar.reminder.domain.ReminderStatus.CONFIRMED
+               and r.remindAt is not null
+               and r.remindAt <= :now
+               and r.notificationSentAt is null
+             order by r.remindAt asc
+            """)
+    List<Reminder> findDueForNotification(@Param("now") Instant now, Pageable pageable);
 
     /**
      * API 3.5.6: the rows to cancel when the appointment is cancelled (only live reminders are

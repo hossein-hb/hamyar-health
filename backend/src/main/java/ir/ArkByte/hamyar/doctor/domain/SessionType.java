@@ -1,5 +1,8 @@
 package ir.ArkByte.hamyar.doctor.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -14,6 +17,8 @@ import org.hibernate.annotations.Immutable;
 @Entity
 @Table(name = "session_types")
 @Immutable
+@Getter
+@Setter
 public class SessionType {
 
     @Id
@@ -56,15 +61,6 @@ public class SessionType {
         return "SessionType{code=" + code + "}";
     }
 
-    public String getCode() {
-        return code;
-    }
 
-    public String getDisplayName() {
-        return displayName;
-    }
 
-    public void setDisplayName(String displayName) {
-        this.displayName = displayName;
-    }
 }

@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookingProposalResponse;
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
@@ -22,14 +23,13 @@ import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
-import ir.ArkByte.hamyar.notification.api.dto.FamilyContactResponse;
 import ir.ArkByte.hamyar.notification.api.dto.NotificationResponse;
-import ir.ArkByte.hamyar.notification.repository.FamilyContactRepository;
-import ir.ArkByte.hamyar.notification.service.FamilyContactService;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
+import ir.ArkByte.hamyar.reminder.domain.Reminder;
 import ir.ArkByte.hamyar.reminder.mapper.ReminderMapper;
 import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
+import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.user.api.dto.ChangePasswordRequest;
 import ir.ArkByte.hamyar.user.api.dto.UpdatePreferencesRequest;
 import ir.ArkByte.hamyar.user.api.dto.UpdateProfileRequest;
@@ -63,9 +63,8 @@ public class UserService {
     private final AppointmentRepository appointmentRepository;
     private final AiAssessmentRepository assessmentRepository;
     private final BookingProposalRepository proposalRepository;
-    private final FamilyContactRepository familyContactRepository;
-    private final FamilyContactService familyContactService;
     private final NotificationService notificationService;
+    private final ReminderService reminderService;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
     private final ReminderMapper reminderMapper;
@@ -79,9 +78,8 @@ public class UserService {
                        ReminderRepository reminderRepository, AppointmentRepository appointmentRepository,
                        AiAssessmentRepository assessmentRepository,
                        BookingProposalRepository proposalRepository,
-                       FamilyContactRepository familyContactRepository,
-                       FamilyContactService familyContactService,
-                       NotificationService notificationService, PasswordEncoder passwordEncoder,
+                       NotificationService notificationService, ReminderService reminderService,
+                       PasswordEncoder passwordEncoder,
                        UserMapper userMapper, ReminderMapper reminderMapper,
                        AppointmentMapper appointmentMapper, AssessmentMapper assessmentMapper,
                        AuditService auditService, Clock clock) {
@@ -93,9 +91,8 @@ public class UserService {
         this.appointmentRepository = appointmentRepository;
         this.assessmentRepository = assessmentRepository;
         this.proposalRepository = proposalRepository;
-        this.familyContactRepository = familyContactRepository;
-        this.familyContactService = familyContactService;
         this.notificationService = notificationService;
+        this.reminderService = reminderService;
         this.passwordEncoder = passwordEncoder;
         this.userMapper = userMapper;
         this.reminderMapper = reminderMapper;
@@ -143,12 +140,19 @@ public class UserService {
         return userMapper.toPreferences(preferenceOf(requireUser(userId)));
     }
 
-    /** Sprint 2: PUT /users/me/preferences - whole-object update. */
+    /**
+     * Sprint 2: PUT /users/me/preferences - whole-object update. A new reminder lead time
+     * immediately re-times the future appointment reminders of the account, so the next message
+     * follows the value the user just chose.
+     */
     @Transactional
     public UserPreferencesResponse updatePreferences(Long userId, UpdatePreferencesRequest request) {
         UserPreference preference = preferenceOf(requireUser(userId));
         userMapper.applyPreferences(preference, request);
-        return userMapper.toPreferences(preferenceRepository.save(preference));
+        UserPreferencesResponse response = userMapper.toPreferences(
+                preferenceRepository.save(preference));
+        reminderService.realignAppointmentReminders(userId);
+        return response;
     }
 
     /**
@@ -164,10 +168,6 @@ public class UserService {
         boolean hasMedicalFootprint = doctorRepository.findByUserId(userId).isPresent()
                 || !appointmentRepository.findByPatientIdOrderByStartAtDesc(userId).isEmpty();
         if (!hasMedicalFootprint) {
-            // Deleted explicitly, before the account: family contacts own consent, settings and the
-            // delivery log, and removing them here keeps the behaviour independent of whether the
-            // schema was created by Flyway (ON DELETE CASCADE) or by Hibernate in tests.
-            familyContactRepository.deleteAll(familyContactRepository.findByUserId(userId));
             userRepository.delete(user);
             return;
         }
@@ -190,7 +190,6 @@ public class UserService {
                 .findByUserIdOrderByCreatedAtDesc(userId).stream()
                 .map(reminder -> reminderMapper.toResponse(reminder, now))
                 .toList();
-        List<FamilyContactResponse> contacts = familyContactService.list(userId);
         List<AppointmentSummaryResponse> appointments = appointmentRepository
                 .findByPatientIdOrderByStartAtDesc(userId).stream()
                 .map(appointment -> appointmentMapper.toSummary(appointment, false))
@@ -205,7 +204,7 @@ public class UserService {
                 .toList();
         List<NotificationResponse> notifications = notificationService.export(userId);
 
-        return userMapper.toDataExport(profile, preferences, reminders, contacts, appointments,
+        return userMapper.toDataExport(profile, preferences, reminders, appointments,
                 assessments, proposals, notifications);
     }
 

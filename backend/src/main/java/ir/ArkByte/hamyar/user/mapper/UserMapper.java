@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookingProposalResponse;
 import ir.ArkByte.hamyar.assessment.api.dto.AssessmentResponse;
-import ir.ArkByte.hamyar.notification.api.dto.FamilyContactResponse;
 import ir.ArkByte.hamyar.notification.api.dto.NotificationResponse;
 import ir.ArkByte.hamyar.reminder.api.dto.ReminderResponse;
 import ir.ArkByte.hamyar.user.api.dto.UpdatePreferencesRequest;
@@ -55,7 +54,8 @@ public class UserMapper {
                 preference.getFontSize(),
                 preference.isSimpleMode(),
                 preference.isVoiceEnabled(),
-                preference.isHighContrast());
+                preference.isHighContrast(),
+                preference.getReminderLeadTimeMinutes());
     }
 
     /** Applies a whole-object preferences update. */
@@ -64,6 +64,7 @@ public class UserMapper {
         preference.setSimpleMode(Boolean.TRUE.equals(request.simpleMode()));
         preference.setVoiceEnabled(Boolean.TRUE.equals(request.voiceEnabled()));
         preference.setHighContrast(Boolean.TRUE.equals(request.highContrast()));
+        preference.setReminderLeadTimeMinutes(request.reminderLeadTimeMinutes());
     }
 
     /**
@@ -73,12 +74,11 @@ public class UserMapper {
     public UserDataExportResponse toDataExport(UserProfileResponse profile,
                                                UserPreferencesResponse preferences,
                                                List<ReminderResponse> reminders,
-                                               List<FamilyContactResponse> contacts,
                                                List<AppointmentSummaryResponse> appointments,
                                                List<AssessmentResponse> assessments,
                                                List<BookingProposalResponse> proposals,
                                                List<NotificationResponse> notifications) {
-        return new UserDataExportResponse(profile, preferences, reminders, contacts, appointments,
+        return new UserDataExportResponse(profile, preferences, reminders, appointments,
                 assessments, proposals, notifications);
     }
 

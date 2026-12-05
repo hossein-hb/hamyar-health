@@ -1,0 +1,310 @@
+import React, { useState } from 'react';
+import { IconButton, InputAdornment } from '@mui/material';
+import { Visibility, VisibilityOff } from '@mui/icons-material';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  FormLabel,
+  Link,
+  Radio,
+  RadioGroup,
+  Stack,
+  Step,
+  StepLabel,
+  Stepper,
+  TextField,
+  Typography
+} from '@mui/material';
+import { authService } from '../../services/authService';
+import { UserRole } from '../../types/auth';
+import HealthIllustration from './components/HealthIllustration';
+
+interface RegisterPageProps {
+  onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
+  onRoleChange?: (role: 'patient' | 'doctor') => void;
+}
+
+const STEPS = ['وارد کردن ایمیل', 'تأیید کد یک‌بارمصرف', 'تکمیل اطلاعات کاربری'];
+
+export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageProps) {
+  const [step, setStep] = useState(0);
+  const [email, setEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [role, setRole] = useState<UserRole>('PATIENT');
+  const [medicalLicense, setMedicalLicense] = useState('');
+  const [specialtyId, setSpecialtyId] = useState('1');
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  const [signupToken, setSignupToken] = useState('');
+  const [nationalId, setNationalId] = useState('');
+
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setErrorMsg('لطفاً یک نشانی ایمیل معتبر وارد کنید.');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await authService.sendOtp(email.trim(), 'REGISTRATION');
+      setStep(1);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'خطا در ارسال کد تأیید.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!otpCode.trim() || otpCode.trim().length < 4) {
+      setErrorMsg('لطفاً کد تأیید ارسال‌شده به ایمیل را وارد کنید.');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await authService.verifyOtp(email.trim(), otpCode.trim(), 'REGISTRATION');
+      setSignupToken(res.token || '');
+      setStep(2);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'کد تأیید نامعتبر یا منقضی است.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCompleteRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!fullName.trim() || !password || password.length < 8) {
+      setErrorMsg('نام کامل و رمز عبور (حداقل ۸ کاراکتر) الزامی است.');
+      return;
+    }
+    if (role === 'DOCTOR' && !medicalLicense.trim()) {
+      setErrorMsg('شماره نظام پزشکی برای ثبت‌نام پزشک الزامی است.');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await authService.register({
+        email: email.trim(),
+        password,
+        fullName: fullName.trim(),
+        phone: phone.trim() || undefined,
+        nationalId: nationalId.trim() || '0000000000',
+        signupToken,
+        role,
+        medicalLicense: role === 'DOCTOR' ? medicalLicense.trim() : undefined,
+        specialtyId: role === 'DOCTOR' ? Number(specialtyId) || 1 : undefined
+      });
+      if (role === 'DOCTOR') {
+        setSuccessMsg('ثبت‌نام پزشک با موفقیت انجام شد. حساب شما پس از تأیید مدیر فعال خواهد شد.');
+        return;
+      }
+      const nextRole = res.user.role === 'DOCTOR' ? 'doctor' : 'patient';
+      if (onRoleChange) onRoleChange(nextRole);
+      onNavigate(nextRole === 'doctor' ? 'doctor-dashboard' : 'patient-dashboard');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'خطا در تکمیل ثبت‌نام.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <Box dir="rtl" sx={{ width: '100%', maxWidth: 1040, mx: 'auto', py: { xs: 1, sm: 3 } }}>
+      <Card sx={{ overflow: 'hidden', borderRadius: { xs: 4, sm: 6 }, borderColor: 'rgba(15,118,110,.13)', boxShadow: '0 24px 70px rgba(15,23,42,.09)' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 0.92fr' }, minHeight: { md: 620 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', p: { xs: 2.5, sm: 5, md: 6 } }}>
+        <CardContent sx={{ p: 0, width: '100%', maxWidth: 480, mx: 'auto' }}>
+          <Stack spacing={3}>
+            <Box sx={{ textAlign: 'center' }}>
+              <Typography variant="h4" color="primary.main" sx={{ fontWeight: 800 }} gutterBottom>
+                ایجاد حساب کاربری
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                ثبت‌نام امن در ۳ مرحله با تأیید ایمیل
+              </Typography>
+            </Box>
+
+            <Stepper activeStep={step} alternativeLabel>
+              {STEPS.map((label) => (
+                <Step key={label}>
+                  <StepLabel>{label}</StepLabel>
+                </Step>
+              ))}
+            </Stepper>
+
+            {errorMsg && <Alert severity="error">{errorMsg}</Alert>}
+            {successMsg && (
+              <Alert
+                severity="success"
+                action={
+                  <Button color="inherit" size="small" onClick={() => onNavigate('login')}>
+                    ورود
+                  </Button>
+                }
+              >
+                {successMsg}
+              </Alert>
+            )}
+
+            {step === 0 && (
+              <Box component="form" onSubmit={handleSendOtp} noValidate>
+                <Stack spacing={2.5}>
+                  <TextField
+                    label="نشانی ایمیل"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@domain.com"
+                    required
+                    autoComplete="email"
+                    slotProps={{ htmlInput: { dir: 'auto' } }}
+                  />
+                  <Button type="submit" variant="contained" size="large" disabled={isLoading}>
+                    {isLoading ? 'در حال ارسال...' : 'ارسال کد تأیید'}
+                  </Button>
+                </Stack>
+              </Box>
+            )}
+
+            {step === 1 && (
+              <Box component="form" onSubmit={handleVerifyOtp} noValidate>
+                <Stack spacing={2.5}>
+                  <Alert severity="info">
+                    کد تأیید به نشانی <strong>{email}</strong> ارسال شد.
+                  </Alert>
+                  <TextField
+                    label="کد تأیید ۶ رقمی"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="123456"
+                    required
+                    autoComplete="one-time-code"
+                    slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'numeric', maxLength: 6 } }}
+                  />
+                  <Stack direction="row" spacing={1.5}>
+                    <Button
+                      variant="outlined"
+                      onClick={() => setStep(0)}
+                      disabled={isLoading}
+                      fullWidth
+                    >
+                      ویرایش ایمیل
+                    </Button>
+                    <Button type="submit" variant="contained" disabled={isLoading} fullWidth>
+                      {isLoading ? 'در حال بررسی...' : 'تأیید کد'}
+                    </Button>
+                  </Stack>
+                </Stack>
+              </Box>
+            )}
+
+            {step === 2 && !successMsg && (
+              <Box component="form" onSubmit={handleCompleteRegistration} noValidate>
+                <Stack spacing={2.5}>
+                  <FormControl>
+                    <FormLabel>نوع حساب کاربری</FormLabel>
+                    <RadioGroup
+                      row
+                      value={role}
+                      onChange={(e) => setRole(e.target.value as UserRole)}
+                    >
+                      <FormControlLabel value="PATIENT" control={<Radio />} label="بیمار / کاربر عادی" />
+                      <FormControlLabel value="ELDERLY" control={<Radio />} label="کاربر سالمند" />
+                      <FormControlLabel value="DOCTOR" control={<Radio />} label="پزشک" />
+                    </RadioGroup>
+                  </FormControl>
+
+                  <TextField
+                    label="نام و نام خانوادگی"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                  />
+                  <TextField
+                    label="شماره تماس (اختیاری)"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="09123456789"
+                    slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'tel' } }}
+                  />
+                  <TextField
+                    label="رمز عبور (حداقل ۸ کاراکتر)"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    slotProps={{ input: { endAdornment: <InputAdornment position="end" sx={{ mr: 0, ml: 0.5 }}><IconButton aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} onClick={() => setShowPassword((visible) => !visible)} edge="end">{showPassword ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment> } }}
+                  />
+
+                  {role === 'DOCTOR' && (
+                    <>
+                      <TextField
+                        label="شماره نظام پزشکی"
+                        value={medicalLicense}
+                        onChange={(e) => setMedicalLicense(e.target.value)}
+                        required
+                      />
+                      <TextField
+                        label="شناسه تخصص"
+                        type="number"
+                        value={specialtyId}
+                        onChange={(e) => setSpecialtyId(e.target.value)}
+                      />
+                    </>
+                  )}
+
+                  <Button type="submit" variant="contained" size="large" disabled={isLoading}>
+                    {isLoading ? 'در حال ثبت‌نام...' : 'تکمیل ثبت‌نام'}
+                  </Button>
+                </Stack>
+              </Box>
+            )}
+
+            <Divider />
+
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                قبلاً ثبت‌نام کرده‌اید؟
+              </Typography>
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                sx={{ fontWeight: 700 }}
+                onClick={() => onNavigate('login')}
+                underline="hover"
+              >
+                ورود به سامانه
+              </Link>
+            </Stack>
+          </Stack>
+        </CardContent>
+        </Box>
+        <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderRight: '1px solid', borderColor: 'divider' }}>
+          <HealthIllustration />
+          <Typography variant="h5" sx={{ fontWeight: 800, textAlign: 'center', mt: 1 }}>همراه سلامت خود باشید</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 320, mt: 1 }}>با ساخت حساب، یادآورها و خدمات سلامت را در یک فضای امن و ساده دنبال کنید.</Typography>
+        </Box>
+        </Box>
+      </Card>
+    </Box>
+  );
+}
