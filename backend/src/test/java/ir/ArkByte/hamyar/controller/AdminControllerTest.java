@@ -46,7 +46,7 @@ class AdminControllerTest extends WebMvcTestSupport {
     void verifyIsServedToAdmin() throws Exception {
         when(adminService.verify(eq(USER_ID), eq(20L))).thenReturn(pendingDoctor());
 
-        mockMvc.perform(patch("/admin/doctors/20/verify").with(as(RoleName.ADMIN)).with(csrfToken()))
+        mockMvc.perform(patch("/admin/doctors/20/verify").with(as(RoleName.ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.licenseNumber").value("LIC-12345"));
     }
@@ -54,7 +54,7 @@ class AdminControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.7.2 a patient gets 403 AUTH-011")
     void verifyRejectsNonAdmin() throws Exception {
-        mockMvc.perform(patch("/admin/doctors/20/verify").with(as(RoleName.PATIENT)).with(csrfToken()))
+        mockMvc.perform(patch("/admin/doctors/20/verify").with(as(RoleName.PATIENT)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH-011"));
     }
@@ -65,7 +65,7 @@ class AdminControllerTest extends WebMvcTestSupport {
         when(adminService.verify(eq(USER_ID), eq(99L)))
                 .thenThrow(new ResourceNotFoundException("پزشک یافت نشد"));
 
-        mockMvc.perform(patch("/admin/doctors/99/verify").with(as(RoleName.ADMIN)).with(csrfToken()))
+        mockMvc.perform(patch("/admin/doctors/99/verify").with(as(RoleName.ADMIN)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RES-001"));
     }

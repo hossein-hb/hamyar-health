@@ -26,6 +26,7 @@ import java.util.HexFormat;
 import java.util.Optional;
 
 import org.mockito.ArgumentCaptor;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,7 @@ import ir.ArkByte.hamyar.auth.service.AuthService;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.auth.service.JwtRefreshTokenIssuer;
 import ir.ArkByte.hamyar.auth.service.JwtTokenSupport;
+import ir.ArkByte.hamyar.auth.service.RefreshTokenRevoker;
 import ir.ArkByte.hamyar.common.exception.AccountDisabledException;
 import ir.ArkByte.hamyar.common.exception.AccountLockedException;
 import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
@@ -86,6 +88,7 @@ class AuthServiceTest {
     @Mock private AuditService auditService;
     @Mock private AddressService addressService;
     @Mock private AccessTokenStore accessTokenStore;
+    @Mock private RefreshTokenRevoker sessionRevoker;
     @Mock private OtpService otpService;
 
     private JwtAccessTokenIssuer accessTokenIssuer;
@@ -102,7 +105,7 @@ class AuthServiceTest {
         authService = new AuthService(userRepository, roleRepository, userPreferenceRepository,
                 doctorRepository, specialtyRepository, refreshTokenRepository, passwordEncoder,
                 new AuthMapper(new UserMapper()), accessTokenIssuer, refreshTokenIssuer,
-                accessTokenStore, otpService, auditService, addressService,
+                accessTokenStore, sessionRevoker, otpService, auditService, addressService,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(refreshTokenRepository.save(any())).thenAnswer(call -> call.getArgument(0));
     }
@@ -281,8 +284,37 @@ class AuthServiceTest {
     void logoutRejectsUnknownToken() {
         when(refreshTokenRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
 
-        assertThrows(InvalidTokenException.class,
-                () -> authService.logout(1L, new LogoutRequest("unknown-token"), "access-token"));
+                assertThrows(InvalidTokenException.class,
+                                () -> authService.logout(1L, new LogoutRequest("unknown-token"), "access-token"));
+                verify(accessTokenStore, never()).revokeForUser(any(), anyString());
+                verify(accessTokenStore, never()).revokeAllForUser(any());
+        }
+
+        @Test
+        @DisplayName("logout with a refresh token revokes only that refresh and access session")
+        void logoutRevokesOneSession() {
+                User user = TestFixtures.user(1L, RoleName.PATIENT);
+                String raw = refreshTokenIssuer.issue(user, NOW);
+                RefreshToken stored = new RefreshToken(user, sha256(raw), NOW.plus(Duration.ofDays(7)));
+                when(refreshTokenRepository.findByTokenHash(sha256(raw))).thenReturn(Optional.of(stored));
+
+                authService.logout(1L, new LogoutRequest(raw), "access-token");
+
+                assertEquals(NOW, stored.getRevokedAt());
+                verify(refreshTokenRepository).save(stored);
+                verify(accessTokenStore).revokeForUser(1L, "access-token");
+                verify(refreshTokenRepository, never()).revokeAllActiveByUserId(any(), any());
+                verify(accessTokenStore, never()).revokeAllForUser(any());
+        }
+
+        @Test
+        @DisplayName("logout without a refresh token revokes every account session")
+        void logoutWithoutRefreshTokenRevokesAllSessions() {
+                authService.logout(1L, null, "access-token");
+
+                verify(refreshTokenRepository).revokeAllActiveByUserId(1L, NOW);
+                verify(accessTokenStore).revokeAllForUser(1L);
+                verify(accessTokenStore, never()).revokeForUser(any(), anyString());
     }
 
     @Test

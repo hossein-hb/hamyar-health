@@ -7,14 +7,13 @@ import static org.mockito.Mockito.lenient;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 import java.util.Optional;
-import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
@@ -38,6 +37,7 @@ abstract class WebMvcTestSupport {
     protected static final long USER_ID = 1L;
     protected static final Instant NOW = Instant.parse("2026-11-11T09:00:00Z");
     protected static final String TOKEN = "test-token";
+    protected static final String CSRF_TOKEN = "test-csrf-token";
 
     @MockitoBean
     protected JwtAccessTokenIssuer accessTokenIssuer;
@@ -67,33 +67,24 @@ abstract class WebMvcTestSupport {
                         NOW.plusSeconds(900))));
         return request -> {
             request.addHeader("Authorization", "Bearer " + TOKEN);
+            addCsrfToken(request);
             return request;
         };
     }
 
-    /**
-     * Mirrors the /auth/csrf contract with CookieCsrfTokenRepository: send the token in the
-     * XSRF-TOKEN cookie and echo it in the X-XSRF-TOKEN header.
-     */
     protected RequestPostProcessor csrfToken() {
-        String token = UUID.randomUUID().toString();
         return request -> {
-            List<Cookie> cookies = new ArrayList<>();
-            Cookie[] existingCookies = request.getCookies();
-            if (existingCookies != null) {
-                for (Cookie cookie : existingCookies) {
-                    if (!"XSRF-TOKEN".equals(cookie.getName())) {
-                        cookies.add(cookie);
-                    }
-                }
-            }
-
-            Cookie csrfCookie = new Cookie("XSRF-TOKEN", token);
-            csrfCookie.setPath("/");
-            cookies.add(csrfCookie);
-            request.setCookies(cookies.toArray(Cookie[]::new));
-            request.addHeader("X-XSRF-TOKEN", token);
+            addCsrfToken(request);
             return request;
         };
+    }
+
+    private static void addCsrfToken(MockHttpServletRequest request) {
+        request.addHeader("X-XSRF-TOKEN", CSRF_TOKEN);
+        Cookie[] current = request.getCookies();
+        Cookie[] cookies = current == null ? new Cookie[1]
+                : Arrays.copyOf(current, current.length + 1);
+        cookies[cookies.length - 1] = new Cookie("XSRF-TOKEN", CSRF_TOKEN);
+        request.setCookies(cookies);
     }
 }

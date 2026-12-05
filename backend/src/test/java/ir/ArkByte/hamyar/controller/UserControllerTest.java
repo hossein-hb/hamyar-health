@@ -58,7 +58,7 @@ class UserControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("2.1.6 an invalid body maps to 422 VAL-010")
     void invalidProfileUpdateIsRejected() throws Exception {
-        mockMvc.perform(put("/users/me").with(as(RoleName.PATIENT)).with(csrfToken())
+        mockMvc.perform(put("/users/me").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"\",\"phone\":\"123\"}"))
                 .andExpect(status().isUnprocessableContent())
@@ -68,7 +68,7 @@ class UserControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.1.2 changing the password returns 204")
     void passwordChangeReturnsNoContent() throws Exception {
-        mockMvc.perform(put("/users/me/password").with(as(RoleName.PATIENT)).with(csrfToken())
+        mockMvc.perform(put("/users/me/password").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPassword\":\"Secret1234\",\"newPassword\":\"Secret5678\"}"))
                 .andExpect(status().isNoContent());
@@ -77,7 +77,7 @@ class UserControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.1.3 deleting the account returns 204 and delegates the caller id")
     void deleteAccountReturnsNoContent() throws Exception {
-        mockMvc.perform(delete("/users/me").with(as(RoleName.PATIENT)).with(csrfToken()))
+        mockMvc.perform(delete("/users/me").with(as(RoleName.PATIENT)))
                 .andExpect(status().isNoContent());
 
         org.mockito.Mockito.verify(userService).deleteAccount(anyLong());

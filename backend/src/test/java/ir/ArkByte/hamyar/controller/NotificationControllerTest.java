@@ -55,7 +55,7 @@ class NotificationControllerTest extends WebMvcTestSupport {
     void markReadIsDelegated() throws Exception {
         when(notificationService.markRead(USER_ID, 7L)).thenReturn(null);
 
-        mockMvc.perform(patch("/notifications/7/read").with(as(RoleName.PATIENT)).with(csrfToken()))
+        mockMvc.perform(patch("/notifications/7/read").with(as(RoleName.PATIENT)))
                 .andExpect(status().isOk());
         verify(notificationService).markRead(USER_ID, 7L);
     }
@@ -66,7 +66,7 @@ class NotificationControllerTest extends WebMvcTestSupport {
         when(notificationService.markRead(USER_ID, 99L))
                 .thenThrow(new ResourceNotFoundException("اعلان یافت نشد"));
 
-        mockMvc.perform(patch("/notifications/99/read").with(as(RoleName.PATIENT)).with(csrfToken()))
+        mockMvc.perform(patch("/notifications/99/read").with(as(RoleName.PATIENT)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RES-001"));
     }
@@ -74,7 +74,7 @@ class NotificationControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.3.3 read-all returns 204")
     void readAllReturnsNoContent() throws Exception {
-        mockMvc.perform(post("/notifications/read-all").with(as(RoleName.PATIENT)).with(csrfToken()))
+        mockMvc.perform(post("/notifications/read-all").with(as(RoleName.PATIENT)))
                 .andExpect(status().isNoContent());
         verify(notificationService).markAllRead(USER_ID);
     }

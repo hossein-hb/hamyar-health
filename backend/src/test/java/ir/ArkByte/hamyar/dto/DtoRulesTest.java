@@ -1,3 +1,4 @@
+
 package ir.ArkByte.hamyar.dto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,20 +51,26 @@ class DtoRulesTest {
     @Test
     void everyDtoRecordIsNamedRequestResponseOrParams() {
         List<Class<?>> records = dtoRecords();
+
         assertTrue(records.size() >= 60,
                 "expected the complete DTO layer, found only " + records.size() + " records");
+
         for (Class<?> record : records) {
-            // Nested records model values inside a top-level request/response DTO, not endpoint DTO names.
+            // Nested records مثل Turn بخشی از DTO والد هستند.
             if (record.getEnclosingClass() != null) {
                 continue;
             }
-            if (record.getName().equals("ir.ArkByte.hamyar.assistant.api.dto.AssistantReply")) {
-                // AssistantReply is the established assistant response DTO name.
-                continue;
-            }
+
             String name = record.getSimpleName();
-            assertTrue(name.endsWith("Request") || name.endsWith("Response") || name.endsWith("Params"),
-                    name + " must end with Request, Response or Params");
+
+            // AssistantReply نام معتبر DTO در ماژول Assistant است.
+            assertTrue(
+                    name.endsWith("Request")
+                            || name.endsWith("Response")
+                            || name.endsWith("Params")
+                            || name.equals("AssistantReply"),
+                    name + " must end with Request, Response or Params"
+            );
         }
     }
 
@@ -73,10 +80,12 @@ class DtoRulesTest {
             if (!record.getSimpleName().endsWith("Response")) {
                 continue;
             }
+
             for (RecordComponent component : record.getRecordComponents()) {
                 String name = component.getName();
                 assertFalse(FORBIDDEN_RESPONSE_COMPONENTS.contains(name),
                         record.getSimpleName() + " exposes " + name);
+
                 Set<String> allowedIn = RESTRICTED_COMPONENTS.get(name);
                 if (allowedIn != null) {
                     assertTrue(allowedIn.contains(record.getSimpleName()),
@@ -92,6 +101,7 @@ class DtoRulesTest {
             if (!record.getSimpleName().endsWith("Response")) {
                 continue;
             }
+
             for (RecordComponent component : record.getRecordComponents()) {
                 for (Annotation annotation : component.getAnnotations()) {
                     assertFalse(annotation.annotationType().getName().startsWith("jakarta.validation"),
@@ -108,11 +118,14 @@ class DtoRulesTest {
             if (!record.getSimpleName().endsWith("Request")) {
                 continue;
             }
+
             for (RecordComponent component : record.getRecordComponents()) {
                 String name = component.getName();
+
                 // AdminUpdateUserStatusRequest.isActive is the documented admin control of API 3.7.4.
                 boolean documentedAdminFlag = record.getSimpleName().equals("AdminUpdateUserStatusRequest")
                         && name.equals("isActive");
+
                 assertFalse(FORBIDDEN_REQUEST_COMPONENTS.contains(name) && !documentedAdminFlag,
                         record.getSimpleName() + " accepts " + name + " from the client");
             }
@@ -125,6 +138,7 @@ class DtoRulesTest {
             for (RecordComponent component : record.getRecordComponents()) {
                 Class<?> type = component.getType();
                 String where = record.getSimpleName() + "." + component.getName();
+
                 assertNotEquals(Object.class, type, where + " must not be Object");
                 assertNotEquals(Double.class, type, where + " must not be Double");
                 assertNotEquals(double.class, type, where + " must not be double");
@@ -132,7 +146,8 @@ class DtoRulesTest {
 
                 if (Collection.class.isAssignableFrom(type)) {
                     Type generic = component.getGenericType();
-                    assertTrue(generic instanceof ParameterizedType, where + " must not be a raw collection");
+                    assertTrue(generic instanceof ParameterizedType,
+                            where + " must not be a raw collection");
                 }
 
                 if (component.isAnnotationPresent(Size.class)) {
@@ -148,12 +163,15 @@ class DtoRulesTest {
         scanner.addIncludeFilter((metadataReader, factory) -> true);
 
         List<Class<?>> records = new ArrayList<>();
+
         for (var candidate : scanner.findCandidateComponents(BASE_PACKAGE)) {
             String className = candidate.getBeanClassName();
             String packageName = className.substring(0, className.lastIndexOf('.'));
+
             if (!packageName.startsWith(BASE_PACKAGE + ".common") && !packageName.contains(".api.dto")) {
                 continue;
             }
+
             try {
                 Class<?> type = Class.forName(className);
                 if (type.isRecord()) {
@@ -163,6 +181,7 @@ class DtoRulesTest {
                 throw new IllegalStateException(e);
             }
         }
+
         return records;
     }
 }

@@ -1,9 +1,12 @@
 package ir.ArkByte.hamyar.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,12 +20,15 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import ir.ArkByte.hamyar.auth.api.AuthController;
 import ir.ArkByte.hamyar.auth.api.dto.OtpTokenResponse;
 import ir.ArkByte.hamyar.auth.service.AuthCookieService;
 import ir.ArkByte.hamyar.auth.service.AuthService;
+import com.jayway.jsonpath.JsonPath;
+import jakarta.servlet.http.Cookie;
 
 /**
  * CORS contract of the API: only the origins named by {@code hamyar.cors.allowed-origin} (plus the
@@ -49,7 +55,9 @@ class SecurityCorsTest extends WebMvcTestSupport {
         mockMvc.perform(preflight(LOCALHOST_ORIGIN))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, LOCALHOST_ORIGIN))
-                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                    org.hamcrest.Matchers.containsStringIgnoringCase("X-XSRF-TOKEN")));
     }
 
     @Test
@@ -81,11 +89,51 @@ class SecurityCorsTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.token").value("request-token"));
     }
 
+        @Test
+        @DisplayName("a public state-changing request succeeds with the issued CSRF cookie and header")
+        void validCsrfTokenAllowsPublicAuthMutation() throws Exception {
+        when(authService.sendRegistrationCode(any()))
+            .thenReturn(new OtpTokenResponse("request-token", "code sent"));
+        MvcResult tokenResponse = mockMvc.perform(get("/auth/csrf"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.token").isNotEmpty())
+            .andReturn();
+        String token = JsonPath.read(tokenResponse.getResponse().getContentAsString(), "$.token");
+        Cookie cookie = tokenResponse.getResponse().getCookie("XSRF-TOKEN");
+
+        mockMvc.perform(post(SEND_CODE).cookie(cookie).header("X-XSRF-TOKEN", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"ali@example.com\"}"))
+            .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("a public state-changing request with a missing CSRF token is rejected")
+        void missingCsrfTokenBlocksPublicAuthMutation() throws Exception {
+        mockMvc.perform(post(SEND_CODE).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"ali@example.com\"}"))
+            .andExpect(status().isForbidden());
+
+        verify(authService, never()).sendRegistrationCode(any());
+        }
+
+    @Test
+    @DisplayName("a public state-changing request with a mismatched CSRF token is rejected")
+    void mismatchedCsrfTokenBlocksPublicAuthMutation() throws Exception {
+        mockMvc.perform(post(SEND_CODE).cookie(new Cookie("XSRF-TOKEN", "cookie-token"))
+                        .header("X-XSRF-TOKEN", "different-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ali@example.com\"}"))
+                .andExpect(status().isForbidden());
+
+        verify(authService, never()).sendRegistrationCode(any());
+    }
+
     @Test
     @DisplayName("a real request from a foreign origin is rejected")
     void requestFromForeignOriginIsRejected() throws Exception {
         mockMvc.perform(post("/auth/login").header(HttpHeaders.ORIGIN, FOREIGN_ORIGIN)
-                        .with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"ali@example.com\",\"password\":\"Secret1234\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
@@ -96,6 +144,6 @@ class SecurityCorsTest extends WebMvcTestSupport {
         return options(SEND_CODE)
                 .header(HttpHeaders.ORIGIN, origin)
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
-                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "content-type");
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "content-type,x-xsrf-token");
     }
 }
