@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -63,7 +64,7 @@ class AuthControllerTest extends WebMvcTestSupport {
         when(authService.sendRegistrationCode(any()))
                 .thenReturn(new OtpTokenResponse("request-token", "code sent"));
 
-        mockMvc.perform(post("/auth/register/send-code").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/auth/register/send-code").with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"ali@example.com\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").value("request-token"));
@@ -75,7 +76,7 @@ class AuthControllerTest extends WebMvcTestSupport {
         when(authService.verifyRegistrationCode(any()))
                 .thenReturn(new OtpTokenResponse("signup-token", "verified"));
 
-        mockMvc.perform(post("/auth/register/verify-code").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/auth/register/verify-code").with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"ali@example.com","code":"123456",
                                  "requestToken":"request-token"}
@@ -89,7 +90,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     void registerReturnsCreated() throws Exception {
         when(authService.register(any())).thenReturn(tokens());
 
-        mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+        mockMvc.perform(post("/auth/register").with(csrfToken()).contentType(MediaType.APPLICATION_JSON).content("""
                         {"email":"ali@example.com","password":"Secret1234","fullName":"علی رضایی",
                          "nationalId":"0012345678","phone":"09121234567","role":"PATIENT",
                          "signupToken":"signup-token"}
@@ -111,7 +112,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     void doctorRegistrationReturnsMessage() throws Exception {
         when(authService.registerDoctor(any())).thenReturn(new MessageResponse("pending"));
 
-        mockMvc.perform(post("/auth/doctor/register").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/auth/doctor/register").with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"doctor@example.com","password":"Secret1234",
                                  "fullName":"دکتر مریم احمدی","nationalId":"0012345678",
@@ -127,7 +128,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     void loginReturnsTokens() throws Exception {
         when(authService.login(any())).thenReturn(tokens());
 
-        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/auth/login").with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"ali@example.com\",\"password\":\"Secret1234\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").doesNotExist())
@@ -146,7 +147,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     void refreshAcceptsTheCookie() throws Exception {
         when(authService.refresh(any())).thenReturn(tokens());
 
-        mockMvc.perform(post("/auth/refresh")
+        mockMvc.perform(post("/auth/refresh").with(csrfToken())
                         .cookie(new Cookie(AuthCookieService.REFRESH_COOKIE, "refresh")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").doesNotExist())
@@ -159,7 +160,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("2.1.3 refresh without a body or cookie is 401 AUTH-002")
     void refreshWithoutTokenIsRejected() throws Exception {
-        mockMvc.perform(post("/auth/refresh")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/auth/refresh").with(csrfToken())).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -168,7 +169,7 @@ class AuthControllerTest extends WebMvcTestSupport {
         when(authService.login(any())).thenThrow(new AccountLockedException(
                 Instant.parse("2026-11-11T09:15:00Z")));
 
-        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/auth/login").with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"ali@example.com\",\"password\":\"Secret1234\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH-003"));
@@ -177,7 +178,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("field validation maps to 422 VAL-010")
     void invalidLoginBodyIsRejected() throws Exception {
-        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mockMvc.perform(post("/auth/login").with(csrfToken()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("VAL-010"))
                 .andExpect(jsonPath("$.message").exists());
@@ -186,7 +187,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("2.1.4 logout without a token is 401 AUTH-002 and touches no cookie")
     void logoutRequiresAuthentication() throws Exception {
-        mockMvc.perform(post("/auth/logout"))
+        mockMvc.perform(post("/auth/logout").with(csrfToken()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH-002"))
                 .andExpect(header().doesNotExist("Set-Cookie"));
@@ -195,7 +196,7 @@ class AuthControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("2.1.4 a successful logout returns 204 and expires both cookies")
     void logoutReturnsNoContent() throws Exception {
-        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT))
+        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"r\"}"))
                 .andExpect(status().isNoContent())
                 .andExpect(header().doesNotExist("Content-Type"))
@@ -209,9 +210,9 @@ class AuthControllerTest extends WebMvcTestSupport {
     @DisplayName("2.1.4 a rejected refresh token still expires both cookies on the 401")
     void rejectedLogoutStillExpiresTheCookies() throws Exception {
         doThrow(new InvalidTokenException("توکن تازه‌سازی معتبر یا متعلق به این حساب نیست"))
-                .when(authService).logout(eq(USER_ID), any(LogoutRequest.class));
+                .when(authService).logout(eq(USER_ID), any(LogoutRequest.class), anyString());
 
-        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT))
+        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\":\"stale\"}"))
                 .andExpect(status().isUnauthorized())
@@ -223,15 +224,16 @@ class AuthControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.fieldErrors").isEmpty())
                 .andReturn();
 
-        assertThat(setCookies(result)).hasSize(2)
+        assertThat(authCookies(result)).hasSize(2)
                 .allSatisfy(cookie -> assertThat(cookie).contains("Max-Age=0"));
-        verify(authService).logout(USER_ID, new LogoutRequest("stale"));
+
+        verify(authService).logout(eq(USER_ID), eq(new LogoutRequest("stale")), anyString());
     }
 
     @Test
     @DisplayName("2.1.4 the cleared cookies keep the configured policy")
     void clearedCookiesKeepTheConfiguredPolicy() throws Exception {
-        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT))
+        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT)).with(csrfToken())
                         .cookie(new Cookie(AuthCookieService.REFRESH_COOKIE, "r")))
                 .andExpect(status().isNoContent())
                 .andReturn();
@@ -255,7 +257,7 @@ class AuthControllerTest extends WebMvcTestSupport {
                 new JwtAccessTokenIssuer.TokenClaims(USER_ID, RoleName.PATIENT,
                         NOW.plusSeconds(900))));
 
-        mockMvc.perform(post("/auth/logout")
+        mockMvc.perform(post("/auth/logout").with(csrfToken())
                         .cookie(new Cookie(AuthCookieService.ACCESS_COOKIE, "cookie-token")))
                 .andExpect(status().isNoContent());
     }
@@ -263,18 +265,26 @@ class AuthControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("2.1.4 logout expires the cookies and revokes the cookie token")
     void logoutReadsTheCookieAndClearsIt() throws Exception {
-        mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT)).with(csrfToken())
                         .cookie(new Cookie(AuthCookieService.REFRESH_COOKIE, "r")))
                 .andExpect(status().isNoContent())
                 .andExpect(header().stringValues("Set-Cookie",
                         hasItem(containsString("hamyar_access_token="))))
                 .andExpect(header().stringValues("Set-Cookie", hasItem(containsString("Max-Age=0"))));
 
-        verify(authService).logout(USER_ID, new LogoutRequest("r"));
+        verify(authService).logout(eq(USER_ID), eq(new LogoutRequest("r")), anyString());
     }
 
     /** The {@code Set-Cookie} headers of a response, one per cookie. */
     private static List<String> setCookies(MvcResult result) {
         return result.getResponse().getHeaders("Set-Cookie");
+    }
+
+    /** Auth-cookie assertions should not count the independent CSRF cookie. */
+    private static List<String> authCookies(MvcResult result) {
+        return setCookies(result).stream()
+                .filter(cookie -> cookie.startsWith(AuthCookieService.ACCESS_COOKIE + "=")
+                        || cookie.startsWith(AuthCookieService.REFRESH_COOKIE + "="))
+                .toList();
     }
 }

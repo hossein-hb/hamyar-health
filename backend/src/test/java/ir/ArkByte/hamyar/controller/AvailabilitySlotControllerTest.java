@@ -59,7 +59,7 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
     void createSlotReturnsCreated() throws Exception {
         when(slotService.create(eq(USER_ID), any())).thenReturn(slot());
 
-        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.DOCTOR))
+        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.DOCTOR)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content(body()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(5))
@@ -69,7 +69,7 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.4.9 publishing is DOCTOR-only: a patient gets 403 AUTH-011")
     void patientCannotPublishSlots() throws Exception {
-        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content(body()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH-011"));
@@ -78,7 +78,7 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.4.9 an incomplete slot body is 422")
     void invalidSlotBodyIsRejected() throws Exception {
-        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.DOCTOR))
+        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.DOCTOR)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("VAL-010"));
@@ -87,8 +87,8 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.4.9 an anonymous publish is 401")
     void anonymousPublishIsRejected() throws Exception {
-        mockMvc.perform(post("/doctors/me/slots").contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+        mockMvc.perform(post("/doctors/me/slots").with(csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -123,7 +123,7 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
         org.mockito.Mockito.doThrow(ConflictException.invalidState("این بازه دارای نوبت است"))
                 .when(slotService).delete(USER_ID, 5L);
 
-        mockMvc.perform(delete("/doctors/me/slots/5").with(as(RoleName.DOCTOR)))
+        mockMvc.perform(delete("/doctors/me/slots/5").with(as(RoleName.DOCTOR)).with(csrfToken()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("BIZ-004"));
     }

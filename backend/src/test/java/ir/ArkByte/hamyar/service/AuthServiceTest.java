@@ -26,7 +26,6 @@ import java.util.HexFormat;
 import java.util.Optional;
 
 import org.mockito.ArgumentCaptor;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -283,7 +282,7 @@ class AuthServiceTest {
         when(refreshTokenRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
 
         assertThrows(InvalidTokenException.class,
-                () -> authService.logout(1L, new LogoutRequest("unknown-token")));
+                () -> authService.logout(1L, new LogoutRequest("unknown-token"), "access-token"));
     }
 
     @Test

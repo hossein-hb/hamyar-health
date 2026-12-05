@@ -75,7 +75,7 @@ class SecurityCorsTest extends WebMvcTestSupport {
         when(authService.sendRegistrationCode(any()))
                 .thenReturn(new OtpTokenResponse("request-token", "code sent"));
 
-        mockMvc.perform(post(SEND_CODE).contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post(SEND_CODE).with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"ali@example.com\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").value("request-token"));
@@ -85,7 +85,7 @@ class SecurityCorsTest extends WebMvcTestSupport {
     @DisplayName("a real request from a foreign origin is rejected")
     void requestFromForeignOriginIsRejected() throws Exception {
         mockMvc.perform(post("/auth/login").header(HttpHeaders.ORIGIN, FOREIGN_ORIGIN)
-                        .contentType(MediaType.APPLICATION_JSON)
+                        .with(csrfToken()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"ali@example.com\",\"password\":\"Secret1234\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));

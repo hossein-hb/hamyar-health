@@ -48,7 +48,7 @@ class AssessmentControllerTest extends WebMvcTestSupport {
                 Instant.parse("2026-12-03T20:00:00Z"));
         when(assessmentService.create(eq(USER_ID), any())).thenReturn(response);
 
-        mockMvc.perform(post("/assessments").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/assessments").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"درد قفسه سینه دارم\"}"))
                 .andExpect(status().isCreated())
@@ -62,7 +62,7 @@ class AssessmentControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("4.1.1 an empty text is 422 VAL-010")
     void emptyTextIsRejected() throws Exception {
-        mockMvc.perform(post("/assessments").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/assessments").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"text\":\"\"}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("VAL-010"));
@@ -77,7 +77,8 @@ class AssessmentControllerTest extends WebMvcTestSupport {
                 .thenThrow(new IntegrationUnavailableException(
                         "سرویس تبدیل گفتار به متن پیکربندی نشده است"));
 
-        mockMvc.perform(multipart("/assessments/voice").file(audio).with(as(RoleName.PATIENT)))
+        mockMvc.perform(multipart("/assessments/voice").file(audio).with(as(RoleName.PATIENT))
+                                .with(csrfToken()))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("SRV-002"));
     }
@@ -88,7 +89,7 @@ class AssessmentControllerTest extends WebMvcTestSupport {
         when(assessmentService.feedback(eq(USER_ID), eq(77L), any()))
                 .thenThrow(ConflictException.invalidState("قبلاً بازخورد ثبت شده است"));
 
-        mockMvc.perform(post("/assessments/77/feedback").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/assessments/77/feedback").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"rating\":4}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("BIZ-004"));

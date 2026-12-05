@@ -7,7 +7,10 @@ import static org.mockito.Mockito.lenient;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.context.annotation.Import;
@@ -19,6 +22,7 @@ import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.common.security.ActiveUserDirectory;
 import ir.ArkByte.hamyar.common.security.SecurityConfig;
 import ir.ArkByte.hamyar.user.domain.RoleName;
+import jakarta.servlet.http.Cookie;
 
 /**
  * Shared setup of the controller slices: the real security chain, with only the token codec and the
@@ -63,6 +67,32 @@ abstract class WebMvcTestSupport {
                         NOW.plusSeconds(900))));
         return request -> {
             request.addHeader("Authorization", "Bearer " + TOKEN);
+            return request;
+        };
+    }
+
+    /**
+     * Mirrors the /auth/csrf contract with CookieCsrfTokenRepository: send the token in the
+     * XSRF-TOKEN cookie and echo it in the X-XSRF-TOKEN header.
+     */
+    protected RequestPostProcessor csrfToken() {
+        String token = UUID.randomUUID().toString();
+        return request -> {
+            List<Cookie> cookies = new ArrayList<>();
+            Cookie[] existingCookies = request.getCookies();
+            if (existingCookies != null) {
+                for (Cookie cookie : existingCookies) {
+                    if (!"XSRF-TOKEN".equals(cookie.getName())) {
+                        cookies.add(cookie);
+                    }
+                }
+            }
+
+            Cookie csrfCookie = new Cookie("XSRF-TOKEN", token);
+            csrfCookie.setPath("/");
+            cookies.add(csrfCookie);
+            request.setCookies(cookies.toArray(Cookie[]::new));
+            request.addHeader("X-XSRF-TOKEN", token);
             return request;
         };
     }
