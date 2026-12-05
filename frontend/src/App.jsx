@@ -13,6 +13,7 @@ import PasswordResetPage from './features/auth/PasswordResetPage';
 import PatientDashboardPage from './features/patient/PatientDashboardPage';
 import MySchedulePage from './features/patient/MySchedulePage';
 import RemindersPage from './features/reminders/RemindersPage';
+import ApiExplorerPage from './features/api/ApiExplorerPage';
 import DoctorBookingPage from './features/appointments/DoctorBookingPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
@@ -34,7 +35,8 @@ const protectedScreens = new Set([
   'initial-assessment',
   'assessment-result',
   'settings',
-  'accessibility-guidelines'
+  'accessibility-guidelines',
+  'api-explorer'
 ]);
 
 const paths = {
@@ -53,7 +55,8 @@ const paths = {
   'initial-assessment': '/assessment',
   'assessment-result': '/assessment/result',
   settings: '/settings',
-  'accessibility-guidelines': '/accessibility'
+  'accessibility-guidelines': '/accessibility',
+  'api-explorer': '/api-explorer'
 };
 
 const patientAllowedScreens = new Set([
@@ -66,7 +69,8 @@ const patientAllowedScreens = new Set([
   'initial-assessment',
   'assessment-result',
   'settings',
-  'accessibility-guidelines'
+  'accessibility-guidelines',
+  'api-explorer'
 ]);
 
 const doctorAllowedScreens = new Set([
@@ -74,13 +78,15 @@ const doctorAllowedScreens = new Set([
   'doctor-availability',
   'reminders-list',
   'settings',
-  'accessibility-guidelines'
+  'accessibility-guidelines',
+  'api-explorer'
 ]);
 
 const adminAllowedScreens = new Set([
   'admin-dashboard',
   'settings',
-  'accessibility-guidelines'
+  'accessibility-guidelines',
+  'api-explorer'
 ]);
 
 const screenForPath = (pathname) =>
@@ -335,6 +341,8 @@ export default function App() {
         );
       case 'accessibility-guidelines':
         return <AccessibilityPage />;
+      case 'api-explorer':
+        return <ApiExplorerPage />;
       default:
         return <Box sx={{ p: 4, textAlign: 'center' }}>صفحه موردنظر پیدا نشد.</Box>;
     }

@@ -32,7 +32,8 @@ import {
   Login as LoginIcon,
   Person as PersonIcon,
   EventAvailable as AvailabilityIcon,
-  NotificationsActive as ReminderIcon
+  NotificationsActive as ReminderIcon,
+  Api as ApiIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 
@@ -91,7 +92,8 @@ export function AppShell({
 
   const generalNavItems: NavItem[] = [
     { id: 'settings', label: 'تنظیمات حساب', icon: <SettingsIcon /> },
-    { id: 'accessibility-guidelines', label: 'راهنمای دسترسی‌پذیری', icon: <AccessibilityIcon /> }
+    { id: 'accessibility-guidelines', label: 'راهنمای دسترسی‌پذیری', icon: <AccessibilityIcon /> },
+    { id: 'api-explorer', label: 'فهرست APIها', icon: <ApiIcon /> }
   ];
 
   const mainNavItems =
