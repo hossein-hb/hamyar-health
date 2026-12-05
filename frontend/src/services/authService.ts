@@ -429,6 +429,11 @@ class AuthService {
     }
 
     const isDoctor = data.role === 'DOCTOR';
+    if (isDoctor && (!Number.isInteger(data.specialtyId) || Number(data.specialtyId) <= 0)) {
+      throw this.createApiError(422, 'VAL-010', 'لطفاً تخصص پزشکی را از فهرست انتخاب کنید.', [
+        { field: 'specialtyId', message: 'تخصص پزشکی الزامی است.' }
+      ]);
+    }
     const endpoint = isDoctor ? '/auth/doctor/register' : '/auth/register';
 
     const payload: any = {
@@ -442,7 +447,7 @@ class AuthService {
     };
 
     if (isDoctor) {
-      payload.specialtyId = data.specialtyId || 1;
+      payload.specialtyId = data.specialtyId;
       payload.licenseNumber = data.licenseNumber || data.medicalLicense || '12345';
     } else {
       payload.role = data.role;
@@ -507,7 +512,7 @@ class AuthService {
       phone: data.phone?.trim() || undefined,
       birthDate: data.birthDate?.trim() || undefined,
       medicalLicense: data.role === 'DOCTOR' ? (data.licenseNumber || data.medicalLicense) : undefined,
-      specialtyId: data.role === 'DOCTOR' ? (data.specialtyId || 1) : undefined,
+      specialtyId: data.role === 'DOCTOR' ? data.specialtyId : undefined,
       createdAt: new Date().toISOString()
     };
 

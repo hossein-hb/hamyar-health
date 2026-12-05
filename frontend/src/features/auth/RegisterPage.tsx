@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { IconButton, InputAdornment } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
 import {
@@ -12,6 +12,7 @@ import {
   FormControlLabel,
   FormLabel,
   Link,
+  MenuItem,
   Radio,
   RadioGroup,
   Stack,
@@ -22,6 +23,7 @@ import {
   Typography
 } from '@mui/material';
 import { authService } from '../../services/authService';
+import { appointmentService, Specialty } from '../../services/appointmentService';
 import { UserRole } from '../../types/auth';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import HealthIllustration from './components/HealthIllustration';
@@ -43,7 +45,10 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<UserRole>('PATIENT');
   const [medicalLicense, setMedicalLicense] = useState('');
-  const [specialtyId, setSpecialtyId] = useState('1');
+  const [specialties, setSpecialties] = useState<Specialty[]>([]);
+  const [specialtyName, setSpecialtyName] = useState('');
+  const [specialtiesLoading, setSpecialtiesLoading] = useState(false);
+  const [specialtiesError, setSpecialtiesError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -51,6 +56,28 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
 
   const [signupToken, setSignupToken] = useState('');
   const [nationalId, setNationalId] = useState('');
+
+  const loadSpecialties = useCallback(async () => {
+    setSpecialtiesLoading(true);
+    setSpecialtiesError('');
+    try {
+      const availableSpecialties = await appointmentService.getSpecialties();
+      setSpecialties(availableSpecialties);
+      setSpecialtyName((current) =>
+        availableSpecialties.some((specialty) => specialty.name === current) ? current : ''
+      );
+    } catch (err: unknown) {
+      setSpecialties([]);
+      setSpecialtyName('');
+      setSpecialtiesError(extractErrorMessage(err, 'دریافت فهرست تخصص‌ها ناموفق بود.'));
+    } finally {
+      setSpecialtiesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (role === 'DOCTOR') void loadSpecialties();
+  }, [role, loadSpecialties]);
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,6 +138,12 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
     if (role === 'DOCTOR' && !medicalLicense.trim()) {
       nextFieldErrors.licenseNumber = 'شماره نظام پزشکی برای ثبت‌نام پزشک الزامی است.';
     }
+    const selectedSpecialty = specialties.find((specialty) => specialty.name === specialtyName);
+    if (role === 'DOCTOR' && !selectedSpecialty) {
+      nextFieldErrors.specialtyName = specialties.length
+        ? 'لطفاً تخصص پزشکی را انتخاب کنید.'
+        : 'تا زمان بارگذاری فهرست تخصص‌ها، ثبت‌نام پزشک امکان‌پذیر نیست.';
+    }
 
     if (Object.keys(nextFieldErrors).length > 0) {
       setFieldErrors(nextFieldErrors);
@@ -131,7 +164,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
         signupToken,
         role: backendRole,
         medicalLicense: backendRole === 'DOCTOR' ? medicalLicense.trim() : undefined,
-        specialtyId: backendRole === 'DOCTOR' ? Number(specialtyId) || 1 : undefined
+        specialtyId: backendRole === 'DOCTOR' ? selectedSpecialty?.id : undefined
       });
       if (backendRole === 'DOCTOR' || res.pendingVerification) {
         setSuccessMsg(
@@ -320,15 +353,46 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                         helperText={fieldErrors.licenseNumber}
                       />
                       <TextField
-                        label="شناسه تخصص"
-                        type="number"
-                        value={specialtyId}
-                        onChange={(e) => setSpecialtyId(e.target.value)}
-                      />
+                        select
+                        label="تخصص پزشکی"
+                        value={specialtyName}
+                        onChange={(e) => {
+                          setSpecialtyName(e.target.value);
+                          if (fieldErrors.specialtyName) {
+                            setFieldErrors((previous) => ({ ...previous, specialtyName: '' }));
+                          }
+                        }}
+                        required
+                        disabled={specialtiesLoading || specialties.length === 0}
+                        error={Boolean(fieldErrors.specialtyName || specialtiesError)}
+                        helperText={fieldErrors.specialtyName || specialtiesError || (
+                          specialtiesLoading
+                            ? 'در حال دریافت فهرست تخصص‌ها…'
+                            : specialties.length === 0
+                              ? 'در حال حاضر تخصصی برای انتخاب در سامانه ثبت نشده است.'
+                              : 'تخصص خود را از فهرست انتخاب کنید.'
+                        )}
+                      >
+                        {specialties.map((specialty) => (
+                          <MenuItem key={specialty.id} value={specialty.name}>
+                            {specialty.name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      {!specialtiesLoading && (specialtiesError || specialties.length === 0) && (
+                        <Button type="button" variant="text" size="small" onClick={() => void loadSpecialties()}>
+                          تلاش دوباره برای دریافت تخصص‌ها
+                        </Button>
+                      )}
                     </>
                   )}
 
-                  <Button type="submit" variant="contained" size="large" disabled={isLoading}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    disabled={isLoading || (role === 'DOCTOR' && !specialties.some((specialty) => specialty.name === specialtyName))}
+                  >
                     {isLoading ? 'در حال ثبت‌نام...' : 'تکمیل ثبت‌نام'}
                   </Button>
                 </Stack>
