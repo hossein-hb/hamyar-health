@@ -1,4 +1,5 @@
-name: hamyar
+
+name: hamyar-hibernate
 
 services:
   db:
@@ -35,7 +36,7 @@ services:
     image: ghcr.io/axllent/mailpit:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:18025:8025"
 
   backend:
     build:
@@ -54,7 +55,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/hamyar
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-hamyar_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      HAMYAR_CORS_ALLOWED_ORIGIN: ${HAMYAR_CORS_ALLOWED_ORIGIN:-http://localhost:3000}
+      HAMYAR_CORS_ALLOWED_ORIGIN: ${HAMYAR_CORS_ALLOWED_ORIGIN:-http://localhost:13000}
       HAMYAR_AUTH_JWT_SECRET: ${HAMYAR_AUTH_JWT_SECRET:?Set HAMYAR_AUTH_JWT_SECRET in .env}
       REDIS_HOST: redis
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -78,7 +79,7 @@ services:
       retries: 12
       start_period: 60s
     ports:
-      - "8080:8080"
+      - "18080:8080"
 
   frontend:
     build:
@@ -89,7 +90,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "13000:80"
 
 volumes:
   postgres_data:
