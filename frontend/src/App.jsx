@@ -11,8 +11,8 @@ import LoginPage from './features/auth/LoginPage';
 import RegisterPage from './features/auth/RegisterPage';
 import PasswordResetPage from './features/auth/PasswordResetPage';
 import PatientDashboardPage from './features/patient/PatientDashboardPage';
-import SeniorDashboardPage from './features/patient/SeniorDashboardPage';
 import MySchedulePage from './features/patient/MySchedulePage';
+import RemindersPage from './features/reminders/RemindersPage';
 import DoctorBookingPage from './features/appointments/DoctorBookingPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
@@ -23,8 +23,8 @@ import AccessibilityPage from './features/accessibility/AccessibilityPage';
 
 const protectedScreens = new Set([
   'patient-dashboard',
-  'senior-dashboard',
   'my-schedule',
+  'reminders-list',
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
@@ -42,8 +42,8 @@ const paths = {
   register: '/register',
   'reset-password': '/reset-password',
   'patient-dashboard': '/dashboard',
-  'senior-dashboard': '/senior',
   'my-schedule': '/schedule',
+  'reminders-list': '/reminders',
   'doctors-list': '/doctors',
   'appointment-booking': '/appointments/book',
   'appointment-summary': '/appointments/summary',
@@ -58,8 +58,8 @@ const paths = {
 
 const patientAllowedScreens = new Set([
   'patient-dashboard',
-  'senior-dashboard',
   'my-schedule',
+  'reminders-list',
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
@@ -72,6 +72,7 @@ const patientAllowedScreens = new Set([
 const doctorAllowedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
+  'reminders-list',
   'settings',
   'accessibility-guidelines'
 ]);
@@ -188,9 +189,8 @@ export default function App() {
     if (!currentUser) return 'login';
     if (currentUser.role === 'DOCTOR') return 'doctor-dashboard';
     if (currentUser.role === 'ADMIN') return 'admin-dashboard';
-    if (preferences.simpleMode) return 'senior-dashboard';
     return 'patient-dashboard';
-  }, [currentUser, preferences.simpleMode]);
+  }, [currentUser]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -217,12 +217,6 @@ export default function App() {
       !patientAllowedScreens.has(activeScreen)
     ) {
       navigate(defaultHomeForUser);
-    } else if (
-      currentUser.role === 'PATIENT' &&
-      preferences.simpleMode &&
-      activeScreen === 'patient-dashboard'
-    ) {
-      navigate('senior-dashboard');
     }
   }, [
     authReady,
@@ -252,11 +246,6 @@ export default function App() {
     setPreferences(optimistic);
 
     if (currentUser?.role === 'PATIENT') {
-      if (nextSimpleMode && activeScreen === 'patient-dashboard') {
-        navigate('senior-dashboard');
-      } else if (!nextSimpleMode && activeScreen === 'senior-dashboard') {
-        navigate('patient-dashboard');
-      }
       try {
         const saved = await userService.updatePreferences(optimistic);
         setPreferences(saved);
@@ -271,8 +260,6 @@ export default function App() {
       ? 'doctor'
       : currentUser?.role === 'ADMIN'
       ? 'admin'
-      : preferences.simpleMode
-      ? 'senior'
       : 'patient';
 
   const renderScreen = () => {
@@ -314,19 +301,16 @@ export default function App() {
         return (
           <RegisterPage
             onNavigate={navigate}
-            onSeniorModeActivated={() => {
-              setPreferences((prev) => ({ ...prev, simpleMode: true }));
-            }}
           />
         );
       case 'reset-password':
         return <PasswordResetPage onNavigate={navigate} />;
       case 'patient-dashboard':
         return <PatientDashboardPage onNavigate={navigate} />;
-      case 'senior-dashboard':
-        return <SeniorDashboardPage onNavigate={navigate} />;
       case 'my-schedule':
         return <MySchedulePage />;
+      case 'reminders-list':
+        return <RemindersPage />;
       case 'doctors-list':
       case 'appointment-booking':
       case 'appointment-summary':

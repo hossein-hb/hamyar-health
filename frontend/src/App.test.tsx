@@ -7,7 +7,7 @@ import { userService } from './services/userService';
 import { appointmentService } from './services/appointmentService';
 import * as apiClient from './services/apiClient';
 
-describe('App role-aware routing, senior experience, and doctor verification guard', () => {
+describe('App role-aware routing, accessibility preferences, and doctor verification guard', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -70,7 +70,7 @@ describe('App role-aware routing, senior experience, and doctor verification gua
     });
   });
 
-  it('routes PATIENT with simpleMode=true to senior-dashboard', async () => {
+  it('keeps PATIENT on the standard dashboard when simpleMode is enabled', async () => {
     window.history.pushState({}, '', '/dashboard');
 
     vi.spyOn(authService, 'restoreSession').mockResolvedValue();
@@ -98,8 +98,9 @@ describe('App role-aware routing, senior experience, and doctor verification gua
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText('داشبورد ویژه سالمندان')).toBeDefined();
+      expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
     });
-    expect(screen.getAllByRole('button', { name: 'نوبت پزشک' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'جستجوی پزشک' })).toBeDefined();
+    expect(screen.queryByText(/سالمند/)).toBeNull();
   });
 });

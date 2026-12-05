@@ -31,7 +31,8 @@ import {
   Logout as LogoutIcon,
   Login as LoginIcon,
   Person as PersonIcon,
-  EventAvailable as AvailabilityIcon
+  EventAvailable as AvailabilityIcon,
+  NotificationsActive as ReminderIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 
@@ -48,7 +49,7 @@ interface AppShellProps {
   activeScreen: string;
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
   currentUser: User | null;
-  role: 'patient' | 'senior' | 'doctor' | 'admin';
+  role: 'patient' | 'doctor' | 'admin';
   elderlyMode: boolean;
   onToggleElderlyMode: () => void;
   onLogout: () => void;
@@ -73,19 +74,15 @@ export function AppShell({
   const patientNavItems: NavItem[] = [
     { id: 'patient-dashboard', label: 'داشبورد سلامت', icon: <DashboardIcon /> },
     { id: 'my-schedule', label: 'برنامه روزانه من', icon: <ScheduleIcon /> },
+    { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'doctors-list', label: 'جستجو و نوبت‌دهی پزشک', icon: <DoctorIcon /> },
     { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> }
-  ];
-
-  const seniorNavItems: NavItem[] = [
-    { id: 'senior-dashboard', label: 'صفحه اصلی سالمند', icon: <DashboardIcon /> },
-    { id: 'my-schedule', label: 'برنامه من', icon: <ScheduleIcon /> },
-    { id: 'doctors-list', label: 'نوبت پزشک', icon: <DoctorIcon /> }
   ];
 
   const doctorNavItems: NavItem[] = [
     { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
     { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
+    { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
   ];
 
   const adminNavItems: NavItem[] = [
@@ -102,8 +99,6 @@ export function AppShell({
       ? doctorNavItems
       : role === 'admin'
       ? adminNavItems
-      : role === 'senior'
-      ? seniorNavItems
       : patientNavItems;
 
   const handleNavClick = (id: string) => {
@@ -209,14 +204,12 @@ export function AppShell({
                 ? 'پنل پزشک'
                 : role === 'admin'
                 ? 'پنل مدیریت'
-                : role === 'senior'
-                ? 'پنل ویژه سالمندان'
                 : 'پنل بیمار'}
             </Typography>
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Tooltip title="تغییر حالت نمایش ساده و درشت برای سالمندان">
+            <Tooltip title="تغییر حالت نمایش ساده و درشت">
               <Chip
                 icon={<AccessibilityIcon />}
                 label={elderlyMode ? 'حالت ساده: فعال' : 'حالت ساده'}

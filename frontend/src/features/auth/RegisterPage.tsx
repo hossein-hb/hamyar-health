@@ -22,7 +22,6 @@ import {
   Typography
 } from '@mui/material';
 import { authService } from '../../services/authService';
-import { userService } from '../../services/userService';
 import { UserRole } from '../../types/auth';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import HealthIllustration from './components/HealthIllustration';
@@ -30,12 +29,11 @@ import HealthIllustration from './components/HealthIllustration';
 interface RegisterPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
   onRoleChange?: (role: 'patient' | 'doctor') => void;
-  onSeniorModeActivated?: () => void;
 }
 
 const STEPS = ['وارد کردن ایمیل', 'تأیید کد یک‌بارمصرف', 'تکمیل اطلاعات کاربری'];
 
-export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeActivated }: RegisterPageProps) {
+export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageProps) {
   const [step, setStep] = useState(0);
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -120,7 +118,6 @@ export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeAct
       return;
     }
 
-    const isSenior = role === 'ELDERLY';
     const backendRole: UserRole = role === 'DOCTOR' ? 'DOCTOR' : 'PATIENT';
 
     setIsLoading(true);
@@ -140,21 +137,6 @@ export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeAct
         setSuccessMsg(
           res.message || 'ثبت‌نام پزشک با موفقیت انجام شد. حساب شما پس از تأیید مدیر فعال خواهد شد.'
         );
-        return;
-      }
-
-      if (isSenior) {
-        await userService
-          .updatePreferences({
-            fontSize: 'LARGE',
-            simpleMode: true,
-            voiceEnabled: true,
-            highContrast: false,
-          })
-          .catch(() => null);
-        onSeniorModeActivated?.();
-        onRoleChange?.('patient');
-        onNavigate('senior-dashboard');
         return;
       }
 
@@ -269,7 +251,6 @@ export default function RegisterPage({ onNavigate, onRoleChange, onSeniorModeAct
                       onChange={(e) => setRole(e.target.value as UserRole)}
                     >
                       <FormControlLabel value="PATIENT" control={<Radio />} label="بیمار / کاربر عادی" />
-                      <FormControlLabel value="ELDERLY" control={<Radio />} label="کاربر سالمند" />
                       <FormControlLabel value="DOCTOR" control={<Radio />} label="پزشک" />
                     </RadioGroup>
                   </FormControl>

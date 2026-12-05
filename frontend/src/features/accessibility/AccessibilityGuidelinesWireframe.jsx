@@ -17,7 +17,7 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
     <div className="wf-accessibility-guidelines" aria-label="راهنمای دسترسی‌پذیری وایرفریم‌ها">
       <WireframePageTitle
         title="راهنمای دسترسی‌پذیری وایرفریم‌ها (B1-11)"
-        subtitle="مجموعه قوانین طراحی همه‌شمول و اصول متناسب با کاربران سالمند سامانه همیار"
+        subtitle="مجموعه قوانین طراحی همه‌شمول و اصول دسترسی‌پذیری در سامانه همیار"
         breadcrumbs={
           <span>
             <a onClick={() => onNavigate('patient-dashboard')}>داشبورد</a> » راهنمای دسترسی‌پذیری
@@ -32,7 +32,7 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
 
       {/* Overview Banner */}
       <div className="wf-disclaimer-box">
-        <strong>اصل محوری:</strong> تمامی وایرفریم‌های سامانه همیار سلامت بر پایه استاندارد وب دسترسی‌پذیر (WCAG 2.1 AA) و الزامات اختصاصی کاربران سالمند (Elderly-Friendly) با پالت تک‌رنگ و خاکستری طراحی شده‌اند.
+        <strong>اصل محوری:</strong> وایرفریم‌های سامانه همیار سلامت بر پایه استاندارد دسترسی‌پذیری وب (WCAG 2.1 AA) طراحی شده‌اند.
       </div>
 
       {/* 1. Typography Hierarchy */}
@@ -65,7 +65,7 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
                 متن بدنه پیش‌فرض (Body Text) — اندازه: 17px (1.0625rem) — ارتفاع خط: 1.6
               </div>
               <div style={{ fontSize: '1.0625rem', lineHeight: '1.6' }}>
-                بیماران سالمند برای خواندن نوشته‌ها در گوشی‌های هوشمند نباید نیاز به درشت‌نمایی داشته باشند؛ بنابراین اندازه پایه فونت سامانه به جای ۱۴ یا ۱۶ پیکسل، حداقل ۱۷ پیکسل در نظر گرفته شده است.
+                اندازه متن پیش‌فرض برای خوانایی در نمایشگرهای کوچک حداقل ۱۷ پیکسل در نظر گرفته شده است.
               </div>
             </div>
 
@@ -84,7 +84,7 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
       {/* 2. Minimum Button Height & Touch Targets */}
       <WireframeSection
         title="۲. ابعاد دکمه‌ها و اهداف لمسی (Touch Targets)"
-        description="حداقل ارتفاع لمسی ۴۸ پیکسل جهت جلوگیری از کلیک‌های اشتباه سالمندان"
+        description="حداقل ارتفاع لمسی ۴۸ پیکسل برای کاهش خطا در لمس دکمه‌ها"
       >
         <div className="wf-grid-2">
           <WireframeCard title="دکمه معمولی (حداقل ۴۸px)">
@@ -207,18 +207,6 @@ export default function AccessibilityGuidelinesWireframe({ onNavigate }) {
         </WireframeCard>
       </WireframeSection>
 
-      {/* 7. Elderly-Friendly Principles Summary */}
-      <WireframeSection title="۷. اصول اختصاصی کاربران سالمند (Elderly-Friendly Checklist)">
-        <WireframeCard highlight>
-          <ul style={{ paddingRight: '24px', lineHeight: '2', fontSize: 'var(--font-size-base)' }}>
-            <li><strong>زبان ساده و روان:</strong> پرهیز از اصطلاحات پیچیده پزشکی انگلیسی؛ استفاده از واژگان شفاف فارسی.</li>
-            <li><strong>عدم تراکم صفحه:</strong> حداقل فاصله‌گذاری ۱۶ تا ۲۴ پیکسل میان کارت‌ها و بلوک‌های محتوا.</li>
-            <li><strong>تأییدیه صریح اقدامات:</strong> هر گونه تصمیم مهم پزشکی یا پیش‌نویس هوش مصنوعی نیازمند تأیید دو مرحله‌ای است.</li>
-            <li><strong>امکانات پشتیبان تلفنی:</strong> درج دائمی شماره تماس پشتیبانی و دکمه کمک اضطراری.</li>
-            <li><strong>چیدمان تک‌ستونه در موبایل:</strong> عدم اسکرول افقی و دسترسی آسان شست به منوهای پایینی صفحه.</li>
-          </ul>
-        </WireframeCard>
-      </WireframeSection>
     </div>
   );
 }

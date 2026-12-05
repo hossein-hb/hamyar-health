@@ -36,14 +36,14 @@ export default function SettingsWireframe({ onNavigate, role = 'patient' }) {
 
       {/* Accessibility / Elderly mode settings */}
       <WireframeSection title="دسترسی‌پذیری و نمایش">
-        <WireframeCard title="اندازه متون و حالت سالمندان" highlight>
+        <WireframeCard title="اندازه متون و حالت ساده" highlight>
           <div className="wf-grid-2">
             <WireframeInput
               type="select"
               label="اندازه قلم کلی سامانه"
               hint="تنظیم درشتی خطوط برای خوانایی بهتر"
               options={[
-                'بزرگ (پیش‌فرض سالمندان — ۱۸ پیکسل)',
+                'بزرگ (۱۸ پیکسل)',
                 'خیلی بزرگ (درشت‌نمایی ویژه — ۲۲ پیکسل)',
                 'متوسط و استاندارد وب (۱۶ پیکسل)'
               ]}
@@ -51,7 +51,7 @@ export default function SettingsWireframe({ onNavigate, role = 'patient' }) {
 
             <WireframeInput
               type="select"
-              label="حالت ساده‌سازی رابط کاربری (Elderly Mode)"
+              label="حالت ساده‌سازی رابط کاربری"
               hint="پنهان کردن گزینه‌های فرعی و تمرکز بر اطلاعات اصلی سلامت"
               options={[
                 'فعال (حالت فوق‌ساده با دکمه‌های بزرگ)',

@@ -12,7 +12,7 @@ export default function AccessibilityPage() {
           <List>
             <ListItem>
               <ListItemText
-                primary="حالت ساده و درشت برای سالمندان"
+                primary="حالت ساده و درشت"
                 secondary="با فعال‌سازی حالت ساده از نوار بالا یا بخش تنظیمات، اندازه قلم‌ها و دکمه‌ها برای خوانایی بهتر بزرگ‌تر می‌شود."
               />
             </ListItem>

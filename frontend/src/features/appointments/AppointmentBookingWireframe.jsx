@@ -150,7 +150,7 @@ export default function AppointmentBookingWireframe({
                 <span className="wf-tag">{sessionType === 'مجازی' ? 'انتخاب شده ✓' : 'انتخاب'}</span>
               </div>
               <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)', marginTop: '8px' }}>
-                جلسه ویدیویی و صوتی مستقیم در بستر وب‌سایت، بدون نیاز به خروج از منزل (مناسب سالمندان).
+                جلسه ویدیویی و صوتی مستقیم در بستر وب‌سایت، بدون نیاز به خروج از منزل.
               </p>
             </button>
           </div>

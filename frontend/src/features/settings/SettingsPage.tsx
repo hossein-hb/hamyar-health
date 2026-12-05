@@ -145,7 +145,7 @@ export default function SettingsPage({
           تنظیمات حساب کاربری
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          مدیریت مشخصات فردی و تنظیمات نمایش ویژه سالمندان
+          مدیریت مشخصات فردی و تنظیمات دسترسی‌پذیری
         </Typography>
       </Box>
 
@@ -196,7 +196,7 @@ export default function SettingsPage({
               <Box component="form" onSubmit={handleSavePreferences} noValidate>
                 <Stack spacing={2.5}>
                   <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                    دسترسی‌پذیری و حالت سالمند
+                    دسترسی‌پذیری و نمایش
                   </Typography>
                   <FormControlLabel
                     control={
@@ -205,7 +205,7 @@ export default function SettingsPage({
                         onChange={(e) => setPrefs((p) => ({ ...p, simpleMode: e.target.checked }))}
                       />
                     }
-                    label="حالت نمایش ساده و درشت (داشبورد ویژه سالمندان)"
+                    label="حالت نمایش ساده و درشت"
                   />
                   <FormControlLabel
                     control={
@@ -234,7 +234,7 @@ export default function SettingsPage({
                     >
                       <MenuItem value="SMALL">کوچک</MenuItem>
                       <MenuItem value="MEDIUM">معمولی</MenuItem>
-                      <MenuItem value="LARGE">بزرگ (مناسب سالمندان)</MenuItem>
+                      <MenuItem value="LARGE">بزرگ</MenuItem>
                     </Select>
                   </FormControl>
                   {savingFontSize && <Typography variant="caption" color="text.secondary">در حال ذخیره اندازه متن...</Typography>}

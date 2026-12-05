@@ -106,7 +106,6 @@ export default function DoctorSelectionWireframe({ onNavigate, onSelectDoctor })
               'قلب و عروق',
               'غدد و متابولیسم',
               'مغز و اعصاب',
-              'سالمندان'
             ]}
           />
 
