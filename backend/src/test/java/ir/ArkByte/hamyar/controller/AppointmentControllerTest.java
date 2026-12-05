@@ -53,7 +53,7 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     void bookingReturnsCreatedWithLocation() throws Exception {
         when(appointmentService.book(eq(USER_ID), any())).thenReturn(booked());
 
-        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"doctorId":12,"slotId":345,"sessionType":"VIRTUAL"}
@@ -69,7 +69,7 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     void bookingConflictIsMapped() throws Exception {
         when(appointmentService.book(eq(USER_ID), any())).thenThrow(ConflictException.slotTaken());
 
-        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"doctorId\":12,\"slotId\":345,\"sessionType\":\"VIRTUAL\"}"))
                 .andExpect(status().isConflict())
@@ -79,7 +79,7 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.5.2 an incomplete body is 422 VAL-010")
     void bookingRequiresIds() throws Exception {
-        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("VAL-010"));
@@ -90,7 +90,7 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     void cancellationIsServed() throws Exception {
         when(appointmentService.cancel(eq(USER_ID), eq(501L), any())).thenReturn(null);
 
-        mockMvc.perform(patch("/appointments/501/cancel").with(as(RoleName.PATIENT))
+        mockMvc.perform(patch("/appointments/501/cancel").with(as(RoleName.PATIENT)).with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"سفر\"}"))
                 .andExpect(status().isOk());
     }
@@ -98,7 +98,7 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("3.5.7 completing a visit is DOCTOR-only: a patient gets 403 AUTH-011")
     void completeIsDoctorOnly() throws Exception {
-        mockMvc.perform(patch("/appointments/501/complete").with(as(RoleName.PATIENT)))
+        mockMvc.perform(patch("/appointments/501/complete").with(as(RoleName.PATIENT)).with(csrfToken()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH-011"));
     }
