@@ -30,8 +30,10 @@ type AuthListener = (user: User | null) => void;
 class AuthService {
   private currentUser: User | null = null;
   private accessToken: string | null = null;
-  private refreshToken: string | null = null;
   private listeners: Set<AuthListener> = new Set();
+  private hasStoredSessionHint = false;
+  private restoreAttempted = false;
+  private restoreSessionPromise: Promise<void> | null = null;
 
   // Simulated OTP cache for unit tests: key is email:purpose
   private otpStore: Map<string, StoredOtpData> = new Map();
@@ -43,7 +45,6 @@ class AuthService {
 
   // Real backend by default; unit tests can call setMockMode(true)
   private useMockMode: boolean = false;
-  private static readonly developmentAuthEnabled = import.meta.env.DEV;
 
   constructor() {
     this.init();
@@ -55,12 +56,10 @@ class AuthService {
 
   private init(): void {
     try {
-      this.accessToken = localStorage.getItem(STORAGE_TOKEN_KEY);
-      this.refreshToken = localStorage.getItem(STORAGE_REFRESH_TOKEN_KEY);
       const storedUser = localStorage.getItem(STORAGE_USER_KEY);
-      if (storedUser) {
-        this.currentUser = JSON.parse(storedUser);
-      }
+      // The persisted profile only signals that a cookie session may exist. It is never
+      // treated as authenticated until the backend validates the HttpOnly refresh cookie.
+      this.hasStoredSessionHint = Boolean(storedUser && JSON.parse(storedUser)?.id);
     } catch {
       // Storage unavailable in private browsing or restricted sandbox
     }
@@ -115,21 +114,48 @@ class AuthService {
   }
 
   /** Revalidate the HttpOnly cookie session before rendering protected screens. */
-  public async restoreSession(): Promise<void> {
-    if (AuthService.developmentAuthEnabled && this.currentUser?.email === 'test') return;
+  public restoreSession(): Promise<void> {
+    if (this.useMockMode || !this.hasStoredSessionHint || this.restoreAttempted) {
+      return this.restoreSessionPromise ?? Promise.resolve();
+    }
+    if (this.restoreSessionPromise) return this.restoreSessionPromise;
+    this.restoreAttempted = true;
+
+    const wrapped = this.restoreSessionFromCookie().finally(() => {
+      this.restoreSessionPromise = null;
+    });
+    this.restoreSessionPromise = wrapped;
+    return wrapped;
+  }
+
+  private async restoreSessionFromCookie(): Promise<void> {
     try {
       const response = await csrfFetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
-      if (!response.ok) { this.clearLocalSession(); return; }
+      if (response.status === 401) {
+        this.clearLocalSession();
+        return;
+      }
+      if (!response.ok) {
+        // A permission/CSRF/server response does not prove that the refresh credential is
+        // invalid. Keep the cookie untouched, but do not trust a cached profile in memory.
+        this.currentUser = null;
+        this.accessToken = null;
+        this.notify();
+        return;
+      }
       const session = await response.json();
       if (session?.user) this.saveAuthSession(session);
       else this.clearLocalSession();
     } catch {
-      this.clearLocalSession();
+      this.currentUser = null;
+      this.accessToken = null;
+      this.notify();
     }
   }
 
   private clearLocalSession(): void {
-    this.accessToken = null; this.refreshToken = null; this.currentUser = null;
+    this.accessToken = null; this.currentUser = null;
+    this.hasStoredSessionHint = false;
     try { localStorage.removeItem(STORAGE_TOKEN_KEY); localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY); localStorage.removeItem(STORAGE_USER_KEY); } catch { /* storage may be unavailable */ }
     this.notify();
   }
@@ -602,12 +628,6 @@ class AuthService {
    */
   public async login(email: string, password: string): Promise<AuthResponse> {
     const normalizedEmail = email.trim().toLowerCase();
-
-    if (AuthService.developmentAuthEnabled && normalizedEmail === 'test' && password === 'test') {
-      const authData: AuthResponse = { user: { id: 0, email: 'test', fullName: 'کاربر آزمایشی', role: 'PATIENT' }, accessToken: 'development-only', refreshToken: 'development-only', tokenType: 'Bearer', expiresIn: 3600 };
-      this.saveAuthSession(authData);
-      return authData;
-    }
     if (this.useMockMode) return this.mockLogin(normalizedEmail, password);
 
     try {
@@ -670,19 +690,18 @@ class AuthService {
    */
   public saveAuthSession(authData: AuthResponse): void {
     const prevUserId = this.currentUser?.id;
-    this.accessToken = authData.accessToken || 'session_active';
-    this.refreshToken = authData.refreshToken || null;
+    this.accessToken = authData.accessToken || null;
     this.currentUser = authData.user;
+    this.hasStoredSessionHint = Boolean(authData.user);
+    this.restoreAttempted = true;
 
     try {
       if (prevUserId && authData.user?.id && prevUserId !== authData.user.id) {
       }
-      if (authData.accessToken) {
-        localStorage.setItem(STORAGE_TOKEN_KEY, authData.accessToken);
-      }
-      if (authData.refreshToken) {
-        localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, authData.refreshToken);
-      }
+      // Real sessions use HttpOnly cookies. Never persist bearer or refresh credentials in
+      // localStorage; remove tokens left by older frontend versions.
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
       if (authData.user) {
         localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(authData.user));
       } else {
@@ -699,12 +718,13 @@ class AuthService {
    * Clear session and log out (Aligned with POST /auth/logout)
    */
   public async logout(): Promise<void> {
-    if (!(AuthService.developmentAuthEnabled && this.currentUser?.email === 'test')) {
+    if (!this.useMockMode) {
       try { await csrfFetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
     }
     this.accessToken = null;
-    this.refreshToken = null;
     this.currentUser = null;
+    this.hasStoredSessionHint = false;
+    this.restoreAttempted = true;
 
     try {
       localStorage.removeItem(STORAGE_TOKEN_KEY);

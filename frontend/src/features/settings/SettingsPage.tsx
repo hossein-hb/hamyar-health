@@ -201,15 +201,6 @@ export default function SettingsPage({
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={prefs.simpleMode}
-                        onChange={(e) => setPrefs((p) => ({ ...p, simpleMode: e.target.checked }))}
-                      />
-                    }
-                    label="حالت نمایش ساده و درشت"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Switch
                         checked={prefs.highContrast}
                         onChange={(e) => setPrefs((p) => ({ ...p, highContrast: e.target.checked }))}
                       />

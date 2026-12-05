@@ -6,6 +6,7 @@ import {
   Card,
   CardContent,
   Divider,
+  InputAdornment,
   Link,
   Stack,
   Step,
@@ -14,6 +15,7 @@ import {
   TextField,
   Typography
 } from '@mui/material';
+import { ArrowBackRounded, LockResetRounded, MarkEmailReadRounded } from '@mui/icons-material';
 import { authService } from '../../services/authService';
 import { extractErrorMessage } from '../../utils/errorUtils';
 
@@ -90,28 +92,57 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
   };
 
   return (
-    <Box sx={{ maxWidth: 500, mx: 'auto', py: { xs: 2, sm: 4 } }}>
-      <Card>
-        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-          <Stack spacing={3}>
-            <Box sx={{ textAlign: 'center' }}>
-              <Typography variant="h4" color="primary.main" sx={{ fontWeight: 800 }} gutterBottom>
+    <Box dir="rtl" sx={{
+      minHeight: '100%', display: 'grid', placeItems: 'center', px: { xs: 2, sm: 3 },
+      py: { xs: 3, sm: 6 },
+      background: 'radial-gradient(ellipse at 50% 0%, rgba(15,118,110,.08), transparent 58%)'
+    }}>
+      <Card sx={{
+        width: '100%', maxWidth: 680, overflow: 'hidden', borderRadius: { xs: 4, sm: 5 },
+        border: '1px solid', borderColor: 'rgba(15,118,110,.13)',
+        boxShadow: '0 24px 70px rgba(15,23,42,.08)'
+      }}>
+        <CardContent sx={{ p: { xs: 3, sm: 5 } }}>
+          <Stack spacing={{ xs: 3, sm: 3.5 }}>
+            <Box>
+              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', mb: 3 }}>
+                <Box sx={{ display: 'grid', placeItems: 'center', width: 44, height: 44,
+                  borderRadius: 3, color: 'primary.main', bgcolor: 'rgba(15,118,110,.1)' }}>
+                  <LockResetRounded />
+                </Box>
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.3 }}>همیار سلامت</Typography>
+                  <Typography variant="caption" color="text.secondary">بازیابی امن حساب کاربری</Typography>
+                </Box>
+              </Stack>
+              <Typography variant="h4" sx={{ fontWeight: 850, letterSpacing: '-.03em', mb: 1 }}>
                 بازیابی رمز عبور
               </Typography>
-              <Typography variant="body2" color="text.secondary">
-                تغییر رمز عبور با کد یک‌بارمصرف ایمیل
+              <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.9 }}>
+                کد یک‌بارمصرف را به ایمیل‌تان می‌فرستیم تا بتوانید رمز تازه‌ای انتخاب کنید.
               </Typography>
             </Box>
 
-            <Stepper activeStep={step} alternativeLabel>
+            <Box sx={{ px: { xs: 0, sm: 1 } }}>
+            <Stepper activeStep={step} alternativeLabel sx={{
+              '& .MuiStepLabel-label': { mt: 1, fontSize: '.82rem', lineHeight: 1.6 },
+              '& .MuiStepIcon-root.Mui-active': { color: 'primary.main' },
+              '& .MuiStepIcon-root.Mui-completed': { color: 'primary.main' },
+              '& .MuiStepConnector-line': { borderColor: 'divider' }
+            }}>
               {STEPS.map((label) => (
                 <Step key={label}>
                   <StepLabel>{label}</StepLabel>
                 </Step>
               ))}
             </Stepper>
+            </Box>
 
-            {errorMsg && <Alert severity="error">{errorMsg}</Alert>}
+            {errorMsg && <Alert severity="error" role="alert" sx={{ borderRadius: 3, alignItems: 'flex-start',
+              '& .MuiAlert-message': { lineHeight: 1.8 } }}>
+              <Typography component="span" sx={{ fontWeight: 700 }}>ارسال درخواست انجام نشد</Typography>
+              <Box component="span" sx={{ display: 'block' }}>{errorMsg}</Box>
+            </Alert>}
             {successMsg && (
               <Alert
                 severity="success"
@@ -132,11 +163,18 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
                     label="نشانی ایمیل"
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => { setEmail(e.target.value); setErrorMsg(''); }}
                     required
+                    autoComplete="email"
+                    placeholder="name@example.com"
+                    slotProps={{ htmlInput: { dir: 'auto' }, input: { startAdornment: (
+                      <InputAdornment position="start"><MarkEmailReadRounded color="action" fontSize="small" /></InputAdornment>
+                    ) } }}
+                    sx={{ '& .MuiOutlinedInput-root': { borderRadius: 3, minHeight: 58 } }}
                   />
-                  <Button type="submit" variant="contained" size="large" disabled={isLoading}>
-                    {isLoading ? 'در حال ارسال...' : 'ارسال کد بازیابی'}
+                  <Button type="submit" variant="contained" size="large" disabled={isLoading}
+                    endIcon={<ArrowBackRounded />} sx={{ minHeight: 56, borderRadius: 3, fontWeight: 750 }}>
+                    {isLoading ? 'در حال ارسال…' : 'ارسال کد بازیابی'}
                   </Button>
                 </Stack>
               </Box>
@@ -180,7 +218,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
               </Box>
             )}
 
-            <Divider />
+            <Divider sx={{ borderColor: 'rgba(15,23,42,.08)' }} />
 
             <Stack direction="row" sx={{ justifyContent: 'center' }}>
               <Link
@@ -189,6 +227,7 @@ export default function PasswordResetPage({ onNavigate }: PasswordResetPageProps
                 variant="body2"
                 onClick={() => onNavigate('login')}
                 underline="hover"
+                sx={{ fontWeight: 650, color: 'primary.main' }}
               >
                 بازگشت به صفحه ورود
               </Link>

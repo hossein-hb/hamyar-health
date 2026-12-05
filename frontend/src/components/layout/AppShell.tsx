@@ -211,17 +211,6 @@ export function AppShell({
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Tooltip title="تغییر حالت نمایش ساده و درشت">
-              <Chip
-                icon={<AccessibilityIcon />}
-                label={elderlyMode ? 'حالت ساده: فعال' : 'حالت ساده'}
-                color={elderlyMode ? 'primary' : 'default'}
-                variant={elderlyMode ? 'filled' : 'outlined'}
-                onClick={onToggleElderlyMode}
-                clickable
-              />
-            </Tooltip>
-
             {currentUser ? (
               <>
                 <IconButton

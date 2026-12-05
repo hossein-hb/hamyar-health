@@ -50,9 +50,10 @@ async function csrfToken(): Promise<string> {
 export async function csrfFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase();
   const headers = new Headers(init.headers);
-  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
-    headers.set('X-XSRF-TOKEN', await csrfToken());
-  }
+  const needsCsrf = !['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method);
+  if (!needsCsrf) return fetch(input, { ...init, headers });
+
+  headers.set('X-XSRF-TOKEN', await csrfToken());
   return fetch(input, { ...init, headers });
 }
 
