@@ -1,0 +1,6 @@
+# Real environment file (contains the JWT app secret and XMPP passwords).
+.env
+
+# Everything the containers generate at first start: TLS material, prosody
+# accounts, jicofo/jvb config, and the /storage volumes.
+config/
