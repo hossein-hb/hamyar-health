@@ -25,11 +25,36 @@ export class ApiError extends Error {
   }
 }
 
-let csrfTokenPromise: Promise<string> | null = null;
+const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
+const CSRF_HEADER_NAME = 'X-XSRF-TOKEN';
+const CSRF_ERROR_CODE = 'AUTH-011';
 
-async function csrfToken(): Promise<string> {
-  if (!csrfTokenPromise) {
-    csrfTokenPromise = (async () => {
+/**
+ * The `XSRF-TOKEN` cookie as the browser currently holds it.
+ *
+ * This cookie is the single source of truth of the double-submit pair: the server compares
+ * `X-XSRF-TOKEN` against exactly this value, so reading it at send time is what keeps the two in
+ * step. A value held in memory does not: the server issues a different token whenever a request
+ * arrives without the cookie (the rejection of such a request carries a fresh one), and logout
+ * expires the cookie, while page memory survives both.
+ */
+function readCsrfCookie(): string | null {
+  if (typeof document === 'undefined' || typeof document.cookie !== 'string') return null;
+  for (const entry of document.cookie.split(';')) {
+    const separator = entry.indexOf('=');
+    if (separator < 0 || entry.slice(0, separator).trim() !== CSRF_COOKIE_NAME) continue;
+    const value = decodeURIComponent(entry.slice(separator + 1).trim());
+    return value || null;
+  }
+  return null;
+}
+
+let csrfBootstrap: Promise<string> | null = null;
+
+/** One `GET /auth/csrf` at a time: concurrent callers share the same bootstrap. */
+function bootstrapCsrfToken(): Promise<string> {
+  if (!csrfBootstrap) {
+    csrfBootstrap = (async () => {
       const response = await fetch(`${API_BASE_URL}/auth/csrf`, { credentials: 'include' });
       if (!response.ok) {
         throw new ApiError('دریافت توکن امنیتی ناموفق بود.', response.status);
@@ -40,21 +65,62 @@ async function csrfToken(): Promise<string> {
       }
       return data.token;
     })().catch((error: unknown) => {
-      csrfTokenPromise = null;
+      csrfBootstrap = null;
       throw error;
     });
   }
-  return csrfTokenPromise;
+  return csrfBootstrap;
+}
+
+/** Drops the bootstrapped token, for when the cookie it described is gone (logout). */
+export function resetCsrfToken(): void {
+  csrfBootstrap = null;
+}
+
+/**
+ * The token for the next state-changing request: the cookie when the browser has one, otherwise a
+ * token fetched once from `GET /auth/csrf` (whose response sets the cookie).
+ */
+async function csrfToken(): Promise<string> {
+  const cookieToken = readCsrfCookie();
+  if (cookieToken) return cookieToken;
+  const issued = await bootstrapCsrfToken();
+  return readCsrfCookie() ?? issued;
+}
+
+interface CsrfAttempt {
+  response: Response;
+  /** The token that was sent, or null for a request that carries none. */
+  token: string | null;
+}
+
+async function sendWithCsrf(input: RequestInfo | URL, init: RequestInit = {}): Promise<CsrfAttempt> {
+  const method = (init.method || 'GET').toUpperCase();
+  const headers = new Headers(init.headers);
+  if (['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    return { response: await fetch(input, { ...init, headers }), token: null };
+  }
+
+  const token = await csrfToken();
+  headers.set(CSRF_HEADER_NAME, token);
+  return { response: await fetch(input, { ...init, headers }), token };
 }
 
 export async function csrfFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
-  const method = (init.method || 'GET').toUpperCase();
-  const headers = new Headers(init.headers);
-  const needsCsrf = !['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method);
-  if (!needsCsrf) return fetch(input, { ...init, headers });
+  const { response } = await sendWithCsrf(input, init);
+  return response;
+}
 
-  headers.set('X-XSRF-TOKEN', await csrfToken());
-  return fetch(input, { ...init, headers });
+/** True when the response is a CSRF rejection of a state-changing request. */
+async function isCsrfRejection(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    const data: unknown = await response.clone().json();
+    if (!data || typeof data !== 'object' || !('code' in data)) return false;
+    return (data as { code?: unknown }).code === CSRF_ERROR_CODE;
+  } catch {
+    return false;
+  }
 }
 
 let refreshPromise: Promise<boolean> | null = null;
@@ -87,6 +153,7 @@ function statusFallbackMessage(status: number): string {
   if (status === 401) return 'نشست کاربری منقضی شده است. لطفاً دوباره وارد شوید.';
   if (status === 403) return 'شما دسترسی لازم برای این عملیات را ندارید.';
   if (status === 404) return 'مورد درخواستی یافت نشد.';
+  if (status === 405) return 'این عملیات برای این بخش پشتیبانی نمی‌شود.';
   if (status === 422 || status === 400) return 'اطلاعات واردشده معتبر نیست. لطفاً ورودی‌ها را بررسی کنید.';
   if (status === 503) return 'این سرویس در حال حاضر در دسترس نیست.';
   return 'خطا در ارتباط با سرور. لطفاً دوباره تلاش کنید.';
@@ -102,25 +169,36 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   };
 
   const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  const send = () => sendWithCsrf(url, {
+    ...rest,
+    credentials: 'include',
+    headers: requestHeaders,
+    body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
+  });
 
   let response: Response;
   try {
-    response = await csrfFetch(url, {
-      ...rest,
-      credentials: 'include',
-      headers: requestHeaders,
-      body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
-    });
+    let attempt = await send();
+    response = attempt.response;
+
+    // A 403 for a request whose XSRF-TOKEN cookie no longer matches the token it carried means the
+    // browser's cookie changed underneath the request (another tab logged out, or a concurrent
+    // request was issued a different token). Spring Security rejects such a request before it
+    // reaches the controller, so replaying it once with the cookie the browser now holds is safe;
+    // any other 403 — a role denial, whose cookie did not move — is reported as it is.
+    if (attempt.token && await isCsrfRejection(response)) {
+      const cookieToken = readCsrfCookie();
+      if (cookieToken && cookieToken !== attempt.token) {
+        resetCsrfToken();
+        attempt = await send();
+        response = attempt.response;
+      }
+    }
 
     if (response.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
       const refreshed = await tryRefreshSession();
       if (refreshed) {
-        response = await csrfFetch(url, {
-          ...rest,
-          credentials: 'include',
-          headers: requestHeaders,
-          body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body)
-        });
+        response = (await send()).response;
       }
     }
   } catch {

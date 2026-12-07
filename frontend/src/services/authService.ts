@@ -1,4 +1,4 @@
-import { ApiError, csrfFetch } from './apiClient';
+import { ApiError, csrfFetch, resetCsrfToken } from './apiClient';
 import {
   User,
   UserRole,
@@ -725,6 +725,9 @@ class AuthService {
   public async logout(): Promise<void> {
     if (!this.useMockMode) {
       try { await csrfFetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
+      // The server expires the XSRF-TOKEN cookie on logout, so the bootstrapped token no longer
+      // describes the browser's state.
+      resetCsrfToken();
     }
     this.accessToken = null;
     this.currentUser = null;

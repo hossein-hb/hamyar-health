@@ -6,17 +6,27 @@ const jsonResponse = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' }
   });
 
+const setCsrfCookie = (value: string) => {
+  document.cookie = `XSRF-TOKEN=${value}; path=/`;
+};
+
+const clearCsrfCookie = () => {
+  document.cookie = 'XSRF-TOKEN=; path=/; max-age=0';
+};
+
 describe('same-origin authentication HTTP integration', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.resetModules();
     localStorage.clear();
+    clearCsrfCookie();
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    clearCsrfCookie();
     vi.unstubAllGlobals();
   });
 
@@ -142,6 +152,63 @@ describe('same-origin authentication HTTP integration', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('/api/auth/refresh');
     expect(authService.getCurrentUser()).toBeNull();
     expect(localStorage.getItem('hamyar_current_user')).toBeNull();
+  });
+
+  it('sends the token the browser cookie holds instead of a token pinned in memory', async () => {
+    setCsrfCookie('cookie-token');
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }));
+    const { apiRequest } = await import('./apiClient');
+
+    await expect(apiRequest('/admin/doctors/1/verify', { method: 'PATCH' }))
+      .resolves.toEqual({ ok: true });
+
+    // No bootstrap at all: the cookie already answered the double-submit pair.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/admin/doctors/1/verify');
+    expect(init.method).toBe('PATCH');
+    expect(new Headers(init.headers).get('X-XSRF-TOKEN')).toBe('cookie-token');
+  });
+
+  it('replays a CSRF rejection once with the cookie that replaced the sent token', async () => {
+    setCsrfCookie('stale-token');
+    fetchMock.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (new Headers(init?.headers).get('X-XSRF-TOKEN') === 'stale-token') {
+        // The browser replaced the cookie while the request was in flight.
+        setCsrfCookie('fresh-token');
+        return jsonResponse({
+          status: 403,
+          code: 'AUTH-011',
+          message: 'Forbidden',
+          fieldErrors: []
+        }, 403);
+      }
+      return jsonResponse({ ok: true });
+    });
+    const { apiRequest } = await import('./apiClient');
+
+    await expect(apiRequest('/admin/doctors/1/verify', { method: 'PATCH' }))
+      .resolves.toEqual({ ok: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, retry] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(new Headers(retry.headers).get('X-XSRF-TOKEN')).toBe('fresh-token');
+  });
+
+  it('reports a 403 without replaying it when the CSRF cookie did not change', async () => {
+    setCsrfCookie('stable-token');
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      status: 403,
+      code: 'AUTH-011',
+      message: 'Forbidden',
+      fieldErrors: []
+    }, 403));
+    const { apiRequest } = await import('./apiClient');
+
+    await expect(apiRequest('/admin/doctors/1/verify', { method: 'PATCH' }))
+      .rejects.toMatchObject({ status: 403, code: 'AUTH-011' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('restores a valid cookie session without requiring tokens in local storage', async () => {
