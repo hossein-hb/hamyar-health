@@ -1,0 +1,97 @@
+# ============================================================================
+# Edge reverse proxy for meet.<domain>  (TLS termination + WebSocket)
+#
+# This is a TEMPLATE. It is not loaded by any running nginx; copy it into the
+# host's nginx server configuration directory once the certificate exists:
+#
+#   cp infra/nginx/meet.conf.example /etc/nginx/conf.d/meet.conf
+#   # replace meet.example.com and the certificate paths, then:
+#   nginx -t && systemctl reload nginx
+#
+# Why the proxy exists: `DISABLE_HTTPS=1` in infra/jitsi/.env makes the Jitsi
+# web container serve plain HTTP on 127.0.0.1:8000. Browsers need HTTPS for
+# camera/microphone access, and 443/tcp is already needed by the Hamyar app,
+# so both hostnames terminate TLS here instead of inside the container.
+#
+# The block is deliberately permissive about framing: the Hamyar SPA embeds
+# this host in an <iframe>. Restrict it with frame-ancestors to the app origin
+# rather than disabling the protection.
+# ============================================================================
+
+# ---------------------------- HTTP: ACME + redirect -------------------------
+server {
+    listen 80;
+    listen [::]:80;
+    server_name meet.example.com;
+
+    # Keep the ACME HTTP-01 challenge reachable when the certificate is issued
+    # or renewed by the host's certbot/webroot setup.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ------------------------------- HTTPS --------------------------------------
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name meet.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/meet.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/meet.example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+
+    # Jitsi uploads (avatars/backgrounds are disabled, but the prejoin page and
+    # the config endpoint post small payloads) — keep this modest.
+    client_max_body_size 16m;
+
+    access_log /var/log/nginx/meet.access.log;
+    error_log  /var/log/nginx/meet.error.log warn;
+
+    # Only the Hamyar SPA may frame this host.
+    add_header Content-Security-Policy "frame-ancestors https://app.example.com" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    # XMPP over WebSocket (signalling). No buffering, long-lived connections.
+    location /xmpp-websocket {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+    }
+
+    # Colibri WebSocket: jicofo/jvb datachannel traffic (screen share, stats).
+    location ~ ^/colibri-ws/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 900s;
+    }
+
+    # Everything else: the Jitsi web application and its static assets.
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 90s;
+    }
+}
