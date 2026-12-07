@@ -62,6 +62,11 @@ public class DoctorController {
                     that local day. `provinceId`, `cityId` and `district` filter on the structured
                     clinic address.
 
+                    Each doctor carries `firstAvailableSlot`, the start of the earliest bookable
+                    window (open, in the future and without an active appointment), computed by the
+                    server in one query for the whole page; `null` means "no free appointment right
+                    now". The client never derives it from a partial slot list.
+
                     Public: no access token required.
                     """)
     @ApiResponses(@ApiResponse(responseCode = "200",

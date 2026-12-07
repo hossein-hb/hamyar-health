@@ -16,6 +16,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
@@ -30,6 +31,7 @@ import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
+import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
@@ -46,12 +48,17 @@ import ir.ArkByte.hamyar.location.service.AddressService;
 @Transactional(readOnly = true)
 public class DoctorService {
 
+    /** A window is taken while one of these statuses holds it (same rule as the booking check). */
+    private static final List<AppointmentStatus> ACTIVE_STATUSES =
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+
     private static final double EARTH_RADIUS_KM = 6371;
     static final int MAX_NEARBY_RESULTS = 50;
     private static final int DEFAULT_RADIUS_KM = 10;
     private static final int MAX_RADIUS_KM = 100;
 
     private final DoctorRepository doctorRepository;
+    private final AvailabilitySlotRepository slotRepository;
     private final SpecialtyRepository specialtyRepository;
     private final DoctorReviewRepository doctorReviewRepository;
     private final DoctorMapper doctorMapper;
@@ -59,10 +66,12 @@ public class DoctorService {
     private final Clock clock;
     private final ZoneId zone;
 
-    public DoctorService(DoctorRepository doctorRepository, SpecialtyRepository specialtyRepository,
+    public DoctorService(DoctorRepository doctorRepository, AvailabilitySlotRepository slotRepository,
+                         SpecialtyRepository specialtyRepository,
                          DoctorReviewRepository doctorReviewRepository, DoctorMapper doctorMapper,
                          AddressService addressService, Clock clock, ZoneId zone) {
         this.doctorRepository = doctorRepository;
+        this.slotRepository = slotRepository;
         this.specialtyRepository = specialtyRepository;
         this.doctorReviewRepository = doctorReviewRepository;
         this.doctorMapper = doctorMapper;
@@ -85,8 +94,10 @@ public class DoctorService {
                 filters.provinceId(), filters.cityId(), Address.keyOf(filters.district()),
                 clock.instant()), pageable);
         Map<Long, Rating> ratings = ratingsFor(page.getContent());
+        Map<Long, Instant> firstAvailable = firstAvailableFor(page.getContent());
         return PageMapper.toPageResponse(page, doctor -> toProfile(doctor, null,
-                ratings.getOrDefault(doctor.getId(), Rating.NONE)));
+                ratings.getOrDefault(doctor.getId(), Rating.NONE),
+                firstAvailable.get(doctor.getId())));
     }
 
     /** Sprint 3: GET /doctors/{id} - public profile of a VERIFIED doctor. */
@@ -94,7 +105,8 @@ public class DoctorService {
         Doctor doctor = doctorRepository.findByIdAndVerificationStatus(doctorId,
                         DoctorVerificationStatus.VERIFIED)
                 .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
-        return toProfile(doctor, null, ratingOf(doctorId));
+        return toProfile(doctor, null, ratingOf(doctorId),
+                firstAvailableFor(List.of(doctor)).get(doctorId));
     }
 
     /**
@@ -135,9 +147,11 @@ public class DoctorService {
             (double) radiusKm, clock.instant(), PageRequest.of(0, MAX_NEARBY_RESULTS));
 
         Map<Long, Rating> ratings = ratingsFor(doctors);
+        Map<Long, Instant> firstAvailable = firstAvailableFor(doctors);
         return doctors.stream()
                 .map(doctor -> toProfile(doctor, distanceKm(latitude, longitude, doctor),
-                        ratings.getOrDefault(doctor.getId(), Rating.NONE)))
+                        ratings.getOrDefault(doctor.getId(), Rating.NONE),
+                        firstAvailable.get(doctor.getId())))
                 .toList();
     }
 
@@ -197,8 +211,28 @@ public class DoctorService {
         return new Rating(average, summary.getReviewCount());
     }
 
-    private DoctorProfileResponse toProfile(Doctor doctor, BigDecimal distanceKm, Rating rating) {
-        return doctorMapper.toProfile(doctor, rating.average(), rating.count(), distanceKm);
+    /**
+     * Earliest bookable window of each doctor, computed by the database in one query: open, in the
+     * future and without a PENDING/CONFIRMED appointment. A doctor with no such window is absent
+     * from the map, which the response reports as {@code firstAvailableSlot = null}.
+     */
+    private Map<Long, Instant> firstAvailableFor(List<Doctor> doctors) {
+        if (doctors.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> doctorIds = doctors.stream().map(Doctor::getId).distinct().toList();
+        Map<Long, Instant> firstAvailable = new HashMap<>();
+        for (AvailabilitySlotRepository.FirstAvailableSlot row
+                : slotRepository.findFirstAvailableSlots(doctorIds, clock.instant(), ACTIVE_STATUSES)) {
+            firstAvailable.put(row.getDoctorId(), row.getFirstStart());
+        }
+        return firstAvailable;
+    }
+
+    private DoctorProfileResponse toProfile(Doctor doctor, BigDecimal distanceKm, Rating rating,
+                                            Instant firstAvailableSlot) {
+        return doctorMapper.toProfile(doctor, rating.average(), rating.count(), distanceKm,
+                firstAvailableSlot);
     }
 
     private static BigDecimal floorDegrees(double value) {

@@ -34,12 +34,15 @@ class DtoJsonTest {
     private static final Instant REMIND_AT = Instant.parse("2026-11-07T04:30:00Z");
 
     @Test
-    void reminderLeadTimeRequestRoundTripsWithTheMinutesOnly() {
-        UpdateReminderLeadTimeRequest request = new UpdateReminderLeadTimeRequest(120);
+    void reminderSettingsRequestRoundTripsWithTheSwitchAndTheHoursAndMinutes() {
+        UpdateReminderLeadTimeRequest request = new UpdateReminderLeadTimeRequest(true, 1, 20);
 
         String json = MAPPER.writeValueAsString(request);
 
-        assertTrue(json.contains("\"minutes\":120"), json);
+        assertTrue(json.contains("\"active\":true"), json);
+        assertTrue(json.contains("\"hours\":1"), json);
+        assertTrue(json.contains("\"minutes\":20"), json);
+        assertFalse(json.contains("totalMinutes"), json);
         assertEquals(request, MAPPER.readValue(json, UpdateReminderLeadTimeRequest.class));
     }
 
@@ -47,12 +50,14 @@ class DtoJsonTest {
     void reminderResponseRoundTrips() {
         ReminderResponse response = new ReminderResponse(11L, "یادآوری نوبت", "قبل از آزمایش",
                 REMIND_AT, ReminderType.APPOINTMENT, ReminderStatus.CONFIRMED, 501L,
-                REMIND_AT.plusSeconds(3600), 60, false, false, REMIND_AT, REMIND_AT);
+                REMIND_AT.plusSeconds(3600), 80, false, true, 1, 20, false, REMIND_AT, REMIND_AT);
 
         String json = MAPPER.writeValueAsString(response);
 
         assertTrue(json.contains("\"status\":\"CONFIRMED\""), json);
-        assertTrue(json.contains("\"leadTimeMinutes\":60"), json);
+        assertTrue(json.contains("\"leadTimeMinutes\":80"), json);
+        assertTrue(json.contains("\"active\":true"), json);
+        assertTrue(json.contains("\"remindBeforeHours\":1"), json);
         assertTrue(json.contains("\"appointmentStartAt\""), json);
         assertFalse(json.contains("\"source\""), json);
         assertEquals(response, MAPPER.readValue(json, ReminderResponse.class));

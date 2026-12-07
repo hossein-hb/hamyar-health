@@ -47,6 +47,30 @@ public final class AvailabilitySlotSpecifications {
         };
     }
 
+    /**
+     * Every slot of one doctor inside the window, whatever its state (open, closed or past); the
+     * caller derives the {@code SlotStatus} of each row. Used when a booking screen has to show why
+     * a window cannot be picked, not only the ones that can.
+     */
+    public static Specification<AvailabilitySlot> every(Long doctorId, Instant from, Instant to,
+                                                        SlotSessionType sessionType) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("doctor").get("id"), doctorId));
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.<Instant>get("startAt"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThan(root.<Instant>get("startAt"), to));
+            }
+            if (sessionType != null) {
+                predicates.add(cb.or(cb.equal(root.get("sessionType"), sessionType),
+                        cb.equal(root.get("sessionType"), SlotSessionType.BOTH)));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
     /** One doctor's own slots in the optional window, including closed ones unless {@code onlyOpen}. */
     public static Specification<AvailabilitySlot> ownedBy(Long doctorId, Instant from, Instant to,
                                                           boolean onlyOpen) {

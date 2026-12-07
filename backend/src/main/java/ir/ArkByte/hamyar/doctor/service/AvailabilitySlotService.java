@@ -27,6 +27,7 @@ import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotQueryParams;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotStatus;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
@@ -165,6 +166,19 @@ public class AvailabilitySlotService {
 
     /** Sprint 3: GET /doctors/{id}/slots - open future slots of a VERIFIED doctor. */
     public List<SlotResponse> listPublicSlots(Long doctorId, SlotQueryParams params) {
+        return listPublicSlots(doctorId, params, false);
+    }
+
+    /**
+     * Sprint 3: GET /doctors/{id}/slots (API 3.4.4).
+     *
+     * <p>Without {@code includeUnavailable} only the bookable windows are returned, which is the
+     * original contract. With it, every window of the asked range is returned together with its
+     * {@link SlotStatus}, so a booking screen can list a booked, closed or past window as
+     * non-selectable instead of hiding it.</p>
+     */
+    public List<SlotResponse> listPublicSlots(Long doctorId, SlotQueryParams params,
+                                              boolean includeUnavailable) {
         Doctor doctor = doctorRepository.findByIdAndVerificationStatus(doctorId,
                         DoctorVerificationStatus.VERIFIED)
                 .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
@@ -174,15 +188,19 @@ public class AvailabilitySlotService {
         LocalDate to = params == null || params.to() == null
                 ? from.plusDays(DEFAULT_PUBLIC_WINDOW_DAYS) : params.to();
 
+        Instant windowStart = from.atStartOfDay(zone).toInstant();
+        Instant windowEnd = to.plusDays(1).atStartOfDay(zone).toInstant();
+        SlotSessionType requestedType = params == null ? null : SlotTypes.of(params.sessionType());
+
         List<AvailabilitySlot> slots = slotRepository.findAll(
-                AvailabilitySlotSpecifications.open(doctor.getId(),
-                        from.atStartOfDay(zone).toInstant(),
-                        to.plusDays(1).atStartOfDay(zone).toInstant(),
-                        params == null ? null : SlotTypes.of(params.sessionType()),
-                        now),
+                includeUnavailable
+                        ? AvailabilitySlotSpecifications.every(doctor.getId(), windowStart, windowEnd,
+                                requestedType)
+                        : AvailabilitySlotSpecifications.open(doctor.getId(), windowStart, windowEnd,
+                                requestedType, now),
                 Sort.by("startAt").ascending());
         return slots.stream()
-                .map(slot -> doctorMapper.toSlotResponse(slot, isFree(slot.getId())))
+                .map(slot -> doctorMapper.toSlotResponse(slot, statusOf(slot, now)))
                 .toList();
     }
 
@@ -215,7 +233,7 @@ public class AvailabilitySlotService {
         return candidates.stream()
                 .filter(slot -> isFree(slot.getId()))
                 .findFirst()
-                .map(slot -> doctorMapper.toSlotResponse(slot, true));
+                .map(slot -> doctorMapper.toSlotResponse(slot, SlotStatus.AVAILABLE));
     }
 
     /** Sprint 3: PUT /doctors/me/slots/{slotId} - partial edit of an own slot. */
@@ -282,6 +300,21 @@ public class AvailabilitySlotService {
 
     private boolean isFree(Long slotId) {
         return !isActive(slotId);
+    }
+
+    /**
+     * The public state of one window. A past window is reported as such even when it is booked, and
+     * a booked future window stays {@code BOOKED} instead of looking merely closed; nothing about
+     * the appointment itself (id, patient) is exposed.
+     */
+    private SlotStatus statusOf(AvailabilitySlot slot, Instant now) {
+        if (!slot.getStartAt().isAfter(now)) {
+            return SlotStatus.PAST;
+        }
+        if (isActive(slot.getId())) {
+            return SlotStatus.BOOKED;
+        }
+        return slot.isOpen() ? SlotStatus.AVAILABLE : SlotStatus.UNAVAILABLE;
     }
 
     private boolean isActive(Long slotId) {

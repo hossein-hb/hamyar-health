@@ -34,6 +34,8 @@ import io.swagger.v3.oas.models.responses.ApiResponses;
  *   <li>401 {@code AUTH-002} and 403 {@code AUTH-011} only on operations that declare a security
  *       requirement;</li>
  *   <li>404 {@code RES-001} when the path carries an {@code {id}};</li>
+ *   <li>405 {@code VAL-001} on every operation - the path exists but not for the method sent, and
+ *       the {@code Allow} header lists the methods it serves;</li>
  *   <li>409 on state-changing methods - {@code BIZ-001} duplicate, {@code BIZ-002} slot taken,
  *       {@code BIZ-003} overlap, {@code BIZ-004} invalid transition;</li>
  *   <li>413 {@code VAL-003} and 415 {@code VAL-002} on {@code multipart/form-data} uploads;</li>
@@ -96,6 +98,8 @@ public class ApiErrorResponsesCustomizer implements OpenApiCustomizer {
                     + "slot already booked (`BIZ-002`), overlapping time (`BIZ-003`) or an "
                     + "invalid state transition (`BIZ-004`).");
         }
+        add(responses, "405", "The path exists but the HTTP method is not supported "
+                + "(`VAL-001`); the `Allow` header lists the methods this operation serves.");
         if (multipart) {
             add(responses, "413", "The upload is larger than the configured limit (`VAL-003`).");
             add(responses, "415", "The uploaded media type is not supported (`VAL-002`).");

@@ -15,6 +15,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import jakarta.persistence.LockModeType;
@@ -66,6 +67,35 @@ public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySl
                                         @Param("now") Instant now,
                                         @Param("sessionTypes") Collection<SlotSessionType> sessionTypes,
                                         Pageable pageable);
+
+    /**
+     * API 3.4.2: earliest bookable window of every given doctor in one query, so the doctor list
+     * does not run one query per row. "Bookable" is the same rule as {@code SlotStatus.AVAILABLE}:
+     * open, in the future and without a PENDING/CONFIRMED appointment.
+     */
+    @Query("""
+            select s.doctor.id as doctorId, min(s.startAt) as firstStart
+              from AvailabilitySlot s
+             where s.doctor.id in :doctorIds
+               and s.isOpen = true
+               and s.startAt > :now
+               and not exists (
+                     select a.id from Appointment a
+                      where a.slot = s
+                        and a.status in :activeStatuses)
+             group by s.doctor.id
+            """)
+    List<FirstAvailableSlot> findFirstAvailableSlots(@Param("doctorIds") Collection<Long> doctorIds,
+                                                     @Param("now") Instant now,
+                                                     @Param("activeStatuses") Collection<AppointmentStatus> activeStatuses);
+
+    /** Row of {@link #findFirstAvailableSlots(Long, Instant, Collection)}: doctor id and its earliest free start. */
+    interface FirstAvailableSlot {
+
+        Long getDoctorId();
+
+        Instant getFirstStart();
+    }
 
     /**
      * API 3.4.9: {@code 409 BIZ-003} when the new window overlaps one of the doctor's open slots.

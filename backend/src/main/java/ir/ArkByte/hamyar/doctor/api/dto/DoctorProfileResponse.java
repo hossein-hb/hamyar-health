@@ -1,6 +1,7 @@
 package ir.ArkByte.hamyar.doctor.api.dto;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -37,5 +38,10 @@ public record DoctorProfileResponse(
         BigDecimal distanceKm,
         @Schema(description = "Structured clinic address used by the location filters.",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        AddressResponse address) {
+        AddressResponse address,
+        @Schema(description = "Start of the earliest bookable window (open, in the future and "
+                + "without an active appointment), or null when the doctor has none.",
+                example = "2026-11-12T09:00:00Z", format = "date-time",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Instant firstAvailableSlot) {
 }

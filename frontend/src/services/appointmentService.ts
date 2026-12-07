@@ -31,7 +31,12 @@ export interface DoctorProfile {
   verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
   verifiedAt?: string | null;
   rejectionReason?: string | null;
+  // Server-computed start of the earliest bookable window; null means "no free appointment now".
+  firstAvailableSlot?: string | null;
 }
+
+/** Booking state of one availability slot, as computed by the backend (API 3.4.4). */
+export type SlotStatus = 'AVAILABLE' | 'BOOKED' | 'UNAVAILABLE' | 'PAST';
 
 export interface AvailabilitySlot {
   id: number;
@@ -46,6 +51,7 @@ export interface AvailabilitySlot {
   isBooked?: boolean;
   isAvailable?: boolean;
   bookedAppointmentId?: number | null;
+  status?: SlotStatus;
 }
 
 export interface AppointmentSummary {
@@ -94,9 +100,19 @@ export const appointmentService = {
     return apiRequest<PageResponse<DoctorProfile>>(`/doctors${qs ? `?${qs}` : ''}`);
   },
 
-  getDoctorSlots: (doctorId: number, sessionType?: string) => {
-    const qs = sessionType ? `?sessionType=${encodeURIComponent(sessionType)}` : '';
-    return apiRequest<AvailabilitySlot[]>(`/doctors/${doctorId}/slots${qs}`);
+  // includeUnavailable also returns booked, closed and past windows, each with its status, so the
+  // booking screen can show them as non-selectable instead of hiding them.
+  getDoctorSlots: (
+    doctorId: number,
+    params: { from?: string; to?: string; sessionType?: string; includeUnavailable?: boolean } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    if (params.sessionType) query.set('sessionType', params.sessionType);
+    if (params.includeUnavailable) query.set('includeUnavailable', 'true');
+    const qs = query.toString();
+    return apiRequest<AvailabilitySlot[]>(`/doctors/${doctorId}/slots${qs ? `?${qs}` : ''}`);
   },
 
   previewAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON'; notes?: string }) =>

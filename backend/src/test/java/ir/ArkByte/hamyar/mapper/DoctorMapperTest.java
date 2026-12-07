@@ -15,6 +15,7 @@ import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotStatus;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
@@ -51,7 +52,7 @@ class DoctorMapperTest {
     @Test
     void publicProfileCarriesComputedRatingAndDistance() {
         DoctorProfileResponse response = mapper.toProfile(doctor, new BigDecimal("4.5"), 12L,
-                new BigDecimal("3.2"));
+                new BigDecimal("3.2"), TestFixtures.NOW.plusSeconds(3600));
 
         assertEquals(12L, response.id());
         assertEquals("کاربر 12", response.name());
@@ -81,13 +82,15 @@ class DoctorMapperTest {
     void publicSlotNeverExposesTheMeetingUrl() {
         AvailabilitySlot slot = TestFixtures.slot(345L, doctor);
 
-        SlotResponse response = mapper.toSlotResponse(slot, true);
+        SlotResponse response = mapper.toSlotResponse(slot, SlotStatus.AVAILABLE);
 
         assertEquals(345L, response.id());
         assertEquals(true, response.isBookable());
+        assertEquals(SlotStatus.AVAILABLE, response.status());
         TestFixtures.assertNoForbiddenComponents(response);
         assertNoMeetingUrl(response);
-        assertEquals(6, response.getClass().getRecordComponents().length);
+        assertEquals(7, response.getClass().getRecordComponents().length);
+        assertEquals(false, mapper.toSlotResponse(slot, SlotStatus.BOOKED).isBookable());
     }
 
     @Test

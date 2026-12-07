@@ -139,6 +139,33 @@ class AppointmentServiceTest {
     }
 
     @Test
+    @DisplayName("a window the doctor closed cannot be booked even when it looks free")
+    void closedSlotIsRejected() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        slot.setOpen(false);
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+
+        assertThrows(BusinessRuleViolationException.class, () -> appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)));
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("a window that already started cannot be booked")
+    void pastSlotIsRejected() {
+        slot.setStartAt(TestFixtures.NOW.minusSeconds(1800));
+        slot.setEndAt(TestFixtures.NOW.minusSeconds(1500));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+
+        assertThrows(BusinessRuleViolationException.class, () -> appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)));
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+    }
+
+    @Test
     @DisplayName("a slot of another doctor cannot be booked through this doctor id")
     void slotMustBelongToTheRequestedDoctor() {
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));

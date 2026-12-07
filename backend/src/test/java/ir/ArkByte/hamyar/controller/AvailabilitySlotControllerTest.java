@@ -25,6 +25,7 @@ import ir.ArkByte.hamyar.doctor.api.AvailabilitySlotController;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotQueryParams;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotStatus;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.service.AvailabilitySlotService;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -97,14 +98,32 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
     @DisplayName("3.4.4 the public slot list needs no token")
     void publicSlotsAreOpen() throws Exception {
         SlotResponse publicSlot = new SlotResponse(5L, Instant.parse("2026-11-12T09:00:00Z"),
-                Instant.parse("2026-11-12T09:30:00Z"), SlotSessionType.VIRTUAL, null, true);
-        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class)))
+                Instant.parse("2026-11-12T09:30:00Z"), SlotSessionType.VIRTUAL, null, true,
+                SlotStatus.AVAILABLE);
+        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(false)))
                 .thenReturn(List.of(publicSlot));
 
         mockMvc.perform(get("/doctors/12/slots"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(5))
+                .andExpect(jsonPath("$[0].status").value("AVAILABLE"))
+                .andExpect(jsonPath("$[0].isBookable").value(true))
                 .andExpect(jsonPath("$[0].meetingUrl").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("3.4.4 includeUnavailable asks for the non-bookable windows too")
+    void publicSlotsCanIncludeUnavailableWindows() throws Exception {
+        SlotResponse booked = new SlotResponse(6L, Instant.parse("2026-11-12T10:00:00Z"),
+                Instant.parse("2026-11-12T10:30:00Z"), SlotSessionType.VIRTUAL, null, false,
+                SlotStatus.BOOKED);
+        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(true)))
+                .thenReturn(List.of(booked));
+
+        mockMvc.perform(get("/doctors/12/slots").param("includeUnavailable", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("BOOKED"))
+                .andExpect(jsonPath("$[0].isBookable").value(false));
     }
 
     @Test

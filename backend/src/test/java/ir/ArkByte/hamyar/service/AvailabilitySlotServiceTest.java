@@ -1,7 +1,9 @@
 package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,11 +23,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotStatus;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
@@ -96,6 +101,30 @@ class AvailabilitySlotServiceTest {
     }
 
     @Test
+    @DisplayName("the public list tells an available window from a booked, closed or past one")
+    void publicListCarriesTheSlotStatus() {
+        AvailabilitySlot free = slotAt(5L, TestFixtures.NOW.plusSeconds(3600), true);
+        AvailabilitySlot booked = slotAt(6L, TestFixtures.NOW.plusSeconds(5400), true);
+        AvailabilitySlot closed = slotAt(7L, TestFixtures.NOW.plusSeconds(7200), false);
+        AvailabilitySlot past = slotAt(8L, TestFixtures.NOW.minusSeconds(3600), true);
+
+        when(doctorRepository.findByIdAndVerificationStatus(20L, DoctorVerificationStatus.VERIFIED))
+                .thenReturn(Optional.of(doctor));
+        when(slotRepository.findAll(any(Specification.class), any(Sort.class)))
+                .thenReturn(List.of(past, free, booked, closed));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(5L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(true);
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(7L), anyList())).thenReturn(false);
+
+        List<SlotResponse> slots = slotService.listPublicSlots(20L, null, true);
+
+        assertEquals(List.of(SlotStatus.PAST, SlotStatus.AVAILABLE, SlotStatus.BOOKED,
+                SlotStatus.UNAVAILABLE), slots.stream().map(SlotResponse::status).toList());
+        assertTrue(slots.get(1).isBookable());
+        assertFalse(slots.get(2).isBookable());
+    }
+
+    @Test
     @DisplayName("next-available skips slots that already hold an active appointment")
     void nextAvailableSkipsBookedSlots() {
         AvailabilitySlot booked = TestFixtures.slot(5L, doctor);
@@ -110,5 +139,13 @@ class AvailabilitySlotServiceTest {
         Optional<SlotResponse> next = slotService.nextAvailable(20L, ConsultationType.VIRTUAL);
 
         assertEquals(6L, next.orElseThrow().id().longValue());
+    }
+
+    private AvailabilitySlot slotAt(long id, Instant startAt, boolean open) {
+        AvailabilitySlot slot = TestFixtures.slot(id, doctor);
+        slot.setStartAt(startAt);
+        slot.setEndAt(startAt.plusSeconds(1800));
+        slot.setOpen(open);
+        return slot;
     }
 }

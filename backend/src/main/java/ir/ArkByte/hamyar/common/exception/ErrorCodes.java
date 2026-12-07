@@ -6,7 +6,7 @@ package ir.ArkByte.hamyar.common.exception;
  */
 public final class ErrorCodes {
 
-    /** 400: malformed request. */
+    /** 400: malformed request; also the 405 of a method the path does not serve. */
     public static final String VALIDATION = "VAL-001";
     /** 422: field validation failed. */
     public static final String FIELD_VALIDATION = "VAL-010";

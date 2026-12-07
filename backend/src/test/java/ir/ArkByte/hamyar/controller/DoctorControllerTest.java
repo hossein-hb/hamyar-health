@@ -52,7 +52,7 @@ class DoctorControllerTest extends WebMvcTestSupport {
     private DoctorProfileResponse profile() {
         return new DoctorProfileResponse(12L, "دکتر مریم احمدی",
                 new SpecialtyResponse(3, "Cardiology"), "bio", "Tehran", null, null, true, null,
-                null);
+                null, null);
     }
 
     @Test

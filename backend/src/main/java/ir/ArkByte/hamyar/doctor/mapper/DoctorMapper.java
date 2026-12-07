@@ -1,6 +1,7 @@
 package ir.ArkByte.hamyar.doctor.mapper;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import org.springframework.stereotype.Component;
 
@@ -12,6 +13,7 @@ import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.SlotStatus;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateDoctorProfileRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
@@ -52,9 +54,11 @@ public class DoctorMapper {
      * @param ratingAverage approved-review average, or null when the doctor has none
      * @param ratingCount   number of approved reviews, or null when the doctor has none
      * @param distanceKm    distance from the search origin, only in the nearby search
+     * @param firstAvailableSlot start of the earliest bookable window, or null when there is none
      */
     public DoctorProfileResponse toProfile(Doctor doctor, BigDecimal ratingAverage,
-                                           Long ratingCount, BigDecimal distanceKm) {
+                                           Long ratingCount, BigDecimal distanceKm,
+                                           Instant firstAvailableSlot) {
         return new DoctorProfileResponse(
                 doctor.getId(),
                 doctor.getUser().getFullName(),
@@ -65,7 +69,8 @@ public class DoctorMapper {
                 ratingCount,
                 doctor.isAcceptingBookings(),
                 distanceKm,
-                toAddressResponse(doctor.getAddress()));
+                toAddressResponse(doctor.getAddress()),
+                firstAvailableSlot);
     }
 
     /** Profile of the logged-in doctor including verification and contact data. */
@@ -140,15 +145,16 @@ public class DoctorMapper {
         return new BulkCreateSlotsResponse(createdCount, skippedConflicts);
     }
 
-    /** Public slot projection without the meeting URL. */
-    public SlotResponse toSlotResponse(AvailabilitySlot slot, boolean isBookable) {
+    /** Public slot projection without the meeting URL; {@code isBookable} follows {@code status}. */
+    public SlotResponse toSlotResponse(AvailabilitySlot slot, SlotStatus status) {
         return new SlotResponse(
                 slot.getId(),
                 slot.getStartAt(),
                 slot.getEndAt(),
                 slot.getSessionType(),
                 slot.getLocationAddress(),
-                isBookable);
+                status == SlotStatus.AVAILABLE,
+                status);
     }
 
     /**

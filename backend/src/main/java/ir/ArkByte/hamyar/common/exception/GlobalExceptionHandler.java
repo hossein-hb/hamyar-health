@@ -2,11 +2,13 @@ package ir.ArkByte.hamyar.common.exception;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,6 +16,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
@@ -137,6 +140,26 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMediaType(HttpMediaTypeNotSupportedException exception) {
         return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCodes.UNSUPPORTED_MEDIA,
                 "نوع فایل پشتیبانی نمی‌شود", List.of());
+    }
+
+    /**
+     * The path exists but not for this method (405 VAL-001): for example a {@code PUT} on a route
+     * that only serves {@code PATCH}. This used to fall through to
+     * {@link #handleUnexpected(Exception)} and answer {@code 500 SRV-001}, which reported a client
+     * contract mistake as a server fault. The {@code Allow} header names the methods the path
+     * really serves.
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException exception) {
+        HttpStatus status = HttpStatus.METHOD_NOT_ALLOWED;
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
+        Set<HttpMethod> supported = exception.getSupportedHttpMethods();
+        if (supported != null && !supported.isEmpty()) {
+            response.allow(supported.toArray(new HttpMethod[0]));
+        }
+        return response.body(new ErrorResponse(Instant.now(), status.value(),
+                ErrorCodes.VALIDATION, "متد درخواست برای این مسیر پشتیبانی نمی‌شود", List.of()));
     }
 
     /**

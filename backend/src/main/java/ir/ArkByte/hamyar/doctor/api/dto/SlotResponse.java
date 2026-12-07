@@ -29,8 +29,14 @@ public record SlotResponse(
                 + "`VIRTUAL`.", example = "تهران، خیابان ولیعصر، پلاک ۱۰",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String locationAddress,
-        @Schema(description = "Whether the window can be booked right now: open, in the future and "
-                + "without an active appointment.", example = "true",
+        @Schema(description = "Whether the window can be booked right now; the same information as "
+                + "`status == AVAILABLE`, kept for clients written before `status` existed.",
+                example = "true", requiredMode = Schema.RequiredMode.REQUIRED)
+        @JsonProperty("isBookable") boolean isBookable,
+        @Schema(description = "Booking state of the window. `AVAILABLE` is the only bookable one; "
+                + "`BOOKED`, `UNAVAILABLE` and `PAST` only explain why it is not.",
+                example = "AVAILABLE",
+                allowableValues = {"AVAILABLE", "BOOKED", "UNAVAILABLE", "PAST"},
                 requiredMode = Schema.RequiredMode.REQUIRED)
-        @JsonProperty("isBookable") boolean isBookable) {
+        SlotStatus status) {
 }

@@ -185,15 +185,23 @@ public class AvailabilitySlotController {
     }
 
     /** 3.4.4 (S3) - open future slots of a doctor; public and without the meeting URL. */
-    @Operation(operationId = "listDoctorSlots", summary = "List a doctor's open slots",
+    @Operation(operationId = "listDoctorSlots", summary = "List a doctor's slots with their state",
             description = """
-                    The open, future slots of a VERIFIED doctor, optionally limited by `from`,
-                    `to` and `sessionType` (an exact match or a `BOTH` slot). Defaults to today
-                    through the next 14 days.
+                    The slots of a VERIFIED doctor, optionally limited by `from`, `to` and
+                    `sessionType` (an exact match or a `BOTH` slot). Defaults to today through the
+                    next 14 days.
 
-                    The meeting URL is never part of this projection: it is only released by
-                    `GET /appointments/{id}/session` to the two parties inside the time window.
-                    Public: no access token required.
+                    Every slot carries its `status`: `AVAILABLE` (bookable), `BOOKED` (an active
+                    appointment holds it), `UNAVAILABLE` (the doctor closed the window) or `PAST`.
+                    `isBookable` stays true only for `AVAILABLE`.
+
+                    By default only bookable windows are returned. Pass `includeUnavailable=true`
+                    to receive the booked, closed and past windows of the range as well, which is
+                    what a booking screen needs to show them as non-selectable.
+
+                    The meeting URL is never part of this projection, and a booked slot reveals no
+                    patient data: it is only released by `GET /appointments/{id}/session` to the two
+                    parties inside the time window. Public: no access token required.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200",
@@ -204,8 +212,11 @@ public class AvailabilitySlotController {
     @GetMapping("/{id}/slots")
     public List<SlotResponse> publicSlots(
             @Parameter(description = "Doctor id.", example = "12") @PathVariable("id") Long doctorId,
-            @Valid @ModelAttribute SlotQueryParams params) {
-        return slotService.listPublicSlots(doctorId, params);
+            @Valid @ModelAttribute SlotQueryParams params,
+            @Parameter(description = "Also return booked, closed and past windows with their "
+                    + "status instead of only the bookable ones.", example = "false")
+            @RequestParam(defaultValue = "false") boolean includeUnavailable) {
+        return slotService.listPublicSlots(doctorId, params, includeUnavailable);
     }
 
     /** 3.4.5 (S3) - earliest open slot of the type, or 204 when none exists. */

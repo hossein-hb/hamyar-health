@@ -85,15 +85,16 @@ class DtoValidationTest {
     }
 
     @Test
-    void reminderLeadTimeRequestMustStayInsideThePreferenceRange() {
-        assertFalse(valid(new UpdateReminderLeadTimeRequest(null)));
-        assertFalse(valid(new UpdateReminderLeadTimeRequest(4)));
-        assertTrue(valid(new UpdateReminderLeadTimeRequest(
-                UserPreference.MIN_REMINDER_LEAD_TIME_MINUTES)));
-        assertTrue(valid(new UpdateReminderLeadTimeRequest(120)));
-        assertTrue(valid(new UpdateReminderLeadTimeRequest(
-                UserPreference.MAX_REMINDER_LEAD_TIME_MINUTES)));
-        assertFalse(valid(new UpdateReminderLeadTimeRequest(1441)));
+    void reminderSettingsRequestMustStayInsideTheDocumentedRange() {
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(null, 1, 20)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(true, null, 20)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(true, 1, null)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(true, -1, 20)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(true, 25, 0)));
+        assertFalse(valid(new UpdateReminderLeadTimeRequest(true, 1, 60)));
+        assertTrue(valid(new UpdateReminderLeadTimeRequest(true, 1, 20)));
+        assertTrue(valid(new UpdateReminderLeadTimeRequest(false, 0, 5)));
+        assertTrue(valid(new UpdateReminderLeadTimeRequest(true, 24, 0)));
     }
 
     @Test
