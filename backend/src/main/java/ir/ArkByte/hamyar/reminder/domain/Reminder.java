@@ -28,9 +28,12 @@ import org.hibernate.annotations.UpdateTimestamp;
  * Reminder of one doctor appointment, owned by the patient; table {@code reminders}.
  *
  * <p>A reminder is never created by the user: the booking flow creates it, re-times it whenever the
- * appointment moves and cancels it with the appointment. It fires at {@code startAt - leadTime},
- * where the lead time is the reminder's own value or, when that is {@code null}, the user's
- * preference.</p>
+ * appointment moves and cancels it with the appointment. It fires at
+ * {@code startAt - (remindBeforeHours * 60 + remindBeforeMinutes)}, where the offset is the
+ * reminder's own value or, when that is {@code null}, the user's preference.</p>
+ *
+ * <p>{@code active} is the user's switch: an inactive reminder keeps its configured time but the
+ * dispatcher never sends for it.</p>
  */
 @Entity
 @Table(name = "reminders")
@@ -76,10 +79,23 @@ public class Reminder {
     /**
      * Minutes before the appointment at which this reminder fires. {@code null} means "use the
      * user's own {@code reminderLeadTimeMinutes}", which is also what a later change of that
-     * preference realigns.
+     * preference realigns. It mirrors {@code remindBeforeHours * 60 + remindBeforeMinutes} whenever
+     * the user set the offset of this reminder.
      */
     @Column(name = "lead_time_minutes")
     private Integer leadTimeMinutes;
+
+    /** The user's on/off switch; an inactive reminder is never dispatched. */
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;                                     // DB default TRUE
+
+    /** Hours of the offset before the appointment start (0…24). */
+    @Column(name = "remind_before_hours", nullable = false)
+    private int remindBeforeHours = 1;                                 // DB default 1
+
+    /** Minute part of the offset, added to the hours (0…59). */
+    @Column(name = "remind_before_minutes", nullable = false)
+    private int remindBeforeMinutes = 0;                               // DB default 0
 
     /**
      * When the due notification of the current occurrence went out; {@code null} means "not sent
@@ -129,6 +145,20 @@ public class Reminder {
     @Override
     public String toString() {
         return "Reminder{id=" + id + ", title=" + title + ", status=" + status + "}";
+    }
+
+    /** Total offset before the appointment: {@code hours * 60 + minutes}. */
+    public int remindBeforeTotalMinutes() {
+        return remindBeforeHours * 60 + remindBeforeMinutes;
+    }
+
+    /**
+     * Splits a total offset into the stored hours + minutes pair (the minutes stay 0…59), so the two
+     * columns and {@code leadTimeMinutes} can never disagree.
+     */
+    public void applyRemindBefore(int totalMinutes) {
+        this.remindBeforeHours = totalMinutes / 60;
+        this.remindBeforeMinutes = totalMinutes % 60;
     }
 
     /** Records that the notification of the current occurrence has been dispatched. */

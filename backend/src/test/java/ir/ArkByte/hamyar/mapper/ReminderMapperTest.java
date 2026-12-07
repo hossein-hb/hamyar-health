@@ -61,11 +61,19 @@ class ReminderMapperTest {
         assertEquals(reminder.getAppointment().getStartAt(), followingThePreference.appointmentStartAt());
         assertEquals(DEFAULT_LEAD_TIME, followingThePreference.leadTimeMinutes());
         assertFalse(followingThePreference.leadTimeCustomized());
+        assertTrue(followingThePreference.active());
+        assertEquals(1, followingThePreference.remindBeforeHours());
+        assertEquals(0, followingThePreference.remindBeforeMinutes());
 
-        reminder.setLeadTimeMinutes(120);
+        reminder.setLeadTimeMinutes(80);
         ReminderResponse customized = mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME);
-        assertEquals(120, customized.leadTimeMinutes());
+        assertEquals(80, customized.leadTimeMinutes());
         assertTrue(customized.leadTimeCustomized());
+        assertEquals(1, customized.remindBeforeHours());
+        assertEquals(20, customized.remindBeforeMinutes());
+
+        reminder.setActive(false);
+        assertFalse(mapper.toResponse(reminder, TestFixtures.NOW, DEFAULT_LEAD_TIME).active());
     }
 
     @Test

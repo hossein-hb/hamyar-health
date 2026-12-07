@@ -1,9 +1,11 @@
 package ir.ArkByte.hamyar.reminder.service;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -54,6 +56,24 @@ class ReminderDispatchSchedulerTest {
         first.setRemindAt(NOW.minusSeconds(60));
         second = TestFixtures.reminder(2L, user);
         second.setRemindAt(NOW.minusSeconds(30));
+        // The send-time re-read finds every row active and unsent unless a test says otherwise.
+        lenient().when(reminderService.isNotificationDue(anyLong())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("a reminder switched off between the poll and the send produces no message")
+    void inactiveReminderIsNotDelivered() {
+        when(reminderRepository.findDueForNotification(any(Instant.class), any(Instant.class), any()))
+                .thenReturn(List.of(first, second));
+        when(reminderService.isNotificationDue(1L)).thenReturn(false);
+        first.setActive(false);
+
+        scheduler.dispatchDueReminders();
+
+        verify(notificationService, never()).notifyReminder(any(), eq(1L), anyString(), any());
+        verify(reminderService, never()).markNotificationSent(1L);
+        verify(notificationService).notifyReminder(any(User.class), eq(2L), anyString(),
+                eq(second.getRemindAt()));
     }
 
     @Test

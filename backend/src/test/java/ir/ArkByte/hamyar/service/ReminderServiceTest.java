@@ -1,10 +1,12 @@
 package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -101,6 +103,9 @@ class ReminderServiceTest {
         assertSame(appointment, reminder.getAppointment());
         assertNull(reminder.getLeadTimeMinutes());
         assertNull(reminder.getNotificationSentAt());
+        assertTrue(reminder.isActive());
+        assertEquals(1, reminder.getRemindBeforeHours());
+        assertEquals(0, reminder.getRemindBeforeMinutes());
         verify(reminderRepository).save(reminder);
     }
 
@@ -233,6 +238,7 @@ class ReminderServiceTest {
 
         assertEquals(ReminderStatus.DISMISSED, response.status());
         assertEquals(ReminderStatus.DISMISSED, reminder.getStatus());
+        assertFalse(reminder.isActive());
         verify(reminderRepository).save(reminder);
     }
 
@@ -268,6 +274,7 @@ class ReminderServiceTest {
 
         assertEquals(ReminderStatus.COMPLETED, response.status());
         assertEquals(NOW, reminder.getCompletedAt());
+        assertFalse(reminder.isActive());
         verify(reminderRepository).save(reminder);
     }
 
@@ -281,13 +288,92 @@ class ReminderServiceTest {
         stubDefaultLeadTime(60);
 
         ReminderResponse response = reminderService.setLeadTime(PATIENT_ID, 4L,
-                new UpdateReminderLeadTimeRequest(120));
+                new UpdateReminderLeadTimeRequest(true, 2, 0));
 
         assertEquals(appointment.getStartAt().minus(Duration.ofMinutes(120)), response.remindAt());
         assertEquals(120, response.leadTimeMinutes());
         assertEquals(true, response.leadTimeCustomized());
         assertEquals(120, reminder.getLeadTimeMinutes());
+        assertTrue(reminder.isActive());
         assertNull(reminder.getNotificationSentAt());
+    }
+
+    @Test
+    @DisplayName("one hour and twenty minutes before the visit is the offset of the occurrence")
+    void setLeadTimeStoresHoursAndMinutesIndependently() {
+        Appointment appointment = appointment(NOW.plusSeconds(10 * 3600));
+        Reminder reminder = reminderOf(appointment);
+        when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
+        stubDefaultLeadTime(60);
+
+        ReminderResponse response = reminderService.setLeadTime(PATIENT_ID, 4L,
+                new UpdateReminderLeadTimeRequest(true, 1, 20));
+
+        // sendAt = appointmentAt - (1 * 60 + 20) minutes
+        assertEquals(appointment.getStartAt().minus(Duration.ofMinutes(80)), response.remindAt());
+        assertEquals(80, response.leadTimeMinutes());
+        assertEquals(1, response.remindBeforeHours());
+        assertEquals(20, response.remindBeforeMinutes());
+        assertEquals(1, reminder.getRemindBeforeHours());
+        assertEquals(20, reminder.getRemindBeforeMinutes());
+        assertEquals(80, reminder.getLeadTimeMinutes());
+        assertEquals(ReminderStatus.CONFIRMED, reminder.getStatus());
+    }
+
+    @Test
+    @DisplayName("switching the reminder off keeps its offset but stops the message")
+    void switchingTheReminderOffKeepsTheOffsetAndSilencesIt() {
+        Appointment appointment = appointment(NOW.plusSeconds(10 * 3600));
+        Reminder reminder = reminderOf(appointment);
+        when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
+        stubDefaultLeadTime(60);
+
+        ReminderResponse response = reminderService.setLeadTime(PATIENT_ID, 4L,
+                new UpdateReminderLeadTimeRequest(false, 1, 20));
+
+        assertEquals(false, response.active());
+        assertEquals(ReminderStatus.DISMISSED, reminder.getStatus());
+        assertEquals(false, reminder.isActive());
+        assertEquals(appointment.getStartAt().minus(Duration.ofMinutes(80)), reminder.getRemindAt());
+        assertEquals(1, reminder.getRemindBeforeHours());
+        assertEquals(20, reminder.getRemindBeforeMinutes());
+        when(reminderRepository.findById(4L)).thenReturn(Optional.of(reminder));
+        assertFalse(reminderService.isNotificationDue(4L));
+    }
+
+    @Test
+    @DisplayName("switching an inactive reminder back on re-arms its notification")
+    void switchingTheReminderOnReactivatesIt() {
+        Appointment appointment = appointment(NOW.plusSeconds(10 * 3600));
+        Reminder reminder = reminderOf(appointment);
+        reminder.setStatus(ReminderStatus.DISMISSED);
+        reminder.setActive(false);
+        when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
+        stubDefaultLeadTime(60);
+
+        ReminderResponse response = reminderService.setLeadTime(PATIENT_ID, 4L,
+                new UpdateReminderLeadTimeRequest(true, 1, 20));
+
+        assertTrue(response.active());
+        assertTrue(reminder.isActive());
+        assertEquals(ReminderStatus.CONFIRMED, reminder.getStatus());
+        assertEquals(NOW, reminder.getConfirmedAt());
+    }
+
+    @Test
+    @DisplayName("a delivery is skipped once the reminder was switched off")
+    void switchedOffReminderIsNotDue() {
+        Reminder reminder = reminderOf(appointment(NOW.plusSeconds(10 * 3600)));
+        reminder.setActive(false);
+        when(reminderRepository.findById(4L)).thenReturn(Optional.of(reminder));
+
+        assertFalse(reminderService.isNotificationDue(4L));
+
+        reminder.setActive(true);
+        assertTrue(reminderService.isNotificationDue(4L));
+
+        reminder.markNotificationSent(NOW.minusSeconds(60));
+        assertFalse(reminderService.isNotificationDue(4L));
     }
 
     @Test
@@ -298,7 +384,7 @@ class ReminderServiceTest {
         when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
 
         assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
-                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(120)));
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true, 2, 0)));
         verify(reminderRepository, never()).save(any(Reminder.class));
     }
 
@@ -308,12 +394,24 @@ class ReminderServiceTest {
         Reminder reminder = reminderOf(appointment(NOW.plusSeconds(10 * 3600)));
         when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
 
+        // 0 h 4 m and 24 h 59 m both fall outside the 5…1440 window of the account preference.
         assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
-                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true, 0,
                         UserPreference.MIN_REMINDER_LEAD_TIME_MINUTES - 1)));
         assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
-                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(
-                        UserPreference.MAX_REMINDER_LEAD_TIME_MINUTES + 1)));
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true,
+                        UserPreference.MAX_REMINDER_LEAD_TIME_MINUTES / 60, 59)));
+    }
+
+    @Test
+    @DisplayName("a minute that is not a minute part is rejected")
+    void setLeadTimeRejectsSixtyMinutes() {
+        Reminder reminder = reminderOf(appointment(NOW.plusSeconds(10 * 3600)));
+        when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
+
+        assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true, 1, 60)));
+        verify(reminderRepository, never()).save(any(Reminder.class));
     }
 
     @Test
@@ -325,7 +423,7 @@ class ReminderServiceTest {
         when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
 
         assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
-                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(30)));
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true, 0, 30)));
     }
 
     @Test
@@ -336,7 +434,7 @@ class ReminderServiceTest {
         when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
 
         assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
-                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(30)));
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true, 0, 30)));
     }
 
     @Test
@@ -349,7 +447,7 @@ class ReminderServiceTest {
         stubDefaultLeadTime(60);
 
         ReminderResponse response = reminderService.setLeadTime(PATIENT_ID, 4L,
-                new UpdateReminderLeadTimeRequest(30));
+                new UpdateReminderLeadTimeRequest(true, 0, 30));
 
         assertEquals(ReminderStatus.CONFIRMED, response.status());
         assertEquals(NOW, reminder.getConfirmedAt());
@@ -364,7 +462,7 @@ class ReminderServiceTest {
         when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
 
         assertThrows(ConflictException.class, () -> reminderService.setLeadTime(PATIENT_ID, 4L,
-                new UpdateReminderLeadTimeRequest(30)));
+                new UpdateReminderLeadTimeRequest(true, 0, 30)));
     }
 
     @Test

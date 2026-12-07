@@ -53,15 +53,19 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long>,
                                       @Param("dayEnd") Instant dayEnd);
 
     /**
-     * Dispatchable reminders of the scheduler: confirmed, not yet notified, still inside the allowed
-     * delay window ({@code earliest .. now}), and the appointment is neither cancelled nor started.
-     * The owner is fetched with the row because the scheduler runs outside a transaction.
+     * Dispatchable reminders of the scheduler: active, confirmed, not yet notified, still inside the
+     * allowed delay window ({@code earliest .. now}), and the appointment is neither cancelled nor
+     * started. The owner is fetched with the row because the scheduler runs outside a transaction.
+     *
+     * <p>{@code r.active} is the user's switch, so a reminder that is switched off is never part of
+     * this poll and no message is produced for it.</p>
      */
     @EntityGraph(attributePaths = {"user"})
     @Query("""
             select r
               from Reminder r
-             where r.status = ir.ArkByte.hamyar.reminder.domain.ReminderStatus.CONFIRMED
+             where r.active = true
+               and r.status = ir.ArkByte.hamyar.reminder.domain.ReminderStatus.CONFIRMED
                and r.notificationSentAt is null
                and r.remindAt <= :now
                and r.remindAt >= :earliest
@@ -83,7 +87,8 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long>,
     @Query("""
             select r
               from Reminder r
-             where r.status = ir.ArkByte.hamyar.reminder.domain.ReminderStatus.CONFIRMED
+             where r.active = true
+               and r.status = ir.ArkByte.hamyar.reminder.domain.ReminderStatus.CONFIRMED
                and r.notificationSentAt is null
                and (r.remindAt < :earliest
                     or r.appointment.startAt <= :now

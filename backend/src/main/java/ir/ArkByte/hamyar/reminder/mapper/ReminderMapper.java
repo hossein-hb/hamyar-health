@@ -19,7 +19,8 @@ import ir.ArkByte.hamyar.reminder.domain.ReminderStatus;
  * <p>Computed values are explicit parameters: {@code now} decides the overdue flag (remindAt in the
  * past and status CONFIRMED), {@code defaultLeadTimeMinutes} is the user's own lead time and decides
  * the effective lead time of a reminder without its own value. The occurrence time of a reminder is
- * its stored {@code remindAt}.
+ * its stored {@code remindAt}, and the hours + minutes pair is always that effective lead time
+ * split, so the three fields can never disagree.</p>
  *
  * <p>Requires fetched: {@code reminder.appointment}.
  */
@@ -28,6 +29,7 @@ public class ReminderMapper {
 
     /** Full reminder projection. */
     public ReminderResponse toResponse(Reminder reminder, Instant now, int defaultLeadTimeMinutes) {
+        int leadTime = leadTimeMinutes(reminder, defaultLeadTimeMinutes);
         return new ReminderResponse(
                 reminder.getId(),
                 reminder.getTitle(),
@@ -37,8 +39,11 @@ public class ReminderMapper {
                 reminder.getStatus(),
                 appointmentId(reminder),
                 appointmentStartAt(reminder),
-                leadTimeMinutes(reminder, defaultLeadTimeMinutes),
+                leadTime,
                 isLeadTimeCustomized(reminder),
+                reminder.isActive(),
+                leadTime / 60,
+                leadTime % 60,
                 isOverdue(reminder, now),
                 reminder.getCreatedAt(),
                 reminder.getUpdatedAt());

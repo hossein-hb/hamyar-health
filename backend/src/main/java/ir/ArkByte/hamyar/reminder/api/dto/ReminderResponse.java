@@ -46,6 +46,16 @@ public record ReminderResponse(
                 + "following the account preference.", example = "false",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         boolean leadTimeCustomized,
+        @Schema(description = "The user's switch: an inactive reminder never sends a message.",
+                example = "true", requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean active,
+        @Schema(description = "Hours of the offset before the appointment; with `remindBeforeMinutes` "
+                + "it equals `leadTimeMinutes`.", example = "1",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        int remindBeforeHours,
+        @Schema(description = "Minute part of the offset (0…59).", example = "20",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        int remindBeforeMinutes,
         @Schema(description = "Computed: `remindAt` is in the past while the reminder is still "
                 + "`CONFIRMED`.", example = "false", requiredMode = Schema.RequiredMode.REQUIRED)
         boolean overdue,

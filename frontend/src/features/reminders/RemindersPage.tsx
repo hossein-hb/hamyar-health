@@ -11,13 +11,11 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  FormControl,
+  FormControlLabel,
   Grid,
   IconButton,
-  InputLabel,
-  MenuItem,
-  Select,
   Stack,
+  Switch,
   Tab,
   Tabs,
   TextField,
@@ -25,10 +23,8 @@ import {
   Typography
 } from '@mui/material';
 import {
-  CheckCircle as CompleteIcon,
   Delete as DeleteIcon,
   Edit as EditIcon,
-  Snooze as SnoozeIcon,
   AccessTime as TimeIcon
 } from '@mui/icons-material';
 import { apiRequest } from '../../services/apiClient';
@@ -45,14 +41,20 @@ interface BackendReminder {
   remindAt: string;
   status?: string;
   isCompleted?: boolean;
+  active?: boolean;
+  appointmentStartAt?: string;
+  leadTimeMinutes?: number;
+  leadTimeCustomized?: boolean;
+  remindBeforeHours?: number;
+  remindBeforeMinutes?: number;
 }
 
-function toLocalDateTimeInput(isoOrDate: string | Date): string {
-  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+// Same range as UpdateReminderLeadTimeRequest (backend UserPreference.MIN/MAX_REMINDER_LEAD_TIME_MINUTES):
+// the hour and the minute are independent fields, but their total stays inside 5…1440 minutes.
+const MIN_LEAD_TIME_MINUTES = 5;
+const MAX_LEAD_TIME_MINUTES = 1440;
+const MAX_REMIND_BEFORE_HOURS = 24;
+const MAX_REMIND_BEFORE_MINUTES = 59;
 
 export default function RemindersPage() {
   const [reminders, setReminders] = useState<BackendReminder[]>([]);
@@ -60,19 +62,21 @@ export default function RemindersPage() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
 
-  // Existing reminders can be edited; clients cannot create reminders here.
+  // A reminder is created and re-timed by the booking flow; the only user edit is its settings
+  // (PATCH /reminders/{id}/lead-time): the on/off switch and the offset as hours + minutes.
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [remindAt, setRemindAt] = useState('');
-  const [reminderType, setReminderType] = useState<BackendReminderType>('PREPARATION');
+  const [editing, setEditing] = useState<BackendReminder | null>(null);
+  const [active, setActive] = useState(true);
+  const [hours, setHours] = useState('');
+  const [minutes, setMinutes] = useState('');
   const [dialogError, setDialogError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   // Delete confirmation
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  // The card switch stores the on/off state immediately, so only one toggle runs at a time.
+  const [togglingId, setTogglingId] = useState<number | null>(null);
 
   const fetchReminders = useCallback(async () => {
     setLoading(true);
@@ -93,11 +97,11 @@ export default function RemindersPage() {
   }, [fetchReminders]);
 
   const openEditDialog = (r: BackendReminder) => {
-    setEditingId(r.id);
-    setTitle(r.title);
-    setDescription(r.description || '');
-    setRemindAt(r.remindAt ? toLocalDateTimeInput(r.remindAt) : '');
-    setReminderType(r.type === 'APPOINTMENT' ? 'APPOINTMENT' : 'PREPARATION');
+    const total = r.leadTimeMinutes ?? 0;
+    setEditing(r);
+    setActive(r.active ?? (r.status !== 'DISMISSED' && r.status !== 'COMPLETED'));
+    setHours(String(r.remindBeforeHours ?? Math.floor(total / 60)));
+    setMinutes(String(r.remindBeforeMinutes ?? total % 60));
     setDialogError('');
     setFieldErrors({});
     setFormOpen(true);
@@ -105,15 +109,28 @@ export default function RemindersPage() {
 
   const handleSaveReminder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || !editing) return;
 
+    // The backend owns the occurrence time: remindAt = appointmentStartAt - (hours * 60 + minutes).
+    // It rejects a total outside the preference range (422 VAL-010) or one that lands in the past
+    // while the reminder is on (422 BIZ-010); the ranges are checked here as well so the dialog
+    // answers before the round trip.
+    const hoursValue = Number(hours);
+    const minutesValue = Number(minutes);
     const nextFieldErrors: Record<string, string> = {};
-    if (!title.trim()) nextFieldErrors.title = 'عنوان یادآور الزامی است.';
-    const parsed = remindAt ? new Date(remindAt) : null;
-    if (!parsed || Number.isNaN(parsed.getTime())) {
-      nextFieldErrors.remindAt = 'لطفاً تاریخ و ساعت معتبر انتخاب کنید.';
-    } else if (parsed.getTime() <= Date.now()) {
-      nextFieldErrors.remindAt = 'زمان یادآور باید در آینده باشد.';
+    if (!hours.trim() || !Number.isInteger(hoursValue)
+      || hoursValue < 0 || hoursValue > MAX_REMIND_BEFORE_HOURS) {
+      nextFieldErrors.hours = `ساعت را عددی بین ۰ و ${MAX_REMIND_BEFORE_HOURS} وارد کنید.`;
+    }
+    if (!minutes.trim() || !Number.isInteger(minutesValue)
+      || minutesValue < 0 || minutesValue > MAX_REMIND_BEFORE_MINUTES) {
+      nextFieldErrors.minutes = `دقیقه را عددی بین ۰ و ${MAX_REMIND_BEFORE_MINUTES} وارد کنید.`;
+    }
+    const totalMinutes = hoursValue * 60 + minutesValue;
+    if (!nextFieldErrors.hours && !nextFieldErrors.minutes
+      && (totalMinutes < MIN_LEAD_TIME_MINUTES || totalMinutes > MAX_LEAD_TIME_MINUTES)) {
+      nextFieldErrors.minutes =
+        `زمان یادآوری باید بین ${MIN_LEAD_TIME_MINUTES} و ${MAX_LEAD_TIME_MINUTES} دقیقه پیش از نوبت باشد.`;
     }
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -126,14 +143,10 @@ export default function RemindersPage() {
     setDialogError('');
     setFieldErrors({});
     try {
-      const payload = {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        remindAt: parsed!.toISOString(),
-        type: reminderType
-      };
-      if (!editingId) return;
-      await apiRequest(`/reminders/${editingId}`, { method: 'PUT', body: payload });
+      await apiRequest(`/reminders/${editing.id}/lead-time`, {
+        method: 'PATCH',
+        body: { active, hours: hoursValue, minutes: minutesValue }
+      });
       setFormOpen(false);
       fetchReminders();
     } catch (err: unknown) {
@@ -144,24 +157,27 @@ export default function RemindersPage() {
     }
   };
 
-  const handleComplete = async (id: number) => {
+  // Turning a reminder on or off is the switch on its card: it sends the same lead-time body with
+  // the offset the reminder already has, so the schedule stays untouched by a pure on/off change.
+  const toggleReminder = async (r: BackendReminder, nextActive: boolean) => {
+    if (togglingId !== null) return;
+    const total = r.leadTimeMinutes ?? 0;
+    const hoursValue = r.remindBeforeHours ?? Math.floor(total / 60);
+    const minutesValue = r.remindBeforeMinutes ?? total % 60;
+    setTogglingId(r.id);
+    setError('');
     try {
-      await apiRequest(`/reminders/${id}/complete`, { method: 'PATCH' });
-      fetchReminders();
-    } catch (err: unknown) {
-      setError(extractErrorMessage(err, 'خطا در تکمیل یادآور.'));
-    }
-  };
-
-  const handleSnooze = async (id: number) => {
-    try {
-      await apiRequest(`/reminders/${id}/snooze`, {
+      await apiRequest(`/reminders/${r.id}/lead-time`, {
         method: 'PATCH',
-        body: { minutes: 15 }
+        body: { active: nextActive, hours: hoursValue, minutes: minutesValue }
       });
       fetchReminders();
     } catch (err: unknown) {
-      setError(extractErrorMessage(err, 'خطا در به تعویق انداختن یادآور.'));
+      setError(
+        extractErrorMessage(err, nextActive ? 'خطا در روشن کردن یادآور.' : 'خطا در خاموش کردن یادآور.')
+      );
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -182,6 +198,16 @@ export default function RemindersPage() {
     if (tab === 'COMPLETED') return completed;
     return true;
   });
+
+  // Preview of the occurrence the backend will store for the entered offset.
+  const appointmentStart = editing?.appointmentStartAt ? new Date(editing.appointmentStartAt) : null;
+  const previewMinutes = Number(hours) * 60 + Number(minutes);
+  const previewRemindAt =
+    appointmentStart && !Number.isNaN(appointmentStart.getTime())
+      && hours.trim() !== '' && minutes.trim() !== ''
+      && Number.isFinite(previewMinutes)
+      ? new Date(appointmentStart.getTime() - previewMinutes * 60_000)
+      : null;
 
   return (
     <Stack spacing={3}>
@@ -215,6 +241,7 @@ export default function RemindersPage() {
         <Grid container spacing={2}>
           {filteredReminders.map((r) => {
             const completed = r.isCompleted || r.status === 'COMPLETED';
+            const switchedOff = !completed && r.active === false;
             return (
               <Grid key={r.id} size={{ xs: 12, md: 6 }}>
                 <Card sx={{ opacity: completed ? 0.75 : 1 }}>
@@ -224,11 +251,28 @@ export default function RemindersPage() {
                         <Typography variant="h6" sx={{ fontWeight: 700, textDecoration: completed ? 'line-through' : 'none' }}>
                           {r.title}
                         </Typography>
-                        <Chip
-                          size="small"
-                          label={completed ? 'تکمیل‌شده' : 'فعال'}
-                          color={completed ? 'success' : 'primary'}
-                        />
+                        {completed ? (
+                          <Chip size="small" label="تکمیل‌شده" color="success" />
+                        ) : (
+                          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                            <Typography
+                              variant="caption"
+                              color={switchedOff ? 'text.secondary' : 'primary'}
+                              sx={{ fontWeight: 600 }}
+                            >
+                              {switchedOff ? 'خاموش' : 'فعال'}
+                            </Typography>
+                            <Tooltip title={switchedOff ? 'روشن کردن یادآوری' : 'خاموش کردن یادآوری'}>
+                              <Switch
+                                size="small"
+                                checked={!switchedOff}
+                                onChange={(e) => toggleReminder(r, e.target.checked)}
+                                disabled={togglingId === r.id}
+                                slotProps={{ input: { 'aria-label': `وضعیت یادآوری «${r.title}»` } }}
+                              />
+                            </Tooltip>
+                          </Stack>
+                        )}
                       </Box>
 
                       {r.description && (
@@ -247,20 +291,6 @@ export default function RemindersPage() {
                       <Divider />
 
                       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                        {!completed && (
-                          <>
-                            <Tooltip title="تکمیل">
-                              <IconButton color="success" onClick={() => handleComplete(r.id)} aria-label="تکمیل">
-                                <CompleteIcon />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="تعویق ۱۵ دقیقه">
-                              <IconButton color="warning" onClick={() => handleSnooze(r.id)} aria-label="تعویق">
-                                <SnoozeIcon />
-                              </IconButton>
-                            </Tooltip>
-                          </>
-                        )}
                         <Tooltip title="ویرایش">
                           <IconButton color="primary" onClick={() => openEditDialog(r)} aria-label="ویرایش">
                             <EditIcon />
@@ -281,10 +311,10 @@ export default function RemindersPage() {
         </Grid>
       )}
 
-      {/* Edit Dialog */}
+      {/* Edit Dialog: the switch and the hours+minutes offset are the only fields the API accepts. */}
       <Dialog open={formOpen} onClose={() => !saving && setFormOpen(false)} maxWidth="sm" fullWidth>
         <Box component="form" onSubmit={handleSaveReminder} noValidate>
-          <DialogTitle>ویرایش یادآور</DialogTitle>
+          <DialogTitle>تنظیمات یادآوری</DialogTitle>
           <DialogContent>
             <Stack spacing={2.5} sx={{ mt: 1 }}>
               {dialogError && (
@@ -292,57 +322,67 @@ export default function RemindersPage() {
                   {dialogError}
                 </Alert>
               )}
-              <TextField
-                label="عنوان یادآور"
-                value={title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  if (fieldErrors.title) setFieldErrors((p) => ({ ...p, title: '' }));
-                }}
-                required
-                disabled={saving}
-                error={Boolean(fieldErrors.title)}
-                helperText={fieldErrors.title}
+              {editing?.title && (
+                <Typography variant="body2" color="text.secondary">
+                  {editing.title}
+                </Typography>
+              )}
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                    disabled={saving}
+                    slotProps={{ input: { 'aria-label': 'یادآوری فعال باشد' } }}
+                  />
+                }
+                label="یادآوری فعال باشد"
               />
-              <FormControl fullWidth size="small">
-                <InputLabel>نوع یادآور</InputLabel>
-                <Select
-                  value={reminderType}
-                  label="نوع یادآور"
-                  disabled={saving}
-                  onChange={(e) => setReminderType(e.target.value as BackendReminderType)}
-                >
-                  <MenuItem value="PREPARATION">آماده‌سازی / دارو و آزمایش</MenuItem>
-                  <MenuItem value="APPOINTMENT">قرار پزشکی</MenuItem>
-                </Select>
-              </FormControl>
-              <TextField
-                label="زمان یادآوری"
-                type="datetime-local"
-                value={remindAt}
-                onChange={(e) => {
-                  setRemindAt(e.target.value);
-                  if (fieldErrors.remindAt) setFieldErrors((p) => ({ ...p, remindAt: '' }));
-                }}
-                required
-                disabled={saving}
-                error={Boolean(fieldErrors.remindAt)}
-                helperText={fieldErrors.remindAt}
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
-              <TextField
-                label="توضیحات (اختیاری)"
-                value={description}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  if (fieldErrors.description) setFieldErrors((p) => ({ ...p, description: '' }));
-                }}
-                multiline
-                rows={2}
-                disabled={saving}
-                error={Boolean(fieldErrors.description)}
-                helperText={fieldErrors.description}
-              />
+              {!active && (
+                <Typography variant="caption" color="text.secondary">
+                  یادآوری خاموش است؛ پیامی ارسال نمی‌شود.
+                </Typography>
+              )}
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  label="ساعت پیش از نوبت"
+                  type="number"
+                  value={hours}
+                  onChange={(e) => {
+                    setHours(e.target.value);
+                    if (fieldErrors.hours) setFieldErrors((p) => ({ ...p, hours: '' }));
+                  }}
+                  required
+                  fullWidth
+                  disabled={saving || !active}
+                  error={Boolean(fieldErrors.hours)}
+                  helperText={fieldErrors.hours || `بین ۰ و ${MAX_REMIND_BEFORE_HOURS}`}
+                  slotProps={{ htmlInput: { min: 0, max: MAX_REMIND_BEFORE_HOURS, step: 1 } }}
+                />
+                <TextField
+                  label="دقیقه پیش از نوبت"
+                  type="number"
+                  value={minutes}
+                  onChange={(e) => {
+                    setMinutes(e.target.value);
+                    if (fieldErrors.minutes) setFieldErrors((p) => ({ ...p, minutes: '' }));
+                  }}
+                  required
+                  fullWidth
+                  disabled={saving || !active}
+                  error={Boolean(fieldErrors.minutes)}
+                  helperText={fieldErrors.minutes || `بین ۰ و ${MAX_REMIND_BEFORE_MINUTES}`}
+                  slotProps={{ htmlInput: { min: 0, max: MAX_REMIND_BEFORE_MINUTES, step: 1 } }}
+                />
+              </Stack>
+              <Typography variant="caption" color="text.secondary">
+                زمان یادآوری = شروع نوبت − (ساعت × ۶۰ + دقیقه)
+              </Typography>
+              {previewRemindAt && (
+                <Typography variant="caption" color="text.secondary">
+                  زمان یادآوری جدید: {previewRemindAt.toLocaleString('fa-IR')}
+                </Typography>
+              )}
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>

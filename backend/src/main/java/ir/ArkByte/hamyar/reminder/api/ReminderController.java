@@ -32,10 +32,11 @@ import jakarta.validation.Valid;
  * Reminders of the caller's appointments.
  *
  * <p>Reminders are not created, re-timed or deleted through the API: the booking flow creates one
- * per appointment at {@code startAt - leadTime}, re-times it whenever the appointment moves and
+ * per appointment at {@code startAt - offset}, re-times it whenever the appointment moves and
  * cancels it with the appointment. The user only reads them, marks one as done, switches its
- * notification off ({@code DISMISSED}) or picks its own lead time. Delivery always goes through the
- * notification service, never directly from here.</p>
+ * notification off ({@code DISMISSED}, {@code active = false}) or stores its own settings — the
+ * on/off switch and the offset as hours + minutes. Delivery always goes through the notification
+ * service, never directly from here.</p>
  */
 @Tag(name = "Reminders", description = "Appointment reminders: one row per appointment, created "
         + "automatically, delivered through the notification service.")
@@ -153,30 +154,36 @@ public class ReminderController {
         return reminderService.dismiss(principal.id(), id);
     }
 
-    /** 2.2.10 - the reminder's own lead time; the only user edit of a reminder. */
-    @Operation(operationId = "setReminderLeadTime", summary = "Set the reminder's own lead time",
+    /** 2.2.10 - the reminder's switch and offset; the only user edit of a reminder. */
+    @Operation(operationId = "setReminderLeadTime", summary = "Update the reminder's settings",
             description = """
-                    Moves the notification to `appointmentStartAt - minutes` and stores `minutes`
-                    as this reminder's own lead time, so a later change of the account preference
-                    leaves it alone. The sent marker is cleared, so the notification goes out again
-                    at the new time (exactly once). A `DISMISSED` reminder becomes `CONFIRMED` with
-                    its `DISMISSED` action kept in the history.
+                    Stores the reminder's on/off switch and its offset before the appointment, given
+                    as independent hours and minutes (for example 1 hour and 20 minutes), and moves
+                    the notification to
+                    `appointmentStartAt - (hours * 60 + minutes)`. The offset becomes this
+                    reminder's own value, so a later change of the account preference leaves it
+                    alone. The sent marker is cleared, so the notification goes out again at the new
+                    time (exactly once).
 
-                    `minutes` must be inside the account preference range (5…1440). The request is
-                    rejected with `422 BIZ-010` when the computed time is already in the past, or
-                    when the appointment has started or been cancelled. A `CANCELLED` or
-                    `COMPLETED` reminder answers `409 BIZ-004`.
+                    `hours` is 0…24 and `minutes` is 0…59; their total must stay inside the account
+                    preference range (5…1440). With `active = false` the reminder keeps its settings
+                    but no message is sent and its state becomes `DISMISSED`; with `active = true` it
+                    returns to `CONFIRMED`. The request is rejected with `422 BIZ-010` when an active
+                    reminder's computed time is already in the past, or when the appointment has
+                    started or been cancelled. A `CANCELLED` or `COMPLETED` reminder answers
+                    `409 BIZ-004`.
 
                     Any authenticated role; only the owner can change it.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The re-timed reminder."),
+            @ApiResponse(responseCode = "200", description = "The updated reminder."),
             @ApiResponse(responseCode = "404", description = "`RES-001` no such reminder belongs "
                     + "to the caller."),
             @ApiResponse(responseCode = "409", description = "`BIZ-004` the reminder is cancelled "
                     + "or completed."),
-            @ApiResponse(responseCode = "422", description = "`VAL-010` `minutes` is outside the "
-                    + "range, or `BIZ-010` the new time is in the past / the appointment is over.")
+            @ApiResponse(responseCode = "422", description = "`VAL-010` `hours`/`minutes` or their "
+                    + "total is outside the range, or `BIZ-010` the new time is in the past / the "
+                    + "appointment is over.")
     })
     @PatchMapping("/{id}/lead-time")
     public ReminderResponse setLeadTime(@AuthenticationPrincipal HamyarPrincipal principal,

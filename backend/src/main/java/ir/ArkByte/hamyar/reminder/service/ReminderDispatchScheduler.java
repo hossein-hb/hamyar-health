@@ -20,8 +20,9 @@ import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
  * Takes due reminders and hands them to {@link NotificationService}.
  *
  * <p>The reminder loop is deliberately dumb: it owns no message text and no channel. For each row
- * it asks the notification service to deliver the reminder, then records on the row that the
- * dispatch happened, so the next poll cannot send the same occurrence twice.</p>
+ * it re-reads the row (a settings change since the poll must be honoured), asks the notification
+ * service to deliver the reminder, then records on the row that the dispatch happened, so the next
+ * poll cannot send the same occurrence twice.</p>
  *
  * <p>Only reminders inside the allowed delay window are delivered. A reminder whose time fell out
  * of that window (a restart or an outage), whose appointment already started, or whose appointment
@@ -72,6 +73,10 @@ public class ReminderDispatchScheduler {
                 PageRequest.of(0, BATCH_SIZE));
         for (Reminder reminder : due) {
             try {
+                // The switch, the state and the sent marker may have changed since the poll.
+                if (!reminderService.isNotificationDue(reminder.getId())) {
+                    continue;
+                }
                 notificationService.notifyReminder(reminder.getUser(), reminder.getId(),
                         reminder.getTitle(), reminder.getRemindAt());
                 reminderService.markNotificationSent(reminder.getId());
