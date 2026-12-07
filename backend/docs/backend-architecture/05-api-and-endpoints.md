@@ -107,7 +107,7 @@
 | `GET /doctors/me/profile` | پروفایل خود شامل وضعیت تأیید، ایمیل، شماره نظام | `ROLE_DOCTOR` | — | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001` |
 | `PUT /doctors/me/profile` | به‌روزرسانی تخصص، بیو، آدرس، مختصات، پذیرش نوبت | `ROLE_DOCTOR` | `UpdateDoctorProfileRequest` | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۴ تخصص، ۴۲۲ قواعد آدرس |
 | `GET /doctors/me/appointments` | برنامهٔ خود پزشک | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
-| `GET /doctors/{id}/slots` | اسلات‌های باز و آینده، بدون آدرس جلسه | عمومی | `SlotQueryParams` (`from`، `to`، `sessionType`) | `List<SlotResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
+| `GET /doctors/{id}/slots` | اسلات‌ها با وضعیت `AVAILABLE`/`BOOKED`/`UNAVAILABLE`/`PAST`، بدون آدرس جلسه و بدون داده بیمار | عمومی | `SlotQueryParams` (`from`، `to`، `sessionType`) + `includeUnavailable` | `List<SlotResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
 | `GET /doctors/{id}/next-available` | زودترین اسلات باز یک نوع | عمومی | `sessionType` اختیاری | `SlotResponse` | ۲۰۰ | **۲۰۴ وقتی وجود ندارد**، ۴۰۴ |
 | `POST /doctors/me/slots` | انتشار یک پنجره | `ROLE_DOCTOR` | `CreateSlotRequest` | `DoctorSlotResponse` | ۲۰۱ | ۴۰۳ `AUTH-011` تأییدنشده، ۴۰۹ `BIZ-003` هم‌پوشانی، ۴۲۲ past/آدرس |
 | `POST /doctors/me/slots/bulk` | تولید پنجره‌های هفتگی تکرارشونده | `ROLE_DOCTOR` | `BulkCreateSlotsRequest` | `BulkCreateSlotsResponse{createdCount,skippedConflicts}` | ۲۰۱ | ۴۰۳، ۴۲۲ بازهٔ بیش از یک سال / زمان نامعتبر |
@@ -167,13 +167,19 @@
 | `GET /reminders/{id}` | یک یادآوری خود | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴ |
 | `PATCH /reminders/{id}/complete` | `COMPLETED` + اکشن `DONE`؛ پس از آن هیچ تغییری دوباره فعالش نمی‌کند | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
 | `PATCH /reminders/{id}/dismiss` | خاموش‌کردن اعلان پیش از نوبت: `DISMISSED` + اکشن `DISMISS`؛ فقط `CONFIRMED` | مالک | — | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
-| `PATCH /reminders/{id}/lead-time` | زمان اختصاصی همان یادآور: `remindAt = startAt − minutes`، پاک‌شدن `notificationSentAt`، بازگشت `DISMISSED` به `CONFIRMED` | مالک | `UpdateReminderLeadTimeRequest{minutes}` | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` یادآوری لغو/تکمیل‌شده، ۴۲۲ `VAL-010` خارج از محدوده (۵…۱۴۴۰) یا `BIZ-010` زمان گذشته / نوبت شروع‌شده یا لغوشده |
+| `PATCH /reminders/{id}/lead-time` | تنظیمات همان یادآور: کلید فعال/غیرفعال و فاصلهٔ ارسال به‌صورت ساعت و دقیقهٔ مستقل: `remindAt = startAt − (hours × 60 + minutes)`، پاک‌شدن `notificationSentAt`، `DISMISSED` برای خاموش و `CONFIRMED` برای روشن | مالک | `UpdateReminderLeadTimeRequest{active, hours, minutes}` | `ReminderResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` یادآوری لغو/تکمیل‌شده، ۴۲۲ `VAL-010` ساعت خارج از ۰…۲۴ یا دقیقه خارج از ۰…۵۹ یا مجموع خارج از ۵…۱۴۴۰، یا `BIZ-010` زمان گذشته (فقط یادآور روشن) / نوبت شروع‌شده یا لغوشده |
 | `GET /schedule` | یک روز محلی: یادآوری‌ها + نوبت‌های لغونشده | هر نقش | `date` (`YYYY-MM-DD`، پیش‌فرض امروز) | `ScheduleResponse` | ۲۰۰ | ۴۰۱ |
 
 `ReminderResponse` و `ReminderOccurrenceResponse` علاوه بر زمان یادآور، `appointmentStartAt`،
 `leadTimeMinutes` مؤثر و `leadTimeCustomized` را برمی‌گردانند تا صفحهٔ یادآوری‌ها بدون درخواست اضافه کار
 کند. نبود `leadTimeMinutes` اختصاصی یعنی «از تنظیم کلی کاربر پیروی کن» و همان ردیف‌ها با تغییر
 `PUT /users/me/preferences` دوباره محاسبه می‌شوند.
+
+`ReminderResponse` همچنین `active` (کلید روشن/خاموش همان یادآور)، `remindBeforeHours` و
+`remindBeforeMinutes` را دارد؛ ساعت و دقیقه همیشه تقسیم همان `leadTimeMinutes` مؤثر هستند و ستون‌های
+`is_active`، `remind_before_hours` و `remind_before_minutes` (Migration `V17`) منبع ذخیرهٔ آن‌اند.
+یادآور غیرفعال با وجود داشتن زمان، هرگز توسط `ReminderDispatchScheduler` ارسال نمی‌شود و هنگام ارسال هم
+وضعیتش دوباره خوانده می‌شود.
 
 ---
 

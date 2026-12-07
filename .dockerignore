@@ -5,7 +5,6 @@
 
 # Legacy database assets are retained in the repository but excluded from builds
 /db/
-/backend/src/main/resources/db/migration/
 
 # Git and IDE metadata
 .git/

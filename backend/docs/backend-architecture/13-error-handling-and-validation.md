@@ -101,6 +101,7 @@ classDiagram
 | `handleAuthentication` | `AuthenticationException` | ۴۰۱ | `AUTH-002` | جملهٔ ثابت |
 | `handleTooLarge` | `MaxUploadSizeExceededException` | ۴۱۳ | `VAL-003` | جملهٔ ثابت |
 | `handleMediaType` | `HttpMediaTypeNotSupportedException` | ۴۱۵ | `VAL-002` | جملهٔ ثابت |
+| `handleMethodNotSupported` | `HttpRequestMethodNotSupportedException` | ۴۰۵ | `VAL-001` | جملهٔ ثابت + هدر `Allow` با متدهای همان مسیر |
 | `handleOptimisticLock` | `ObjectOptimisticLockingFailureException` | ۴۰۹ | `BIZ-004` | «هم‌زمان تغییر کرد، دوباره تلاش کنید» |
 | `handleDataIntegrity` | `DataIntegrityViolationException` | ۴۰۹ | `BIZ-001` | با دقیق‌ترین علت لاگ می‌شود |
 | `handleUnexpected` | `Exception` | ۵۰۰ | `SRV-001` | با stack trace لاگ می‌شود، بدنهٔ عمومی |

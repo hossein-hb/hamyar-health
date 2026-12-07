@@ -143,7 +143,18 @@
         output.textContent = JSON.stringify(value, null, 2);
     }
 
+    // The XSRF-TOKEN cookie is what the server compares the header with, so read it at send time;
+    // the in-memory token is only the fallback while the cookie does not exist yet.
+    function csrfCookieValue() {
+        const entry = document.cookie.split(';').map(part => part.trim())
+            .find(part => part.startsWith('XSRF-TOKEN='));
+        if (!entry) return null;
+        return decodeURIComponent(entry.slice('XSRF-TOKEN='.length)) || null;
+    }
+
     async function csrfToken() {
+        const fromCookie = csrfCookieValue();
+        if (fromCookie) return fromCookie;
         if (!csrfTokenPromise) {
             csrfTokenPromise = fetch('/auth/csrf', { credentials: 'include' })
                 .then(async response => {
@@ -156,7 +167,8 @@
                     throw error;
                 });
         }
-        return csrfTokenPromise;
+        const issued = await csrfTokenPromise;
+        return csrfCookieValue() || issued;
     }
 
     async function api(path, body) {

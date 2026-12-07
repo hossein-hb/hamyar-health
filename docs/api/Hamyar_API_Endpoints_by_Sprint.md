@@ -100,6 +100,8 @@ The proposal's feature list puts "User account and access" in Sprint 2, so basic
 
 **Repeat semantics (ERD D32):** a repeating reminder is **one row**; `remindAt` holds the next occurrence. `complete` on a repeating reminder advances `remindAt` to the next occurrence and logs a `DONE` action; on a one-time reminder it sets `status=COMPLETED` + `completedAt`. `snooze` shifts `remindAt` by N minutes (logs `SNOOZE`). `dismiss` skips the occurrence (repeating: advance; one-time: `status=CANCELLED`; logs `DISMISS`). `GET /reminders/today` computes occurrences from `remindAt` + `repeatRule`.
 
+> **Implementation status (backend MVP).** This table is the original sprint plan. The served contract has no `POST /reminders`, no `PUT /reminders/{id}`, no `DELETE /reminders/{id}` and no `PATCH /reminders/{id}/snooze`: a reminder is created, re-timed and cancelled by the booking flow (`POST /appointments`). The user can read it, mark it done (2.2.6), dismiss it (2.2.8) or store its settings (`PATCH /reminders/{id}/lead-time`, API 2.2.10) — the on/off switch `active` and the offset as independent `hours` (0…24) and `minutes` (0…59), whose total stays inside 5…1440 minutes. `is_active`, `remind_before_hours` and `remind_before_minutes` are the stored columns (Migration `V17`); `leadTimeMinutes` in the responses remains their total. The consumed routes are listed in `backend/docs/backend-architecture/05-api-and-endpoints.md`.
+
 | # | Method | Endpoint | Description | Access | Priority |
 |---|---|---|---|---|---|
 | 2.2.1 | POST | `/reminders` | Create a reminder (title, remindAt, type, repeatRule?, notifyFamily?). 201 | Authenticated | Must |
@@ -242,9 +244,9 @@ A draft is a `reminders` row with `status=DRAFT`, `source=AI_PARSED` (ERD D8) �
 | # | Method | Endpoint | Description | Access | Priority |
 |---|---|---|---|---|---|
 | 3.4.1 | GET | `/specialties` | List medical specialties (`id`, `name`) | Authenticated | Must |
-| 3.4.2 | GET | `/doctors?specialtyId=&sessionType=&name=&date=&page=&size=` | Search **VERIFIED** doctors. `sessionType` matches doctors having an open future slot of that type (`BOTH` slots match both). `date=YYYY-MM-DD` requires an open slot that day. 200 page envelope | Authenticated | Must |
+| 3.4.2 | GET | `/doctors?specialtyId=&sessionType=&name=&date=&page=&size=` | Search **VERIFIED** doctors. `sessionType` matches doctors having an open future slot of that type (`BOTH` slots match both). `date=YYYY-MM-DD` requires an open slot that day. Each item carries `firstAvailableSlot` (earliest bookable window, server-computed) or `null`. 200 page envelope | Authenticated | Must |
 | 3.4.3 | GET | `/doctors/{id}` | Doctor public profile (VERIFIED only; 404 otherwise, ERD D31) | Authenticated | Must |
-| 3.4.4 | GET | `/doctors/{id}/slots?from=&to=&sessionType=` | Open future slots (`from`/`to` default today…+14d). `sessionType` filter: exact match **or** `BOTH`. Response excludes `meetingUrl` | Authenticated | Must |
+| 3.4.4 | GET | `/doctors/{id}/slots?from=&to=&sessionType=&includeUnavailable=` | Slots (`from`/`to` default today…+14d) with `status`: `AVAILABLE`, `BOOKED`, `UNAVAILABLE` or `PAST`; `isBookable` is true only for `AVAILABLE`. Default returns bookable windows only; `includeUnavailable=true` also returns booked/closed/past ones so a booking screen can show them as non-selectable. `sessionType` filter: exact match **or** `BOTH`. Response excludes `meetingUrl` and any patient data | Authenticated | Must |
 | 3.4.5 | GET | `/doctors/{id}/next-available?sessionType=` | Earliest open slot of the type (used by the voice assistant). 200 or 204 when none | Authenticated | Should |
 | 3.4.6 | GET | `/doctors/nearby?lat=&lng=&radiusKm=` | VERIFIED doctors with coordinates and ≥ 1 future open `IN_PERSON`/`BOTH` slot, within `radiusKm` (default 10, max 100), sorted by distance (ERD D17) | Authenticated | Could |
 
@@ -515,6 +517,7 @@ Deferred with the schema/upgrade path noted in the review report; the first bloc
 | 403 | `AUTH-011` | Authenticated but not allowed (wrong role, not the owner, not a party to the resource) |
 | 403 | `AUTH-012` | Session link requested outside its availability window (message includes `availableFrom`) |
 | 404 | `RES-001` | Resource not found or not visible to this user |
+| 405 | `VAL-001` | The path exists but not for this HTTP method (the `Allow` header lists the methods it serves) |
 | 409 | `BIZ-001` | Uniqueness conflict (e-mail, nationalId, license, duplicate review) |
 | 409 | `BIZ-002` | Slot already booked (double-booking attempt) |
 | 409 | `BIZ-003` | Overlapping slot or appointment |
