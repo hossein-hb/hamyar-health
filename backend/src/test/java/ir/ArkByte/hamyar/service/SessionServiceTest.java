@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -267,5 +268,67 @@ class SessionServiceTest {
         assertThrows(SessionWindowException.class,
                 () -> sessionService.session(PATIENT_ID, APPOINTMENT_ID));
         verify(tokenIssuer, never()).issue(any(), any(), any(), any(), any(), eq(true));
+    }
+
+    @Test
+    @DisplayName("cancelling an online appointment leaves no session timestamp")
+    void cancelledSessionKeepsNoTimestamps() {
+        VirtualSession session = new VirtualSession(appointment);
+        session.setStatus(VirtualSessionStatus.IN_PROGRESS);
+        session.setStartedAt(NOW.minusSeconds(300));
+        when(virtualSessionRepository.findByAppointmentId(APPOINTMENT_ID))
+                .thenReturn(Optional.of(session));
+
+        sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
+
+        // ck_vsessions_times: a CANCELLED row must have started_at and ended_at NULL.
+        assertEquals(VirtualSessionStatus.CANCELLED, session.getStatus());
+        assertNull(session.getStartedAt());
+        assertNull(session.getEndedAt());
+        verify(virtualSessionRepository).save(session);
+    }
+
+    @Test
+    @DisplayName("a completed session keeps its start and receives a later end")
+    void completedSessionKeepsItsTimestamps() {
+        Instant started = NOW.minusSeconds(600);
+        VirtualSession session = new VirtualSession(appointment);
+        session.setStatus(VirtualSessionStatus.IN_PROGRESS);
+        session.setStartedAt(started);
+        when(virtualSessionRepository.findByAppointmentId(APPOINTMENT_ID))
+                .thenReturn(Optional.of(session));
+
+        sessionService.end(appointment, VirtualSessionStatus.COMPLETED);
+
+        assertEquals(VirtualSessionStatus.COMPLETED, session.getStatus());
+        assertEquals(started, session.getStartedAt());
+        assertEquals(NOW, session.getEndedAt());
+        assertTrue(session.getEndedAt().isAfter(session.getStartedAt()));
+    }
+
+    @Test
+    @DisplayName("a visit completed without a join starts at its scheduled start")
+    void completedSessionWithoutJoinUsesTheScheduledStart() {
+        appointment.setStartAt(NOW.minusSeconds(60));
+        appointment.setEndAt(NOW.plusSeconds(600));
+        VirtualSession session = new VirtualSession(appointment);   // SCHEDULED, never opened
+        when(virtualSessionRepository.findByAppointmentId(APPOINTMENT_ID))
+                .thenReturn(Optional.of(session));
+
+        sessionService.end(appointment, VirtualSessionStatus.COMPLETED);
+
+        assertEquals(VirtualSessionStatus.COMPLETED, session.getStatus());
+        assertEquals(appointment.getStartAt(), session.getStartedAt());
+        assertTrue(session.getEndedAt().isAfter(session.getStartedAt()));
+    }
+
+    @Test
+    @DisplayName("an in-person appointment closes no online session row")
+    void inPersonAppointmentHasNoSessionRow() {
+        appointment.setSessionType(ConsultationType.IN_PERSON);
+
+        sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
+
+        verify(virtualSessionRepository, never()).findByAppointmentId(any());
     }
 }

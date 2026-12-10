@@ -32,6 +32,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.RescheduleAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
+import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
@@ -209,6 +210,22 @@ class AppointmentServiceTest {
     }
 
     @Test
+    @DisplayName("cancelling a virtual appointment rotates the old room")
+    void cancellationRotatesTheOldRoom() {
+        String oldUrl = slot.getMeetingUrl();
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.cancel(PATIENT_ID, 501L, new CancelAppointmentRequest("سفر"));
+
+        assertNotEquals(oldUrl, slot.getMeetingUrl());
+        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
+                "a cancelled room must be replaced by a fresh generated one");
+        verify(sessionService).end(appointment, VirtualSessionStatus.CANCELLED);
+    }
+
+    @Test
     @DisplayName("an appointment that already started cannot be cancelled")
     void startedAppointmentCannotBeCancelled() {
         appointment.setStartAt(TestFixtures.NOW.minusSeconds(60));
@@ -289,6 +306,8 @@ class AppointmentServiceTest {
         assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
                 "the previous room must be replaced by a fresh generated one");
         verify(slotRepository, org.mockito.Mockito.atLeastOnce()).save(slot);
+        verify(sessionService).end(appointment, VirtualSessionStatus.CANCELLED);
+        verify(sessionService).openIfVirtual(any(Appointment.class));
     }
 
     @Test

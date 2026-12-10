@@ -171,15 +171,28 @@ public class SessionService {
         }
     }
 
-    /** Cancellation and completion hook: closes the session row with the given final state. */
+    /**
+     * Cancellation and completion hook: closes the session row with the given final state.
+     *
+     * <p>The two final states need different timestamps, and the table constraint
+     * {@code ck_vsessions_times} enforces them: a {@code CANCELLED} row carries no time at all,
+     * while a {@code COMPLETED} row carries both. The rules live in
+     * {@link VirtualSession#cancel()} and {@link VirtualSession#complete}, so every caller keeps
+     * the row valid.</p>
+     */
     @Transactional
     public void end(Appointment appointment, VirtualSessionStatus finalStatus) {
         if (appointment.getSessionType() != ConsultationType.VIRTUAL || appointment.getId() == null) {
             return;
         }
         virtualSessionRepository.findByAppointmentId(appointment.getId()).ifPresent(session -> {
-            session.setStatus(finalStatus);
-            session.setEndedAt(clock.instant());
+            if (finalStatus == VirtualSessionStatus.CANCELLED) {
+                session.cancel();
+            } else if (finalStatus == VirtualSessionStatus.COMPLETED) {
+                session.complete(clock.instant(), appointment.getStartAt());
+            } else {
+                return;
+            }
             virtualSessionRepository.save(session);
         });
     }
