@@ -44,7 +44,11 @@ class EntityModelTest {
             "audit_logs",
             "provinces",
             "cities",
-            "addresses");
+            "addresses",
+            "wallets",
+            "wallet_transactions",
+            "payments",
+            "payment_logs");
 
     @Test
     void entitiesMapExactlyTheExpectedTables() throws ClassNotFoundException {
@@ -63,9 +67,9 @@ class EntityModelTest {
             tables.add(table.name());
         }
 
-        // 20 ERD-v3 tables (family contacts and reminder actions removed) + the three geography tables.
-        assertEquals(23, entityClasses.size(), "expected exactly 23 @Entity classes, found: " + entityClasses);
+        // Existing 23 tables plus the four wallet/payment tables.
+        assertEquals(27, entityClasses.size(), "expected exactly 27 @Entity classes, found: " + entityClasses);
         assertEquals(new TreeSet<>(EXPECTED_TABLES), tables);
-        assertEquals(23, new HashSet<>(tables).size(), "duplicate @Table names found");
+        assertEquals(27, new HashSet<>(tables).size(), "duplicate @Table names found");
     }
 }

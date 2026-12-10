@@ -21,12 +21,14 @@ class ApplicationProfileConfigurationTest {
 		Properties dev = load(resources.resolve("application-dev.properties"));
 		Properties prod = load(resources.resolve("application-prod.properties"));
 
-		assertEquals("update", base.getProperty(DDL_AUTO));
+		assertEquals("validate", base.getProperty(DDL_AUTO));
 		assertEquals(1, Files.readAllLines(resources.resolve("application.properties")).stream()
 				.filter(line -> line.startsWith(DDL_AUTO + "=")).count());
 		assertFalse(base.containsKey(SHOW_SQL));
+		assertEquals("${HAMYAR_PAYMENT_MOCK_CALLBACK_BASE_URL:http://localhost:8080}",
+				base.getProperty("hamyar.payment.mock.callback-base-url"));
 		assertEquals("true", dev.getProperty(SHOW_SQL));
-		assertEquals("update", prod.getProperty(DDL_AUTO));
+		assertEquals("validate", prod.getProperty(DDL_AUTO));
 		assertEquals("false", prod.getProperty(SHOW_SQL));
 		assertEquals("true", prod.getProperty("hamyar.auth.cookie-secure"));
 		assertEquals("Lax", prod.getProperty("hamyar.auth.cookie-same-site"));

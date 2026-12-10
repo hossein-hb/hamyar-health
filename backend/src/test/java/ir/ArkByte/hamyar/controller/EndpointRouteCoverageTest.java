@@ -28,9 +28,12 @@ import ir.ArkByte.hamyar.doctor.api.AvailabilitySlotController;
 import ir.ArkByte.hamyar.doctor.api.DoctorController;
 import ir.ArkByte.hamyar.doctor.api.SpecialtyController;
 import ir.ArkByte.hamyar.notification.api.NotificationController;
+import ir.ArkByte.hamyar.payment.api.AdminPaymentController;
+import ir.ArkByte.hamyar.payment.api.PaymentController;
 import ir.ArkByte.hamyar.reminder.api.ReminderController;
 import ir.ArkByte.hamyar.reminder.api.ScheduleController;
 import ir.ArkByte.hamyar.user.api.UserController;
+import ir.ArkByte.hamyar.wallet.api.WalletController;
 
 /**
  * Guards the mapping table: every endpoint of the API document must still be served by a route.
@@ -46,7 +49,8 @@ class EndpointRouteCoverageTest {
             SessionController.class, BookingProposalController.class, ReviewController.class,
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
-            AssessmentController.class, AdminController.class
+            AssessmentController.class, AdminController.class, WalletController.class,
+            PaymentController.class, AdminPaymentController.class
     };
 
     /** Endpoint id | HTTP method | path. */
@@ -121,7 +125,18 @@ class EndpointRouteCoverageTest {
             {"4.2.1", "GET", "/admin/assessment-scenarios"},
             {"4.3.2", "POST", "/appointments/{id}/review"},
             {"4.3.3", "GET", "/doctors/{id}/reviews"},
-            {"4.3.4", "DELETE", "/reviews/{id}"}
+            {"4.3.4", "DELETE", "/reviews/{id}"},
+            {"WALLET-1", "GET", "/wallet"},
+            {"WALLET-2", "GET", "/wallet/transactions"},
+            {"WALLET-3", "POST", "/wallet/topup"},
+            {"PAYMENT-1", "POST", "/payments/initiate"},
+            {"PAYMENT-2", "GET", "/payments/callback"},
+            {"PAYMENT-3", "POST", "/payments/{id}/approve"},
+            {"PAYMENT-4", "POST", "/payments/{id}/reject"},
+            {"PAYMENT-5", "GET", "/payments"},
+            {"PAYMENT-6", "GET", "/payments/{id}"},
+            {"PAYMENT-7", "GET", "/admin/payments"},
+            {"PAYMENT-8", "GET", "/admin/payments/{id}/logs"}
     };
 
     @Test
