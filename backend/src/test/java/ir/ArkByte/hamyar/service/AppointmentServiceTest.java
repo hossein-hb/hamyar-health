@@ -77,6 +77,7 @@ class AppointmentServiceTest {
     @Mock private AuditService auditService;
 
     private AppointmentService appointmentService;
+    private MeetingUrlGenerator meetingUrlGenerator;
     private User patient;
     private Doctor doctor;
     private AvailabilitySlot slot;
@@ -84,10 +85,10 @@ class AppointmentServiceTest {
 
     @BeforeEach
     void setUp() {
+        meetingUrlGenerator = new MeetingUrlGenerator(new JaasProperties());
         appointmentService = new AppointmentService(appointmentRepository, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
-                new AppointmentMapper(new DoctorMapper()),
-                new MeetingUrlGenerator(new JaasProperties()),
+                new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
                 notificationService, reminderService, sessionService, auditService,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
@@ -285,7 +286,7 @@ class AppointmentServiceTest {
                 new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL));
 
         assertNotEquals(oldUrl, slot.getMeetingUrl());
-        assertTrue(slot.getMeetingUrl().startsWith("https://meet.jit.si/hamyar-"),
+        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
                 "the previous room must be replaced by a fresh generated one");
         verify(slotRepository, org.mockito.Mockito.atLeastOnce()).save(slot);
     }
