@@ -217,6 +217,7 @@ public class AppointmentService {
         appointmentRepository.save(previous);
         reminderService.cancelAppointmentReminders(previous);
         sessionService.end(previous, VirtualSessionStatus.CANCELLED);
+        releaseGeneratedRoom(previous);
 
         Appointment replacement = appointmentMapper.toRescheduledAppointment(previous, slot, sessionType);
         Appointment saved = appointmentRepository.save(replacement);
