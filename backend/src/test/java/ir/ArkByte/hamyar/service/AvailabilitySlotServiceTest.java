@@ -43,6 +43,7 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
 
 /** Overlap rules of slot editing and the truthfulness of next-available (API 3.4.5, 3.4.12). */
 @ExtendWith(MockitoExtension.class)
@@ -60,7 +61,8 @@ class AvailabilitySlotServiceTest {
     @BeforeEach
     void setUp() {
         slotService = new AvailabilitySlotService(slotRepository, doctorRepository,
-                appointmentRepository, new DoctorMapper(), new MeetingUrlGenerator(),
+                appointmentRepository, new DoctorMapper(),
+                new MeetingUrlGenerator(new JaasProperties()),
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
         User doctorUser = TestFixtures.user(DOCTOR_USER_ID, RoleName.DOCTOR);

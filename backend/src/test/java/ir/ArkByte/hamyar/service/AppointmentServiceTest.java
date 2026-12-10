@@ -54,6 +54,7 @@ import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
 
 /** Booking, cancellation and reschedule rules of {@link AppointmentService} (API 3.5). */
 @ExtendWith(MockitoExtension.class)
@@ -83,7 +84,8 @@ class AppointmentServiceTest {
     void setUp() {
         appointmentService = new AppointmentService(appointmentRepository, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
-                new AppointmentMapper(new DoctorMapper()), new MeetingUrlGenerator(),
+                new AppointmentMapper(new DoctorMapper()),
+                new MeetingUrlGenerator(new JaasProperties()),
                 notificationService, reminderService, sessionService, auditService,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
