@@ -8,10 +8,12 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 
 /**
  * Attendance details of one appointment returned only to its two parties (API 3.5.9).
- * {@code joinUrl} is null for in-person visits and null outside the availability window.
+ * {@code joinUrl} is null for in-person visits and null outside the availability window;
+ * {@code meeting} carries the JaaS room and token when that integration is enabled.
  */
 @Schema(description = "Attendance details of one appointment, returned only to its two parties. "
-        + "`joinUrl` is null for in-person visits and null outside the availability window.")
+        + "`joinUrl` is null for in-person visits and null outside the availability window; "
+        + "`meeting` is null when JaaS is disabled.")
 public record SessionInfoResponse(
         @Schema(description = "Concrete delivery mode.", example = "VIRTUAL",
                 allowableValues = {"IN_PERSON", "VIRTUAL"},
@@ -22,9 +24,13 @@ public record SessionInfoResponse(
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String locationAddress,
         @Schema(description = "Video join URL for `VIRTUAL` inside the availability window; null "
-                + "otherwise.", example = "https://meet.example.com/hamyar-501",
+                + "otherwise.", example = "https://8x8.vc/hamyar-501",
                 format = "uri", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String joinUrl,
+        @Schema(description = "JaaS meeting data of a `VIRTUAL` visit inside the availability "
+                + "window; null for in-person visits and while JaaS is disabled.",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        SessionMeetingResponse meeting,
         @Schema(description = "Start of the appointment (ISO-8601, UTC).",
                 example = "2026-11-12T08:00:00Z", format = "date-time",
                 requiredMode = Schema.RequiredMode.REQUIRED)

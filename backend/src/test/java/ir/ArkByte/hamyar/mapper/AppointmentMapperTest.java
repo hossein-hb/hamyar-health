@@ -24,6 +24,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.CreateReviewRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.ReviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionInfoResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest;
+import ir.ArkByte.hamyar.appointment.api.dto.SessionMeetingResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SharedSummaryResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
@@ -118,15 +119,29 @@ class AppointmentMapperTest {
 
     @Test
     void sessionInfoHidesTheJoinUrlOutsideTheWindow() {
+        SessionMeetingResponse meeting = new SessionMeetingResponse("8x8.vc",
+                "vpaas-magic-cookie-test", "hamyar-4f49", "signed-token",
+                TestFixtures.NOW.plusSeconds(1800));
         SessionInfoResponse hidden = mapper.toSessionInfo(appointment, false,
-                "https://meet.jit.si/hamyar-345");
+                "https://8x8.vc/vpaas-magic-cookie-test/hamyar-4f49", meeting);
         SessionInfoResponse visible = mapper.toSessionInfo(appointment, true,
-                "https://meet.jit.si/hamyar-345");
+                "https://8x8.vc/vpaas-magic-cookie-test/hamyar-4f49", meeting);
 
         assertNull(hidden.joinUrl());
-        assertEquals("https://meet.jit.si/hamyar-345", visible.joinUrl());
+        assertNull(hidden.meeting());
+        assertEquals("https://8x8.vc/vpaas-magic-cookie-test/hamyar-4f49", visible.joinUrl());
+        assertEquals(meeting, visible.meeting());
         assertEquals(slot.getLocationAddress(), visible.locationAddress());
         TestFixtures.assertNoForbiddenComponents(visible);
+    }
+
+    @Test
+    void sessionInfoCarriesNoMeetingWhenJaasIsDisabled() {
+        SessionInfoResponse response = mapper.toSessionInfo(appointment, true,
+                "https://meet.jit.si/hamyar-345", null);
+
+        assertNull(response.meeting());
+        assertEquals("https://meet.jit.si/hamyar-345", response.joinUrl());
     }
 
     @Test

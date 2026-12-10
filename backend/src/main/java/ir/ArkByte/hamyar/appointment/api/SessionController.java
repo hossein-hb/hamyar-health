@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.appointment.api;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +20,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
 /** Attendance details and the video link (Sprint 3: 3.5.9-3.5.10; NFR-04). */
@@ -48,6 +50,12 @@ public class SessionController {
                     earlier or later answers `403 AUTH-012` with the moment the link becomes
                     available. The first read inside the window marks the virtual session
                     `IN_PROGRESS`.
+
+                    When JaaS is enabled the response also carries `meeting`: the host, the App
+                    ID, the room, one short-lived signed token and its expiry. The token is bound
+                    to that one room and to this caller (the doctor is the moderator, the patient
+                    is not), so it cannot be reused for another visit. The client never sends a
+                    room, a user id or a role.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The attendance details."),
@@ -62,7 +70,9 @@ public class SessionController {
     @GetMapping("/{id}/session")
     public SessionInfoResponse session(@AuthenticationPrincipal HamyarPrincipal principal,
                                        @Parameter(description = "Appointment id.", example = "501")
-                                       @PathVariable Long id) {
+                                       @PathVariable Long id,
+                                       HttpServletResponse response) {
+        forbidCaching(response);
         return sessionService.session(principal.id(), id);
     }
 
@@ -72,6 +82,10 @@ public class SessionController {
                     The doctor replaces the video link of an active virtual appointment. The URL is
                     written on the slot, because the slot owns the room; it must be an `https://`
                     URL of at most 500 characters. An in-person appointment has no link to replace.
+
+                    While JaaS is enabled the room is managed by the server, because a client-chosen
+                    room would not match the signed `room` claim; the request then answers
+                    `422 BIZ-010`.
 
                     Requires `ROLE_DOCTOR` and ownership of the appointment.
                     """)
@@ -90,7 +104,17 @@ public class SessionController {
     public SessionInfoResponse updateLink(@AuthenticationPrincipal HamyarPrincipal principal,
                                           @Parameter(description = "Appointment id.", example = "501")
                                           @PathVariable Long id,
-                                          @Valid @RequestBody SessionLinkRequest request) {
+                                          @Valid @RequestBody SessionLinkRequest request,
+                                          HttpServletResponse response) {
+        forbidCaching(response);
         return sessionService.updateLink(principal.id(), id, request);
+    }
+
+    /**
+     * The body can carry a signed token, so no cache and no revalidation by a proxy may keep it.
+     */
+    private static void forbidCaching(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setHeader(HttpHeaders.PRAGMA, "no-cache");
     }
 }

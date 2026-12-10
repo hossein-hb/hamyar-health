@@ -18,6 +18,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.PersonRefResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.ReviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionInfoResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest;
+import ir.ArkByte.hamyar.appointment.api.dto.SessionMeetingResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SharedSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SlotTimeResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.VoiceBookingResponse;
@@ -37,8 +38,8 @@ import ir.ArkByte.hamyar.user.domain.User;
  * Stateless mappings of appointments, booking proposals and reviews.
  *
  * <p>Computed values are explicit parameters: the attendance block of the preview, reminder ids,
- * the join URL and whether it may be exposed inside its window (NFR-04), and the doctor rating
- * data. The mapper never reads the clock.
+ * the join URL, the JaaS meeting block and whether they may be exposed inside the window (NFR-04),
+ * and the doctor rating data. The mapper never reads the clock.
  *
  * <p>Requires fetched: {@code appointment.doctor.user}, {@code appointment.doctor.specialty},
  * {@code appointment.patient}, {@code appointment.slot}, {@code appointment.assessment},
@@ -119,14 +120,16 @@ public class AppointmentMapper {
      *
      * @param includeJoinUrl whether the caller is inside the availability window (NFR-04)
      * @param joinUrl        the slot's meeting URL, or null for in-person visits
+     * @param meeting        the JaaS room and token, or null when JaaS is disabled
      */
     public SessionInfoResponse toSessionInfo(Appointment appointment, boolean includeJoinUrl,
-                                             String joinUrl) {
+                                             String joinUrl, SessionMeetingResponse meeting) {
         AvailabilitySlot slot = appointment.getSlot();
         return new SessionInfoResponse(
                 appointment.getSessionType(),
                 slot.getLocationAddress(),
                 includeJoinUrl ? joinUrl : null,
+                includeJoinUrl ? meeting : null,
                 appointment.getStartAt(),
                 appointment.getEndAt(),
                 appointment.getStatus());
