@@ -181,6 +181,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/doctors", "/doctors/nearby",
                                 "/doctors/*", "/doctors/*/slots", "/doctors/*/next-available",
                                 "/doctors/*/reviews").permitAll()
+                        // A gateway redirects/calls back without the user's JWT. GET is already
+                        // CSRF-safe; only this exact callback route is public.
+                        .requestMatchers(HttpMethod.GET, "/payments/callback").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, exception) ->
