@@ -112,17 +112,17 @@ class JaasRoomServiceTest {
     }
 
     @Test
-    @DisplayName("the room carries no name, e-mail, phone number or appointment id")
+    @DisplayName("the room is a bare random name, so it can carry no personal data")
     void roomCarriesNoPersonalData() {
         Appointment appointment = TestFixtures.appointment(501L, patient, slot.getDoctor(), slot,
                 null);
 
         String room = roomService.roomFor(appointment);
 
-        assertFalse(room.contains("501"));
-        assertFalse(room.contains("42"));
-        assertFalse(room.contains("example.com"));
-        assertFalse(room.toLowerCase().contains("sara"));
+        // The whole name is the prefix and 128 random bits. No name, e-mail address, phone number
+        // or appointment id can fit into that shape. Checking single short substrings such as "42"
+        // would fail at random, because hex digits can produce them by chance.
+        assertTrue(room.matches("hamyar-[0-9a-f]{32}"), room);
     }
 
     @Test
