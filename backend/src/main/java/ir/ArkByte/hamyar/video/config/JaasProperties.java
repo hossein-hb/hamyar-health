@@ -40,6 +40,19 @@ public class JaasProperties {
     /** Host the browser SDK connects to. */
     private String domain = DEFAULT_DOMAIN;
 
+    /**
+     * Shared secret of the webhook endpoint, from the JaaS console ({@code whsec_...}). It signs the
+     * deliveries, so it is only used by the verifier: never logged, never returned, never in a
+     * response. Blank means the endpoint answers 503 instead of trusting anything.
+     */
+    private String webhookSecret = "";
+
+    /**
+     * Accepted difference between the signed timestamp and the server clock, in seconds. This is a
+     * policy of this application: JaaS documents a signature check but no tolerance value.
+     */
+    private long webhookTimestampToleranceSeconds = 300;
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -86,6 +99,27 @@ public class JaasProperties {
 
     public void setDomain(String domain) {
         this.domain = domain == null || domain.isBlank() ? DEFAULT_DOMAIN : domain.trim();
+    }
+
+    public String getWebhookSecret() {
+        return webhookSecret;
+    }
+
+    public void setWebhookSecret(String webhookSecret) {
+        this.webhookSecret = webhookSecret == null ? "" : webhookSecret.strip();
+    }
+
+    public long getWebhookTimestampToleranceSeconds() {
+        return webhookTimestampToleranceSeconds;
+    }
+
+    public void setWebhookTimestampToleranceSeconds(long webhookTimestampToleranceSeconds) {
+        this.webhookTimestampToleranceSeconds = webhookTimestampToleranceSeconds;
+    }
+
+    /** True only when a secret is in place; unsigned events are never accepted without one. */
+    public boolean isWebhookConfigured() {
+        return webhookSecret != null && !webhookSecret.isBlank();
     }
 
     /** Public host with no scheme, as the browser SDK expects it. */

@@ -44,7 +44,8 @@ class EntityModelTest {
             "audit_logs",
             "provinces",
             "cities",
-            "addresses");
+            "addresses",
+            "jaas_webhook_events");
 
     @Test
     void entitiesMapExactlyTheExpectedTables() throws ClassNotFoundException {
@@ -63,9 +64,10 @@ class EntityModelTest {
             tables.add(table.name());
         }
 
-        // 20 ERD-v3 tables (family contacts and reminder actions removed) + the three geography tables.
-        assertEquals(23, entityClasses.size(), "expected exactly 23 @Entity classes, found: " + entityClasses);
+        // 20 ERD-v3 tables (family contacts and reminder actions removed) + the three geography
+        // tables + the JaaS webhook inbox (V18).
+        assertEquals(24, entityClasses.size(), "expected exactly 24 @Entity classes, found: " + entityClasses);
         assertEquals(new TreeSet<>(EXPECTED_TABLES), tables);
-        assertEquals(23, new HashSet<>(tables).size(), "duplicate @Table names found");
+        assertEquals(24, new HashSet<>(tables).size(), "duplicate @Table names found");
     }
 }

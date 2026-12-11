@@ -27,6 +27,8 @@ public final class ErrorCodes {
     public static final String FORBIDDEN = "AUTH-011";
     /** 403: session link requested outside its window. */
     public static final String SESSION_WINDOW = "AUTH-012";
+    /** 401: JaaS webhook signature missing, malformed, stale or not matching the body. */
+    public static final String INVALID_WEBHOOK_SIGNATURE = "AUTH-013";
 
     /** 404: not found or not visible to this user. */
     public static final String NOT_FOUND = "RES-001";
