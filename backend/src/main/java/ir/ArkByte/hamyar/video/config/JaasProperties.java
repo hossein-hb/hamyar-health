@@ -53,6 +53,24 @@ public class JaasProperties {
      */
     private long webhookTimestampToleranceSeconds = 300;
 
+    /**
+     * Attempts one stored event gets before it ends as {@code FAILED}. A claim counts as an attempt, so
+     * a worker that dies mid-flight also spends one and a poison event cannot loop forever.
+     */
+    private int webhookProcessingMaxAttempts = 5;
+
+    /**
+     * How long a claim may stay {@code PROCESSING} before another worker takes it back. It must be
+     * longer than one attempt normally needs, or a slow handler would be processed twice.
+     */
+    private long webhookProcessingClaimLeaseSeconds = 300;
+
+    /** Base of the exponential back-off between attempts, in seconds. */
+    private long webhookProcessingRetryBaseSeconds = 30;
+
+    /** Largest number of due events one poll takes. */
+    private int webhookProcessingBatchSize = 50;
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -115,6 +133,38 @@ public class JaasProperties {
 
     public void setWebhookTimestampToleranceSeconds(long webhookTimestampToleranceSeconds) {
         this.webhookTimestampToleranceSeconds = webhookTimestampToleranceSeconds;
+    }
+
+    public int getWebhookProcessingMaxAttempts() {
+        return webhookProcessingMaxAttempts;
+    }
+
+    public void setWebhookProcessingMaxAttempts(int webhookProcessingMaxAttempts) {
+        this.webhookProcessingMaxAttempts = Math.max(1, webhookProcessingMaxAttempts);
+    }
+
+    public long getWebhookProcessingClaimLeaseSeconds() {
+        return webhookProcessingClaimLeaseSeconds;
+    }
+
+    public void setWebhookProcessingClaimLeaseSeconds(long webhookProcessingClaimLeaseSeconds) {
+        this.webhookProcessingClaimLeaseSeconds = Math.max(1, webhookProcessingClaimLeaseSeconds);
+    }
+
+    public long getWebhookProcessingRetryBaseSeconds() {
+        return webhookProcessingRetryBaseSeconds;
+    }
+
+    public void setWebhookProcessingRetryBaseSeconds(long webhookProcessingRetryBaseSeconds) {
+        this.webhookProcessingRetryBaseSeconds = Math.max(0, webhookProcessingRetryBaseSeconds);
+    }
+
+    public int getWebhookProcessingBatchSize() {
+        return webhookProcessingBatchSize;
+    }
+
+    public void setWebhookProcessingBatchSize(int webhookProcessingBatchSize) {
+        this.webhookProcessingBatchSize = Math.max(1, webhookProcessingBatchSize);
     }
 
     /** True only when a secret is in place; unsigned events are never accepted without one. */

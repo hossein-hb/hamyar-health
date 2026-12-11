@@ -82,6 +82,17 @@ public class JaasWebhookEvent {
     @Column(name = "processed_at")
     private Instant processedAt;
 
+    /** Token of the worker that owns this row while it is {@code PROCESSING}; fenced updates. */
+    @Column(name = "claim_token", length = 64)
+    private String claimToken;
+
+    @Column(name = "claimed_at")
+    private Instant claimedAt;
+
+    /** Earliest moment a PENDING row may be claimed again; {@code null} means immediately. */
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
     @Column(name = "error_code", length = 20)
     private String errorCode;
 

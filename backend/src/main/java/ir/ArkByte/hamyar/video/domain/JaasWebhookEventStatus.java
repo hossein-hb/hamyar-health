@@ -3,17 +3,20 @@ package ir.ArkByte.hamyar.video.domain;
 /**
  * State of one stored webhook event (table {@code jaas_webhook_events}).
  *
- * <p>{@link #PENDING} is the only state this task writes. The others exist so the mapping task can
- * move a row on without a schema change.</p>
+ * <p>{@link #PENDING} and {@link #PROCESSING} are the queue: an event waits, then one worker owns it
+ * for exactly one attempt. {@link #PROCESSED}, {@link #FAILED} and {@link #IGNORED} are final and
+ * always carry {@code processed_at}; only {@link #FAILED} means the attempt budget was spent.</p>
  */
 public enum JaasWebhookEventStatus {
 
-    /** Verified and stored, not yet mapped to an appointment. */
+    /** Verified and stored, waiting for a processing attempt. */
     PENDING,
-    /** Mapped; the derived attendance rows are up to date. */
+    /** Claimed by one worker for one attempt; {@code claim_token} and {@code claimed_at} are set. */
+    PROCESSING,
+    /** Applied; the derived rows are up to date. */
     PROCESSED,
-    /** Could not be mapped or applied; {@code error_code} says why. */
+    /** Every allowed attempt failed, or the claim was abandoned for the last time. Terminal. */
     FAILED,
-    /** Verified but not relevant to any appointment of this installation. */
+    /** Nothing to apply: an unknown event type, or one that no handler owns yet. Terminal. */
     IGNORED
 }
