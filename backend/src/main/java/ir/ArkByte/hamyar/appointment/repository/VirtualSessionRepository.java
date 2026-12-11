@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -13,6 +14,7 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.domain.VirtualSession;
 import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
+import jakarta.persistence.LockModeType;
 
 /**
  * Persistence access for the 1:1 {@link VirtualSession} of a virtual appointment (ERD D21).
@@ -25,6 +27,16 @@ public interface VirtualSessionRepository extends JpaRepository<VirtualSession, 
      * ({@code uq_vsessions_appointment} guarantees a single row).
      */
     Optional<VirtualSession> findByAppointmentId(Long appointmentId);
+
+    /**
+     * The session row, locked for update (P2-04).
+     *
+     * <p>Participant JOIN and LEAVE events of one visit take this lock first, so their connection
+     * rows are written one at a time and two workers cannot both insert the same connection.</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from VirtualSession s where s.id = :id")
+    Optional<VirtualSession> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * Ids of the sessions whose current room is exactly the given meeting URL (P2-03).

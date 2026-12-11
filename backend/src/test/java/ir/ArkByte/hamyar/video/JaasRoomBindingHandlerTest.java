@@ -52,11 +52,16 @@ import ir.ArkByte.hamyar.video.config.JaasProperties;
 import ir.ArkByte.hamyar.video.domain.JaasWebhookEvent;
 import ir.ArkByte.hamyar.video.domain.JaasWebhookEventStatus;
 import ir.ArkByte.hamyar.video.repository.JaasWebhookEventRepository;
+import ir.ArkByte.hamyar.video.service.JaasParticipantConnectionHandler;
+import ir.ArkByte.hamyar.video.service.JaasParticipantConnectionService;
 import ir.ArkByte.hamyar.video.service.JaasRoomBindingHandler;
+import ir.ArkByte.hamyar.video.service.JaasRoomBindingResolver;
 import ir.ArkByte.hamyar.video.service.JaasWebhookClaimService;
 import ir.ArkByte.hamyar.video.service.JaasWebhookEventProcessor;
 import ir.ArkByte.hamyar.video.service.JaasWebhookEventWriter;
 import ir.ArkByte.hamyar.video.service.JaasWebhookIntakeService;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Room to session binding of a verified JaaS event (P2-03), against a real database.
@@ -68,7 +73,9 @@ import ir.ArkByte.hamyar.video.service.JaasWebhookIntakeService;
 @DataJpaTest
 @EnableConfigurationProperties(JaasProperties.class)
 @Import({JaasWebhookEventProcessor.class, JaasWebhookClaimService.class,
-        JaasRoomBindingHandler.class, MeetingUrlGenerator.class,
+        JaasRoomBindingHandler.class, JaasRoomBindingResolver.class,
+        JaasParticipantConnectionHandler.class, JaasParticipantConnectionService.class,
+        MeetingUrlGenerator.class,
         JaasWebhookIntakeService.class, JaasWebhookEventWriter.class,
         JaasRoomBindingHandlerTest.TestConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -80,6 +87,9 @@ class JaasRoomBindingHandlerTest {
     private static final String ROOM = "hamyar-" + "4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
     private static final String ROTATED_ROOM = "hamyar-" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static final String UNKNOWN_ROOM = "hamyar-" + "0123456789abcdef0123456789abcdef";
+    private static final String MEETING_SESSION = "bcf942bf-e274-4a2b-bd7d-b34c44106add";
+    private static final String PARTICIPANT_ID = "c97cc007";
+    private static final String PARTICIPANT_JID = "c97cc007-f4ed-4102-b84e-d2a6ff42e6c7@8x8.vc";
 
     @Autowired private JaasWebhookEventRepository eventRepository;
     @Autowired private VirtualSessionRepository virtualSessionRepository;
@@ -110,6 +120,12 @@ class JaasRoomBindingHandlerTest {
         @Bean
         Clock webhookBindingClock() {
             return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+
+        /** Reads the stored body of a participant event; the application supplies the same type. */
+        @Bean
+        ObjectMapper webhookBindingObjectMapper() {
+            return JsonMapper.builder().build();
         }
     }
 
@@ -183,11 +199,11 @@ class JaasRoomBindingHandlerTest {
     void rotatedRoomBindsNothingOfTheOldState() {
         rotateRoom(ROTATED_ROOM);
 
-        JaasWebhookEvent oldEvent = storeEvent("key-old-room", "PARTICIPANT_JOINED", APP_ID, ROOM,
-                1000L);
+        JaasWebhookEvent oldEvent = storeParticipantEvent("key-old-room", "PARTICIPANT_JOINED",
+                APP_ID, ROOM, 1000L);
         process(oldEvent);
-        JaasWebhookEvent newEvent = storeEvent("key-new-room", "PARTICIPANT_JOINED", APP_ID,
-                ROTATED_ROOM, 2000L);
+        JaasWebhookEvent newEvent = storeParticipantEvent("key-new-room", "PARTICIPANT_JOINED",
+                APP_ID, ROTATED_ROOM, 2000L);
         process(newEvent);
 
         assertEquals(JaasWebhookEventStatus.IGNORED, reloadEvent(oldEvent.getId()).getStatus());
@@ -222,8 +238,8 @@ class JaasRoomBindingHandlerTest {
         JaasWebhookEvent oldEvent = storeEvent("key-reschedule-old", "ROOM_DESTROYED", APP_ID, ROOM,
                 1000L);
         process(oldEvent);
-        JaasWebhookEvent newEvent = storeEvent("key-reschedule-new", "PARTICIPANT_JOINED", APP_ID,
-                "hamyar-" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 2000L);
+        JaasWebhookEvent newEvent = storeParticipantEvent("key-reschedule-new", "PARTICIPANT_JOINED",
+                APP_ID, "hamyar-" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 2000L);
         process(newEvent);
 
         assertEquals(JaasWebhookEventStatus.IGNORED, reloadEvent(oldEvent.getId()).getStatus());
@@ -266,8 +282,8 @@ class JaasRoomBindingHandlerTest {
     @Test
     @DisplayName("a participant event that arrives before ROOM_CREATED binds on its own room")
     void participantEventBeforeRoomCreatedBinds() {
-        JaasWebhookEvent joined = storeEvent("key-joined-first", "PARTICIPANT_JOINED", APP_ID, ROOM,
-                1000L);
+        JaasWebhookEvent joined = storeParticipantEvent("key-joined-first", "PARTICIPANT_JOINED",
+                APP_ID, ROOM, 1000L);
 
         process(joined);
 
@@ -278,9 +294,10 @@ class JaasRoomBindingHandlerTest {
     @Test
     @DisplayName("an event with an earlier timestamp processed last binds to the same session")
     void outOfOrderTimestampsDoNotChangeTheBinding() {
-        JaasWebhookEvent late = storeEvent("key-ts-late", "PARTICIPANT_LEFT", APP_ID, ROOM, 9000L);
-        JaasWebhookEvent early = storeEvent("key-ts-early", "PARTICIPANT_JOINED", APP_ID, ROOM,
-                1000L);
+        JaasWebhookEvent late = storeParticipantEvent("key-ts-late", "PARTICIPANT_LEFT", APP_ID,
+                ROOM, 9000L);
+        JaasWebhookEvent early = storeParticipantEvent("key-ts-early", "PARTICIPANT_JOINED", APP_ID,
+                ROOM, 1000L);
 
         process(late);
         process(early);
@@ -292,9 +309,10 @@ class JaasRoomBindingHandlerTest {
     @Test
     @DisplayName("two events of the same room processed at the same time bind the same session")
     void concurrentEventsOfOneRoomBindTheSameSession() throws Exception {
-        JaasWebhookEvent joined = storeEvent("key-race-joined", "PARTICIPANT_JOINED", APP_ID, ROOM,
-                1000L);
-        JaasWebhookEvent left = storeEvent("key-race-left", "PARTICIPANT_LEFT", APP_ID, ROOM, 2000L);
+        JaasWebhookEvent joined = storeParticipantEvent("key-race-joined", "PARTICIPANT_JOINED",
+                APP_ID, ROOM, 1000L);
+        JaasWebhookEvent left = storeParticipantEvent("key-race-left", "PARTICIPANT_LEFT", APP_ID,
+                ROOM, 2000L);
 
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -425,6 +443,23 @@ class JaasRoomBindingHandlerTest {
         event.setAppId(appId);
         event.setFqn(appId + "/" + room);
         event.setRoomName(room);
+        return eventRepository.saveAndFlush(event);
+    }
+
+    /**
+     * A participant event with the documented identifiers in its verified body; the connection is
+     * stored by the participant handler, and only the binding is asserted in this class.
+     */
+    private JaasWebhookEvent storeParticipantEvent(String key, String eventType, String appId,
+                                                   String room, long eventTs) {
+        String body = "{\"eventType\":\"" + eventType + "\",\"sessionId\":\""
+                + MEETING_SESSION + "\",\"data\":{\"participantId\":\"" + PARTICIPANT_ID
+                + "\",\"participantJid\":\"" + PARTICIPANT_JID + "\"}}";
+        JaasWebhookEvent event = new JaasWebhookEvent(key, eventType, eventTs, body);
+        event.setAppId(appId);
+        event.setFqn(appId + "/" + room);
+        event.setRoomName(room);
+        event.setSessionId(MEETING_SESSION);
         return eventRepository.saveAndFlush(event);
     }
 
