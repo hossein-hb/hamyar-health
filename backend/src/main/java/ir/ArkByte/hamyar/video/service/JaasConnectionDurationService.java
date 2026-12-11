@@ -3,7 +3,6 @@ package ir.ArkByte.hamyar.video.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -31,7 +30,8 @@ import ir.ArkByte.hamyar.video.repository.JaasParticipantConnectionRepository;
  * P2-04 stores no verified Hamyar user identity.</p>
  *
  * <p>One query reads the connections of the visit; the calculation runs in memory, so there is no
- * per-row query.</p>
+ * per-row query. The interval union is shared with the per-participant attendance of P2-07 through
+ * {@link JaasConnectionIntervals}, so both tasks merge intervals in exactly the same way.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -55,7 +55,7 @@ public class JaasConnectionDurationService {
                 connectionRepository.findByVirtualSessionIdOrderByJoinedAtAsc(virtualSessionId);
 
         List<JaasConnectionDuration> connections = new ArrayList<>(rows.size());
-        List<Interval> intervals = new ArrayList<>(rows.size());
+        List<JaasConnectionIntervals.Interval> intervals = new ArrayList<>(rows.size());
         Duration total = Duration.ZERO;
         int completed = 0;
         int open = 0;
@@ -82,44 +82,14 @@ public class JaasConnectionDurationService {
                 Duration duration = Duration.between(joinedAt, leftAt);
                 completed++;
                 total = total.plus(duration);
-                intervals.add(new Interval(joinedAt, leftAt));
+                intervals.add(new JaasConnectionIntervals.Interval(joinedAt, leftAt));
                 connections.add(new JaasConnectionDuration(row.getId(),
                         JaasConnectionDurationStatus.COMPLETE, duration));
             }
         }
 
         return new JaasSessionConnectionSummary(virtualSessionId, rows.size(), completed, open,
-                unknownJoin, invalid, total, unionLength(intervals), List.copyOf(connections));
-    }
-
-    /**
-     * Length of the union of the intervals: overlapping and touching intervals are merged, so no
-     * moment is counted twice.
-     */
-    private static Duration unionLength(List<Interval> intervals) {
-        if (intervals.isEmpty()) {
-            return Duration.ZERO;
-        }
-        intervals.sort(Comparator.comparing(Interval::start));
-
-        Instant start = intervals.get(0).start();
-        Instant end = intervals.get(0).end();
-        Duration total = Duration.ZERO;
-
-        for (int index = 1; index < intervals.size(); index++) {
-            Interval next = intervals.get(index);
-            if (next.start().isAfter(end)) {
-                total = total.plus(Duration.between(start, end));
-                start = next.start();
-                end = next.end();
-            } else if (next.end().isAfter(end)) {
-                end = next.end();
-            }
-        }
-        return total.plus(Duration.between(start, end));
-    }
-
-    /** One valid connection interval; both edges come from the stored event timestamps. */
-    private record Interval(Instant start, Instant end) {
+                unknownJoin, invalid, total, JaasConnectionIntervals.unionLength(intervals),
+                List.copyOf(connections));
     }
 }
