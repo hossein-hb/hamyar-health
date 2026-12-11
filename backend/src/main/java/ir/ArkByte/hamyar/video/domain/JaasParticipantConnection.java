@@ -5,8 +5,11 @@ import java.time.Instant;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import ir.ArkByte.hamyar.user.domain.RoleName;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -20,12 +23,17 @@ import lombok.Setter;
  *
  * <p>A row belongs to the virtual session that the room binding selected, and to nothing else. The
  * connection is identified by the JaaS identifiers of the payload: the participant's jid, the
- * participant id and the meeting session. {@code data.id} is the user id of the JWT and is not
- * stored, because it identifies a person and not a connection.</p>
+ * participant id and the meeting session. {@code data.id} is the user id of the JWT; it names a
+ * person, not a connection, so it never takes part in the connection identity.</p>
  *
  * <p>{@code joinedAt} and {@code leftAt} are the JaaS event timestamps. Either may be {@code null}
  * while the other is known: a leave can arrive before its join, and a join can arrive after a later
  * leave. The row never invents the missing edge.</p>
+ *
+ * <p>{@code participantUserId} and {@code participantRole} are the verified Hamyar identity of the
+ * connection (P2-06). They are {@code null} together while the identity is unresolved, and they are
+ * filled once from the appointment of the bound session: the doctor or the patient. A verified
+ * identity is never replaced, so a reused JaaS identifier cannot move a row to another person.</p>
  */
 @Entity
 @Table(name = "jaas_participant_connections",
@@ -66,6 +74,20 @@ public class JaasParticipantConnection {
     /** Documented {@code data.disconnectReason} of the leave, when JaaS sent one. */
     @Column(name = "disconnect_reason", length = 50)
     private String disconnectReason;
+
+    /**
+     * The verified Hamyar user of this connection, or {@code null} while it is unresolved.
+     *
+     * <p>A plain id, like {@code virtualSessionId}: the row can never load or modify the account. The
+     * database keeps the foreign key to {@code users}.</p>
+     */
+    @Column(name = "participant_user_id")
+    private Long participantUserId;
+
+    /** The role in the appointment, {@code DOCTOR} or {@code PATIENT}; null exactly when the user is. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "participant_role", length = 10)
+    private RoleName participantRole;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

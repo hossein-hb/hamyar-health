@@ -39,6 +39,24 @@ public interface VirtualSessionRepository extends JpaRepository<VirtualSession, 
     Optional<VirtualSession> findByIdForUpdate(@Param("id") Long id);
 
     /**
+     * The session with its appointment and the two parties of that appointment (P2-06).
+     *
+     * <p>One query fetches the appointment, its doctor, the doctor's user and its patient, so the
+     * identity resolver reads the authoritative ids without a lazy load per row. The session is not
+     * locked: the caller already holds the lock of the visit.</p>
+     */
+    @Query("""
+            select s
+              from VirtualSession s
+              join fetch s.appointment a
+              join fetch a.doctor d
+              join fetch d.user
+              join fetch a.patient
+             where s.id = :id
+            """)
+    Optional<VirtualSession> findWithParticipantsById(@Param("id") Long id);
+
+    /**
      * Ids of the sessions whose current room is exactly the given meeting URL (P2-03).
      *
      * <p>The room of an appointment is the meeting link of its slot, so equality of the whole URL is

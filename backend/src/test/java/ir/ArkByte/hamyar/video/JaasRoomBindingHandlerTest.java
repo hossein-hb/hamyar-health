@@ -54,6 +54,7 @@ import ir.ArkByte.hamyar.video.domain.JaasWebhookEventStatus;
 import ir.ArkByte.hamyar.video.repository.JaasWebhookEventRepository;
 import ir.ArkByte.hamyar.video.service.JaasParticipantConnectionHandler;
 import ir.ArkByte.hamyar.video.service.JaasParticipantConnectionService;
+import ir.ArkByte.hamyar.video.service.JaasParticipantIdentityResolver;
 import ir.ArkByte.hamyar.video.service.JaasRoomBindingHandler;
 import ir.ArkByte.hamyar.video.service.JaasRoomBindingResolver;
 import ir.ArkByte.hamyar.video.service.JaasWebhookClaimService;
@@ -75,7 +76,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Import({JaasWebhookEventProcessor.class, JaasWebhookClaimService.class,
         JaasRoomBindingHandler.class, JaasRoomBindingResolver.class,
         JaasParticipantConnectionHandler.class, JaasParticipantConnectionService.class,
-        MeetingUrlGenerator.class,
+        JaasParticipantIdentityResolver.class, MeetingUrlGenerator.class,
         JaasWebhookIntakeService.class, JaasWebhookEventWriter.class,
         JaasRoomBindingHandlerTest.TestConfig.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)

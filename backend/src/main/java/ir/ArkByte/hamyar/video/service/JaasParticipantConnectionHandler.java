@@ -21,11 +21,12 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Which identifiers identify a connection? JaaS documents {@code data.participantJid} as the
  * participant's XMPP jid, which addresses one client connection, and {@code data.participantId} as
  * the short participant identifier that is its first part. {@code data.id} is the {@code userId} of
- * the JWT, so it names a person who may join several times; it is not used here at all. The identity
- * of a connection is therefore the visit, the JaaS meeting {@code sessionId}, the participant id and
- * the jid. The same person in a second meeting of the same room gets a new {@code sessionId}, and a
- * reconnect that carries a new jid gets its own row. Two connections are never merged on
- * {@code data.id}, the e-mail or the display name.</p>
+ * the JWT, so it names a person who may join several times; it is passed on for identity resolution
+ * (P2-06) but never takes part in the connection identity. The identity of a connection is
+ * therefore the visit, the JaaS meeting {@code sessionId}, the participant id and the jid. The same
+ * person in a second meeting of the same room gets a new {@code sessionId}, and a reconnect that
+ * carries a new jid gets its own row. Two connections are never merged on {@code data.id}, the
+ * e-mail or the display name.</p>
  *
  * <p>The documentation does not promise that the jid changes on every reconnect. If JaaS ever reuses
  * one jid for two connections in one meeting session, those two connections share a row; this task
@@ -45,6 +46,7 @@ public class JaasParticipantConnectionHandler implements JaasWebhookHandler {
     private static final int MAX_SESSION_ID = 100;
     private static final int MAX_PARTICIPANT_ID = 100;
     private static final int MAX_PARTICIPANT_JID = 255;
+    private static final int MAX_JAAS_USER_ID = 100;
     private static final int MAX_DISCONNECT_REASON = 50;
 
     private static final TypeReference<Map<String, Object>> JSON_OBJECT = new TypeReference<>() {
@@ -108,6 +110,7 @@ public class JaasParticipantConnectionHandler implements JaasWebhookHandler {
             return null;
         }
         return new JaasParticipantEdge(meetingSessionId, participantId, participantJid,
+                text(data.get("id"), MAX_JAAS_USER_ID),
                 text(data.get("disconnectReason"), MAX_DISCONNECT_REASON),
                 PARTICIPANT_JOINED.equals(event.getEventType()), event.getEventTs());
     }

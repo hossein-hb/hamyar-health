@@ -28,17 +28,26 @@ import ir.ArkByte.hamyar.video.repository.JaasParticipantConnectionRepository;
  * is refused when it precedes a recorded join. The first edge of an unknown connection fills only
  * itself, so a leave never invents a join time. Every timestamp comes from the JaaS
  * {@code timestamp}, so the result does not depend on delivery order.</p>
+ *
+ * <p>The verified identity (P2-06) is written once, from the appointment of the locked visit, and
+ * only while the row is unresolved. A later event can therefore fill a missing identity, but no
+ * event can replace one: a reused JaaS identifier, a stale attempt or a duplicate delivery cannot
+ * move a connection to another person. The visit lock serialises the writes of one visit, so two
+ * workers cannot both see an unresolved row and both fill it with different values.</p>
  */
 @Service
 public class JaasParticipantConnectionService {
 
     private final VirtualSessionRepository sessionRepository;
     private final JaasParticipantConnectionRepository connectionRepository;
+    private final JaasParticipantIdentityResolver identityResolver;
 
     public JaasParticipantConnectionService(VirtualSessionRepository sessionRepository,
-                                            JaasParticipantConnectionRepository connectionRepository) {
+                                            JaasParticipantConnectionRepository connectionRepository,
+                                            JaasParticipantIdentityResolver identityResolver) {
         this.sessionRepository = sessionRepository;
         this.connectionRepository = connectionRepository;
+        this.identityResolver = identityResolver;
     }
 
     /**
@@ -63,8 +72,30 @@ public class JaasParticipantConnectionService {
         if (!applied) {
             return false;
         }
+        applyIdentity(connection, virtualSessionId, edge.jaasUserId());
         connectionRepository.save(connection);
         return true;
+    }
+
+    /**
+     * Fills the verified identity of the connection, once.
+     *
+     * <p>An identity that is already stored is never replaced, so a stale attempt, a duplicate
+     * delivery or a reused JaaS identifier cannot change who the connection belongs to. An event
+     * whose user id names no party of the appointment leaves the row unresolved; the connection
+     * itself is still stored, because its timing is valid on its own.</p>
+     */
+    private void applyIdentity(JaasParticipantConnection connection, Long virtualSessionId,
+                               String jaasUserId) {
+        if (connection.getParticipantUserId() != null) {
+            return;
+        }
+        JaasParticipantIdentity identity = identityResolver.resolve(virtualSessionId, jaasUserId);
+        if (identity == null) {
+            return;
+        }
+        connection.setParticipantUserId(identity.userId());
+        connection.setParticipantRole(identity.role());
     }
 
     /** Keeps the earliest join; refuses a join that is later than the recorded leave. */
