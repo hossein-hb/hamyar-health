@@ -129,6 +129,11 @@ public class SessionController {
                     invalid intervals are all visible in the counts. An open connection is never
                     extended to the current time. When the scheduled duration is not usable the
                     percentages are `null` and the status is `NOT_CALCULABLE`.
+
+                    `webhookProcessing` counts the webhook events of this visit by state. While an
+                    event is queued, in progress, waiting for a retry or failed for good, the report
+                    stays `INCOMPLETE`: the stored connections are then a lower bound. Events of
+                    other visits, other App IDs and rotated or ambiguous rooms are never counted.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The attendance report."),

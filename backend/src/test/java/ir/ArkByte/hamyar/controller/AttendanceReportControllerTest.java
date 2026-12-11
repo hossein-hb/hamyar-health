@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import ir.ArkByte.hamyar.appointment.api.SessionController;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceParticipantResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceReportResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.AttendanceWebhookStateResponse;
 import ir.ArkByte.hamyar.appointment.domain.AttendanceReportStatus;
 import ir.ArkByte.hamyar.appointment.service.AttendanceReportService;
 import ir.ArkByte.hamyar.appointment.service.SessionService;
@@ -49,6 +50,7 @@ class AttendanceReportControllerTest extends WebMvcTestSupport {
         return new AttendanceReportResponse(501L, 456L,
                 Instant.parse("2026-12-11T10:00:00Z"), Instant.parse("2026-12-11T10:45:00Z"),
                 2700L, AttendanceReportStatus.INCOMPLETE, 0,
+                new AttendanceWebhookStateResponse(1, 0, 0, 0, 5, 2),
                 List.of(
                         new AttendanceParticipantResponse(RoleName.DOCTOR,
                                 Instant.parse("2026-12-11T10:02:00Z"),
@@ -74,6 +76,12 @@ class AttendanceReportControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.scheduledDurationSeconds").value(2700))
                 .andExpect(jsonPath("$.reportStatus").value("INCOMPLETE"))
                 .andExpect(jsonPath("$.unresolvedConnectionCount").value(0))
+                .andExpect(jsonPath("$.webhookProcessing.pendingCount").value(1))
+                .andExpect(jsonPath("$.webhookProcessing.processingCount").value(0))
+                .andExpect(jsonPath("$.webhookProcessing.retryWaitingCount").value(0))
+                .andExpect(jsonPath("$.webhookProcessing.failedCount").value(0))
+                .andExpect(jsonPath("$.webhookProcessing.processedCount").value(5))
+                .andExpect(jsonPath("$.webhookProcessing.ignoredCount").value(2))
                 .andExpect(jsonPath("$.participants[0].role").value("DOCTOR"))
                 .andExpect(jsonPath("$.participants[0].firstJoinAt")
                         .value("2026-12-11T10:02:00Z"))
@@ -116,6 +124,7 @@ class AttendanceReportControllerTest extends WebMvcTestSupport {
                 501L, null, Instant.parse("2026-12-11T10:00:00Z"),
                 Instant.parse("2026-12-11T10:00:00Z"), null,
                 AttendanceReportStatus.NOT_CALCULABLE, 0,
+                new AttendanceWebhookStateResponse(0, 0, 0, 0, 0, 0),
                 List.of(new AttendanceParticipantResponse(RoleName.DOCTOR, null, null, 0L, null,
                         0, 0, 0, 0, 0))));
 
@@ -140,7 +149,11 @@ class AttendanceReportControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.participants[0].token").doesNotExist())
                 .andExpect(jsonPath("$.meeting").doesNotExist())
                 .andExpect(jsonPath("$.room").doesNotExist())
-                .andExpect(jsonPath("$.rawBody").doesNotExist());
+                .andExpect(jsonPath("$.rawBody").doesNotExist())
+                .andExpect(jsonPath("$.webhookProcessing.eventId").doesNotExist())
+                .andExpect(jsonPath("$.webhookProcessing.roomName").doesNotExist())
+                .andExpect(jsonPath("$.webhookProcessing.appId").doesNotExist())
+                .andExpect(jsonPath("$.webhookProcessing.signature").doesNotExist());
     }
 
     @Test

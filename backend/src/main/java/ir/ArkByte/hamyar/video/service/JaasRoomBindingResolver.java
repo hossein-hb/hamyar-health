@@ -59,6 +59,23 @@ public class JaasRoomBindingResolver {
         this.virtualSessionRepository = virtualSessionRepository;
     }
 
+    /**
+     * Whether this stored link is the exact current room of exactly this one session.
+     *
+     * <p>The attendance report uses the same rule as a delivery (P2-09), so a queued event of a room
+     * is attributed only where the processing itself would bind it: a rotated room, an ambiguous
+     * room, a cancelled visit and a link outside the managed tenant all answer {@code false}.</p>
+     */
+    public boolean isExactRoomOf(String meetingUrl, Long virtualSessionId) {
+        if (meetingUrl == null || virtualSessionId == null) {
+            return false;
+        }
+        List<Long> candidates = virtualSessionRepository.findBindableIdsByMeetingUrl(meetingUrl,
+                ConsultationType.VIRTUAL, BINDABLE_APPOINTMENT_STATUSES,
+                VirtualSessionStatus.CANCELLED);
+        return candidates.size() == 1 && virtualSessionId.equals(candidates.get(0));
+    }
+
     /** The id of the single session whose current room this event names, or {@code null}. */
     public Long resolveSessionId(JaasWebhookEvent event) {
         String appId = properties.getAppId();

@@ -17,6 +17,11 @@ import ir.ArkByte.hamyar.appointment.domain.AttendanceReportStatus;
  * {@code null} when the visit has no session row yet, in which case both parties are reported with
  * no connection history.</p>
  *
+ * <p>{@code webhookProcessing} counts the webhook events of the visit by state, so a caller can see
+ * why a report is incomplete. A visit whose events are queued, in progress, retried or finally
+ * failed is incomplete until the queue settles; {@code IGNORED} events are final and acceptable.
+ * The section carries counts only: no event id, no raw body, no room and no secret.</p>
+ *
  * <p>{@code participants} holds the doctor and the patient, in that order. It is empty when the
  * appointment does not give one unambiguous party per role, for example when one account is both
  * sides of the visit: no summary is invented then, and every connection is reported as
@@ -49,6 +54,9 @@ public record AttendanceReportResponse(
                 "identity, or an identity that the appointment does not confirm.",
                 example = "0", requiredMode = Schema.RequiredMode.REQUIRED)
         int unresolvedConnectionCount,
+        @Schema(description = "Processing state of the webhook events of the visit; counts only.",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        AttendanceWebhookStateResponse webhookProcessing,
         @Schema(description = "Attendance of the doctor and the patient, in that order.",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         List<AttendanceParticipantResponse> participants) {

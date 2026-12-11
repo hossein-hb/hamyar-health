@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
@@ -37,14 +38,21 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.user.domain.Role;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.RoleRepository;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
 import ir.ArkByte.hamyar.video.domain.JaasParticipantConnection;
+import ir.ArkByte.hamyar.video.domain.JaasWebhookEvent;
+import ir.ArkByte.hamyar.video.domain.JaasWebhookEventStatus;
 import ir.ArkByte.hamyar.video.repository.JaasParticipantConnectionRepository;
+import ir.ArkByte.hamyar.video.repository.JaasWebhookEventRepository;
 import ir.ArkByte.hamyar.video.service.JaasAttendanceService;
+import ir.ArkByte.hamyar.video.service.JaasRoomBindingResolver;
+import ir.ArkByte.hamyar.video.service.JaasWebhookProcessingStateService;
 
 /**
  * Attendance report of one virtual visit (P2-08), against a real database.
@@ -53,13 +61,20 @@ import ir.ArkByte.hamyar.video.service.JaasAttendanceService;
  * it: the scheduled duration, the percentage, the status and the access rule.</p>
  */
 @DataJpaTest
-@Import({JaasAttendanceService.class, AttendanceReportService.class})
+@EnableConfigurationProperties(JaasProperties.class)
+@Import({JaasAttendanceService.class, AttendanceReportService.class,
+        JaasWebhookProcessingStateService.class, JaasRoomBindingResolver.class,
+        MeetingUrlGenerator.class})
 class AttendanceReportServiceTest {
 
     private static final Instant START = Instant.parse("2026-12-11T10:00:00Z");
     private static final Instant END = START.plusSeconds(2700);      // 45 minutes
     private static final String MEETING_SESSION = "bcf942bf-e274-4a2b-bd7d-b34c44106add";
     private static final String ROOM = "hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
+    private static final String APP_ID = "vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe";
+    private static final String OTHER_APP_ID =
+            "vpaas-magic-cookie-0000000000000000000000000000ffff";
+    private static final String OTHER_ROOM = "hamyar-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     @Autowired private AppointmentRepository appointmentRepository;
     @Autowired private VirtualSessionRepository virtualSessionRepository;
@@ -69,6 +84,9 @@ class AttendanceReportServiceTest {
     @Autowired private SpecialtyRepository specialtyRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private JaasParticipantConnectionRepository connectionRepository;
+    @Autowired private JaasWebhookEventRepository eventRepository;
+    @Autowired private JaasProperties properties;
+    @Autowired private MeetingUrlGenerator meetingUrlGenerator;
     @Autowired private AttendanceReportService service;
 
     private User patient;
@@ -76,10 +94,13 @@ class AttendanceReportServiceTest {
     private Appointment appointment;
     private VirtualSession session;
     private int jidCounter;
+    private int eventCounter;
 
     @BeforeEach
     void seedOneCompletedVisit() {
         jidCounter = 0;
+        eventCounter = 0;
+        properties.setAppId("");
         Role patientRole = role((short) 1, RoleName.PATIENT);
         Role doctorRole = role((short) 2, RoleName.DOCTOR);
         patient = user("report-patient@example.com", "0012345678", "بیمار تست", patientRole);
@@ -310,6 +331,144 @@ class AttendanceReportServiceTest {
     }
 
     // ---------------------------------------------------------------------------------------------
+    // webhook processing state (P2-09)
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("an event that waits for its first attempt makes the report incomplete")
+    void pendingEventIsIncomplete() {
+        withManagedRoom();
+        event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 0, APP_ID, ROOM);
+        doctor(START, START.plusSeconds(1800));
+
+        AttendanceReportResponse report = service.report(doctorUser.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.INCOMPLETE, report.reportStatus());
+        assertEquals(1L, report.webhookProcessing().pendingCount());
+        assertEquals(0L, report.webhookProcessing().retryWaitingCount());
+        assertEquals(1800L, report.participants().get(0).attendedDurationSeconds(),
+                "the connections that exist are still reported");
+    }
+
+    @Test
+    @DisplayName("an event owned by a worker makes the report incomplete")
+    void processingEventIsIncomplete() {
+        withManagedRoom();
+        event("PARTICIPANT_LEFT", JaasWebhookEventStatus.PROCESSING, 1, APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(patient.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.INCOMPLETE, report.reportStatus());
+        assertEquals(1L, report.webhookProcessing().processingCount());
+        assertEquals(0L, report.webhookProcessing().pendingCount());
+    }
+
+    @Test
+    @DisplayName("an event that waits for a retry makes the report incomplete and is not a first wait")
+    void retryWaitingEventIsIncomplete() {
+        withManagedRoom();
+        event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 2, APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(patient.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.INCOMPLETE, report.reportStatus());
+        assertEquals(1L, report.webhookProcessing().retryWaitingCount());
+        assertEquals(0L, report.webhookProcessing().pendingCount());
+    }
+
+    @Test
+    @DisplayName("an event that spent every attempt keeps the report incomplete")
+    void failedEventIsIncomplete() {
+        withManagedRoom();
+        event("PARTICIPANT_LEFT", JaasWebhookEventStatus.FAILED, 5, APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(doctorUser.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.INCOMPLETE, report.reportStatus());
+        assertEquals(1L, report.webhookProcessing().failedCount());
+    }
+
+    @Test
+    @DisplayName("processed and ignored events are final and keep the report complete")
+    void finalEventsKeepTheReportComplete() {
+        withManagedRoom();
+        event("ROOM_CREATED", JaasWebhookEventStatus.PROCESSED, 1, APP_ID, ROOM);
+        event("UNKNOWN_EVENT", JaasWebhookEventStatus.IGNORED, 1, APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(doctorUser.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.COMPLETE, report.reportStatus());
+        assertEquals(1L, report.webhookProcessing().processedCount());
+        assertEquals(1L, report.webhookProcessing().ignoredCount());
+    }
+
+    @Test
+    @DisplayName("an event of another room or another App ID never marks this report incomplete")
+    void unrelatedEventsDoNotChangeTheReport() {
+        withManagedRoom();
+        event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 0, APP_ID, OTHER_ROOM);
+        event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 0, OTHER_APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(doctorUser.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.COMPLETE, report.reportStatus());
+        assertEquals(0L, report.webhookProcessing().pendingCount());
+    }
+
+    @Test
+    @DisplayName("a queued event makes the report incomplete and processing it completes the report")
+    void reportFollowsTheQueue() {
+        withManagedRoom();
+        JaasWebhookEvent queued = event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 0,
+                APP_ID, ROOM);
+
+        assertEquals(AttendanceReportStatus.INCOMPLETE,
+                service.report(patient.getId(), appointment.getId()).reportStatus());
+
+        queued.setStatus(JaasWebhookEventStatus.PROCESSED);
+        queued.setAttempts(1);
+        queued.setProcessedAt(START);
+        queued.setVirtualSessionId(session.getId());
+        eventRepository.saveAndFlush(queued);
+
+        AttendanceReportResponse afterProcessing =
+                service.report(patient.getId(), appointment.getId());
+        assertEquals(AttendanceReportStatus.COMPLETE, afterProcessing.reportStatus());
+        assertEquals(1L, afterProcessing.webhookProcessing().processedCount());
+        assertEquals(0L, afterProcessing.webhookProcessing().pendingCount());
+    }
+
+    @Test
+    @DisplayName("an unusable schedule still outranks the queue")
+    void notCalculableOutranksTheQueue() {
+        withManagedRoom();
+        appointment.setEndAt(START);
+        appointmentRepository.saveAndFlush(appointment);
+        event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 0, APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(patient.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.NOT_CALCULABLE, report.reportStatus());
+        assertEquals(1L, report.webhookProcessing().pendingCount(),
+                "the queue is still visible in a not calculable report");
+    }
+
+    @Test
+    @DisplayName("a queued event of a rotated room is not the room of this visit any more")
+    void rotatedRoomQueueIsNotAttributed() {
+        withManagedRoom();
+        AvailabilitySlot slot = appointment.getSlot();
+        slot.setMeetingUrl(meetingUrlGenerator.url(OTHER_ROOM));
+        slotRepository.saveAndFlush(slot);
+        event("PARTICIPANT_JOINED", JaasWebhookEventStatus.PENDING, 0, APP_ID, ROOM);
+
+        AttendanceReportResponse report = service.report(patient.getId(), appointment.getId());
+
+        assertEquals(AttendanceReportStatus.COMPLETE, report.reportStatus());
+        assertEquals(0L, report.webhookProcessing().pendingCount());
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // access
     // ---------------------------------------------------------------------------------------------
 
@@ -391,6 +550,32 @@ class AttendanceReportServiceTest {
     // ---------------------------------------------------------------------------------------------
     // helpers
     // ---------------------------------------------------------------------------------------------
+
+    /** Gives the visit a managed room of the configured App ID, so queued events can name it. */
+    private void withManagedRoom() {
+        properties.setAppId(APP_ID);
+        AvailabilitySlot slot = appointment.getSlot();
+        slot.setMeetingUrl(meetingUrlGenerator.url(ROOM));
+        slotRepository.saveAndFlush(slot);
+    }
+
+    /** One stored inbox row, exactly as intake writes the room identity and the state. */
+    private JaasWebhookEvent event(String eventType, JaasWebhookEventStatus status, int attempts,
+                                   String appId, String room) {
+        eventCounter++;
+        JaasWebhookEvent event = new JaasWebhookEvent("key-report-" + eventCounter, eventType,
+                1000L + eventCounter, "{}");
+        event.setAppId(appId);
+        event.setRoomName(room);
+        event.setFqn(appId + "/" + room);
+        event.setStatus(status);
+        event.setAttempts(attempts);
+        if (status != JaasWebhookEventStatus.PENDING
+                && status != JaasWebhookEventStatus.PROCESSING) {
+            event.setProcessedAt(START);
+        }
+        return eventRepository.saveAndFlush(event);
+    }
 
     private void doctor(Instant joinedAt, Instant leftAt) {
         connection(doctorUser.getId(), RoleName.DOCTOR, joinedAt, leftAt);

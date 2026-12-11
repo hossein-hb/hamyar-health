@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceParticipantResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceReportResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.AttendanceWebhookStateResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AttendanceReportStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
@@ -24,6 +25,8 @@ import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.video.service.JaasAttendanceService;
 import ir.ArkByte.hamyar.video.service.JaasParticipantAttendance;
 import ir.ArkByte.hamyar.video.service.JaasSessionAttendance;
+import ir.ArkByte.hamyar.video.service.JaasWebhookProcessingState;
+import ir.ArkByte.hamyar.video.service.JaasWebhookProcessingStateService;
 
 /**
  * The attendance report of one virtual visit (P2-08).
@@ -42,6 +45,12 @@ import ir.ArkByte.hamyar.video.service.JaasSessionAttendance;
  * participant can stay longer than the booked slot. When the scheduled duration is missing, zero or
  * negative, the percentage is {@code null} and the status is
  * {@link AttendanceReportStatus#NOT_CALCULABLE}.</p>
+ *
+ * <p>A complete report also needs a settled inbox: while a webhook event of the visit is queued, in
+ * progress, waiting for a retry or failed for good, the stored connections are a lower bound and the
+ * report says {@link AttendanceReportStatus#INCOMPLETE}. The state of the inbox is read before the
+ * connections, so a connection that an attempt commits during the read is never counted as missing:
+ * the later statement sees at least as much as the earlier one.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -55,13 +64,16 @@ public class AttendanceReportService {
     private final AppointmentRepository appointmentRepository;
     private final VirtualSessionRepository virtualSessionRepository;
     private final JaasAttendanceService attendanceService;
+    private final JaasWebhookProcessingStateService webhookStateService;
 
     public AttendanceReportService(AppointmentRepository appointmentRepository,
                                    VirtualSessionRepository virtualSessionRepository,
-                                   JaasAttendanceService attendanceService) {
+                                   JaasAttendanceService attendanceService,
+                                   JaasWebhookProcessingStateService webhookStateService) {
         this.appointmentRepository = appointmentRepository;
         this.virtualSessionRepository = virtualSessionRepository;
         this.attendanceService = attendanceService;
+        this.webhookStateService = webhookStateService;
     }
 
     /**
@@ -82,6 +94,9 @@ public class AttendanceReportService {
         VirtualSession session = virtualSessionRepository
                 .findByAppointmentId(appointment.getId())
                 .orElse(null);
+        JaasWebhookProcessingState webhookState = session == null
+                ? JaasWebhookProcessingState.none()
+                : webhookStateService.stateOf(session.getId(), meetingUrlOf(session));
         JaasSessionAttendance attendance = session == null
                 ? new JaasSessionAttendance(null, null, null, 0, 0)
                 : attendanceService.summarise(session.getId());
@@ -105,8 +120,9 @@ public class AttendanceReportService {
                 appointment.getStartAt(),
                 appointment.getEndAt(),
                 scheduled == null ? null : scheduled.toSeconds(),
-                status(session, attendance, scheduled, twoDistinctParties),
+                status(session, attendance, scheduled, twoDistinctParties, webhookState),
                 attendance.unresolvedConnectionCount(),
+                webhookState(webhookState),
                 List.copyOf(participants));
     }
 
@@ -117,10 +133,16 @@ public class AttendanceReportService {
      * connection. The same holds for a connection that could not be counted or assigned, and for a
      * visit whose two sides are not distinct. When the scheduled duration is unusable, a percentage
      * cannot be computed at all, and that outranks the other limitations.</p>
+     *
+     * <p>A queued, owned, retried or finally failed event of the visit also makes the report
+     * incomplete, because that event's data is not in the stored connections yet or never will be.
+     * A terminal {@code IGNORED} event and a terminal {@code PROCESSED} event do not: they applied
+     * what they had to apply, or had nothing to apply.</p>
      */
     private static AttendanceReportStatus status(VirtualSession session,
                                                  JaasSessionAttendance attendance,
-                                                 Duration scheduled, boolean twoDistinctParties) {
+                                                 Duration scheduled, boolean twoDistinctParties,
+                                                 JaasWebhookProcessingState webhookState) {
         if (scheduled == null) {
             return AttendanceReportStatus.NOT_CALCULABLE;
         }
@@ -129,6 +151,7 @@ public class AttendanceReportService {
                 || session.getStatus() == VirtualSessionStatus.CANCELLED);
         boolean incomplete = !closed
                 || !twoDistinctParties
+                || !webhookState.isSettled()
                 || attendance.hasUnresolvedConnections()
                 || hasIncomplete(attendance.doctor())
                 || hasIncomplete(attendance.patient());
@@ -137,6 +160,22 @@ public class AttendanceReportService {
 
     private static boolean hasIncomplete(JaasParticipantAttendance attendance) {
         return attendance != null && attendance.hasIncompleteOrInvalidConnections();
+    }
+
+    /** The stored link of the session's slot: the room identity that its queued events carry. */
+    private static String meetingUrlOf(VirtualSession session) {
+        Appointment appointment = session.getAppointment();
+        if (appointment == null || appointment.getSlot() == null) {
+            return null;
+        }
+        return appointment.getSlot().getMeetingUrl();
+    }
+
+    /** Counts only; nothing about a single event leaves this layer. */
+    private static AttendanceWebhookStateResponse webhookState(JaasWebhookProcessingState state) {
+        return new AttendanceWebhookStateResponse(state.pendingCount(), state.processingCount(),
+                state.retryWaitingCount(), state.failedCount(), state.processedCount(),
+                state.ignoredCount());
     }
 
     /** One party of the report; a summary that P2-07 could not build becomes an empty one. */

@@ -42,6 +42,40 @@ public interface JaasWebhookEventRepository extends JpaRepository<JaasWebhookEve
     Optional<JaasWebhookEvent> findByIdForUpdate(@Param("id") Long id);
 
     /**
+     * Status of the events that already carry this session's binding (P2-09).
+     *
+     * <p>Only a final row can be bound ({@code ck_jaas_events_binding}), so this list describes what
+     * the visit already applied. The body and its identifiers are not read.</p>
+     */
+    @Query("""
+            select e.status, e.attempts, count(e)
+              from JaasWebhookEvent e
+             where e.virtualSessionId = :sessionId
+             group by e.status, e.attempts
+            """)
+    List<Object[]> countBoundByStatus(@Param("sessionId") Long sessionId);
+
+    /**
+     * Status of the queued events of one exact room that carry no binding yet (P2-09).
+     *
+     * <p>A queued row cannot name a session, so the room identity that intake stored is used: the App
+     * ID, the room part and the whole {@code fqn} must equal the given values. The caller passes only
+     * a room it has already confirmed as the current room of one session, so these rows belong to it.
+     */
+    @Query("""
+            select e.status, e.attempts, count(e)
+              from JaasWebhookEvent e
+             where e.virtualSessionId is null
+               and e.appId = :appId
+               and e.roomName = :room
+               and e.fqn = :fqn
+             group by e.status, e.attempts
+            """)
+    List<Object[]> countUnboundByStatusForRoom(@Param("appId") String appId,
+                                               @Param("room") String room,
+                                               @Param("fqn") String fqn);
+
+    /**
      * Due events, oldest JaaS timestamp first.
      *
      * <p>Ordering uses {@code event_ts}, the timestamp JaaS signed, never {@code received_at} or the
