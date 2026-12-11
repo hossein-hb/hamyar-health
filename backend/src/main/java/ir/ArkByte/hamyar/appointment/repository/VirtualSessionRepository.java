@@ -1,11 +1,18 @@
 package ir.ArkByte.hamyar.appointment.repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
+import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.domain.VirtualSession;
+import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
 
 /**
  * Persistence access for the 1:1 {@link VirtualSession} of a virtual appointment (ERD D21).
@@ -18,4 +25,27 @@ public interface VirtualSessionRepository extends JpaRepository<VirtualSession, 
      * ({@code uq_vsessions_appointment} guarantees a single row).
      */
     Optional<VirtualSession> findByAppointmentId(Long appointmentId);
+
+    /**
+     * Ids of the sessions whose current room is exactly the given meeting URL (P2-03).
+     *
+     * <p>The room of an appointment is the meeting link of its slot, so equality of the whole URL is
+     * the identity: no prefix, substring or fuzzy match takes part. Only a virtual session of an
+     * appointment that still owns its room is returned, and a cancelled session is excluded. The
+     * result is a list on purpose: a pre-existing installation can hold duplicate links, and the
+     * caller must refuse to bind when more than one session answers.</p>
+     */
+    @Query("""
+            select s.id
+              from VirtualSession s
+             where s.appointment.slot.meetingUrl = :meetingUrl
+               and s.appointment.sessionType = :sessionType
+               and s.appointment.status in :appointmentStatuses
+               and s.status <> :cancelledStatus
+            """)
+    List<Long> findBindableIdsByMeetingUrl(
+            @Param("meetingUrl") String meetingUrl,
+            @Param("sessionType") ConsultationType sessionType,
+            @Param("appointmentStatuses") Collection<AppointmentStatus> appointmentStatuses,
+            @Param("cancelledStatus") VirtualSessionStatus cancelledStatus);
 }

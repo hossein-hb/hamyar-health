@@ -8,9 +8,9 @@ import ir.ArkByte.hamyar.video.domain.JaasWebhookEventStatus;
  *
  * <p>Implementations are Spring beans and are picked by their {@link #supports(String)} answer; the
  * processor runs a handler inside its own transaction, together with the status update, so a handler
- * that finishes its work cannot be marked successful without that work being committed. There is no
- * implementation yet: the mapping of rooms to appointments and the attendance derivation belong to a
- * later task, and until then every event ends as {@code IGNORED}.</p>
+ * that finishes its work cannot be marked successful without that work being committed. The room to
+ * session binding is one implementation ({@link JaasRoomBindingHandler}); an event type without a
+ * handler still ends as {@code IGNORED}, and attendance derivation belongs to a later task.</p>
  *
  * <p>A handler must be safe to run again for the same event: a stale claim is recovered and the event
  * is processed a second time when a worker died after the commit but before the acknowledgement.</p>

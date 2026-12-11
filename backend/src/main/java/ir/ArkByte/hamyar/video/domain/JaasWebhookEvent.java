@@ -21,8 +21,12 @@ import lombok.Setter;
  * One verified JaaS webhook delivery; table {@code jaas_webhook_events}.
  *
  * <p>The row is a faithful copy of what JaaS signed: the unique {@code idempotencyKey}, the event
- * envelope and the raw JSON body. Nothing here is derived and nothing is exposed by an API, so a
- * later task can replay the mapping without asking JaaS for the events again.</p>
+ * envelope and the raw JSON body. Nothing is exposed by an API, so a later task can replay the
+ * mapping without asking JaaS for the events again.</p>
+ *
+ * <p>The one derived value is {@link #virtualSessionId}: it records which existing virtual session
+ * the event was bound to at processing time, and stays {@code null} when no exact room match was
+ * found. It is decided once and never recomputed on a read.</p>
  */
 @Entity
 @Table(name = "jaas_webhook_events")
@@ -95,6 +99,16 @@ public class JaasWebhookEvent {
 
     @Column(name = "error_code", length = 20)
     private String errorCode;
+
+    /**
+     * The session whose current room this event names, or {@code null} when it maps to none.
+     *
+     * <p>A plain id, not an association: the inbox needs the reference and never the entity, so this
+     * row cannot load or modify a visit. The binding is decided at the end of an attempt (database
+     * constraint {@code ck_jaas_events_binding}), never while the row is queued or owned.</p>
+     */
+    @Column(name = "virtual_session_id")
+    private Long virtualSessionId;
 
     protected JaasWebhookEvent() {
     }
