@@ -24,6 +24,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.SessionInfoResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionMeetingResponse;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
+import ir.ArkByte.hamyar.appointment.service.AttendanceReportService;
 import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.SessionWindowException;
@@ -40,6 +41,9 @@ class SessionControllerTest extends WebMvcTestSupport {
 
     @MockitoBean
     private SessionService sessionService;
+
+    @MockitoBean
+    private AttendanceReportService attendanceReportService;
 
     private SessionInfoResponse virtualWithMeeting() {
         return new SessionInfoResponse(ConsultationType.VIRTUAL, null,

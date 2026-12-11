@@ -10,8 +10,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import ir.ArkByte.hamyar.appointment.api.dto.AttendanceReportResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionInfoResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest;
+import ir.ArkByte.hamyar.appointment.service.AttendanceReportService;
 import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,9 +34,12 @@ import jakarta.validation.Valid;
 public class SessionController {
 
     private final SessionService sessionService;
+    private final AttendanceReportService attendanceReportService;
 
-    public SessionController(SessionService sessionService) {
+    public SessionController(SessionService sessionService,
+                             AttendanceReportService attendanceReportService) {
         this.sessionService = sessionService;
+        this.attendanceReportService = attendanceReportService;
     }
 
     /** 3.5.9 (S3) - the join link only inside the window, to the two parties. */
@@ -108,6 +113,36 @@ public class SessionController {
                                           HttpServletResponse response) {
         forbidCaching(response);
         return sessionService.updateLink(principal.id(), id, request);
+    }
+
+    /** P2-08 - the attendance report of the visit, for its two parties only. */
+    @Operation(operationId = "getAttendanceReport", summary = "Read the attendance report",
+            description = """
+                    Attendance of the doctor and the patient of one virtual appointment, derived
+                    from the stored JaaS events; nothing is persisted and no percentage is capped.
+
+                    Only the patient and the doctor of that appointment may read it; anyone else
+                    receives `404 RES-001`, exactly like a read of a foreign appointment. An
+                    `IN_PERSON` appointment has no video attendance and answers `422 BIZ-010`.
+
+                    Duplicate deliveries, open connections, connections without a join time and
+                    invalid intervals are all visible in the counts. An open connection is never
+                    extended to the current time. When the scheduled duration is not usable the
+                    percentages are `null` and the status is `NOT_CALCULABLE`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The attendance report."),
+            @ApiResponse(responseCode = "401", description = "`AUTH-002` no valid access token."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the appointment does not "
+                    + "exist or does not belong to this caller."),
+            @ApiResponse(responseCode = "422", description = "`BIZ-010` the appointment is an "
+                    + "in-person visit and has no video attendance.")
+    })
+    @GetMapping("/{id}/attendance-report")
+    public AttendanceReportResponse attendanceReport(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Appointment id.", example = "501") @PathVariable Long id) {
+        return attendanceReportService.report(principal.id(), id);
     }
 
     /**
