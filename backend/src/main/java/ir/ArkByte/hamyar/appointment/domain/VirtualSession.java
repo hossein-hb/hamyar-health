@@ -69,6 +69,37 @@ public class VirtualSession {
         this.appointment = appointment;
     }
 
+    /**
+     * Cancels the visit.
+     *
+     * <p>{@code ck_vsessions_times} allows the two timestamps only for {@code IN_PROGRESS} and
+     * {@code COMPLETED} rows, so a cancelled visit must carry none of them - also when it was
+     * already opened. Writing a time here made the database reject the row, which failed the whole
+     * cancellation and reschedule transaction.</p>
+     */
+    public void cancel() {
+        this.status = VirtualSessionStatus.CANCELLED;
+        this.startedAt = null;
+        this.endedAt = null;
+    }
+
+    /**
+     * Completes the visit.
+     *
+     * <p>A visit that was never opened starts at its scheduled start, so a completed row always has
+     * both times. The constraint also requires {@code ended_at > started_at}, so a completion in the
+     * same instant as the start is pushed one millisecond past it.</p>
+     *
+     * @param endedAt        the completion instant
+     * @param scheduledStart the start of the appointment, used when the visit was never opened
+     */
+    public void complete(Instant endedAt, Instant scheduledStart) {
+        Instant start = this.startedAt != null ? this.startedAt : scheduledStart;
+        this.startedAt = start != null ? start : endedAt;
+        this.endedAt = endedAt.isAfter(this.startedAt) ? endedAt : this.startedAt.plusMillis(1);
+        this.status = VirtualSessionStatus.COMPLETED;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

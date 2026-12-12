@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.api.dto.SessionInfoResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest;
+import ir.ArkByte.hamyar.appointment.api.dto.SessionMeetingResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
@@ -23,6 +24,11 @@ import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.exception.SessionWindowException;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
+import ir.ArkByte.hamyar.user.domain.User;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
+import ir.ArkByte.hamyar.video.service.JaasRoomService;
+import ir.ArkByte.hamyar.video.service.JaasTokenIssuer;
+import ir.ArkByte.hamyar.video.service.SignedJaasToken;
 
 /**
  * Virtual and in-person attendance details (Sprint 3: 3.5.9-3.5.10; NFR-04).
@@ -30,6 +36,10 @@ import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
  * <p>The join URL is only ever returned to the two parties of the appointment and only inside the
  * window that starts 15 minutes before the visit; the first fetch inside that window promotes the
  * scheduled session to {@code IN_PROGRESS} (ERD D21).</p>
+ *
+ * <p>When JaaS is enabled the same response also carries a token signed for exactly one room and
+ * for exactly this caller: the doctor becomes the moderator, the patient does not. The room comes
+ * from the slot or is rotated there; the client never sends a room, a user id or a role.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -43,16 +53,24 @@ public class SessionService {
     private final VirtualSessionRepository virtualSessionRepository;
     private final AppointmentMapper appointmentMapper;
     private final Clock clock;
+    private final JaasProperties jaasProperties;
+    private final JaasTokenIssuer tokenIssuer;
+    private final JaasRoomService roomService;
 
     public SessionService(AppointmentRepository appointmentRepository,
                           AvailabilitySlotRepository slotRepository,
                           VirtualSessionRepository virtualSessionRepository,
-                          AppointmentMapper appointmentMapper, Clock clock) {
+                          AppointmentMapper appointmentMapper, Clock clock,
+                          JaasProperties jaasProperties, JaasTokenIssuer tokenIssuer,
+                          JaasRoomService roomService) {
         this.appointmentRepository = appointmentRepository;
         this.slotRepository = slotRepository;
         this.virtualSessionRepository = virtualSessionRepository;
         this.appointmentMapper = appointmentMapper;
         this.clock = clock;
+        this.jaasProperties = jaasProperties;
+        this.tokenIssuer = tokenIssuer;
+        this.roomService = roomService;
     }
 
     /** Sprint 3: GET /appointments/{id}/session - attendance data for a party of the visit. */
@@ -65,7 +83,7 @@ public class SessionService {
             throw ConflictException.invalidState("این نوبت لغو یا تکمیل شده است");
         }
         if (appointment.getSessionType() == ConsultationType.IN_PERSON) {
-            return appointmentMapper.toSessionInfo(appointment, false, null);
+            return appointmentMapper.toSessionInfo(appointment, false, null, null);
         }
 
         Instant now = clock.instant();
@@ -79,8 +97,32 @@ public class SessionService {
                     appointment.getStartAt());
         }
         startIfScheduled(appointment);
+
+        if (!jaasProperties.isEnabled()) {
+            return appointmentMapper.toSessionInfo(appointment, true,
+                    appointment.getSlot().getMeetingUrl(), null);
+        }
+        return withMeeting(appointment, userId, now);
+    }
+
+    /**
+     * The JaaS half of the response: room, one signed token and the caller's role in the visit.
+     *
+     * <p>The doctor is the moderator; the patient never is. Both values come from the appointment
+     * row, not from the request.</p>
+     */
+    private SessionInfoResponse withMeeting(Appointment appointment, Long userId, Instant now) {
+        AvailabilitySlot slot = appointment.getSlot();
+        String room = roomService.roomFor(appointment);
+        User doctor = appointment.getDoctor().getUser();
+        boolean moderator = doctor.getId().equals(userId);
+        User caller = moderator ? doctor : appointment.getPatient();
+        SignedJaasToken token = tokenIssuer.issue(room, caller.getId(), caller.getFullName(), now,
+                appointment.getEndAt(), moderator);
+        SessionMeetingResponse meeting = new SessionMeetingResponse(jaasProperties.publicDomain(),
+                jaasProperties.getAppId(), room, token.token(), token.expiresAt());
         return appointmentMapper.toSessionInfo(appointment, true,
-                appointment.getSlot().getMeetingUrl());
+                roomService.joinUrl(room), meeting);
     }
 
     /** Sprint 3: PUT /appointments/{id}/session/link - the doctor replaces the video link. */
@@ -96,13 +138,26 @@ public class SessionService {
                 && appointment.getStatus() != AppointmentStatus.PENDING) {
             throw ConflictException.invalidState("این نوبت فعال نیست");
         }
+        if (jaasProperties.isEnabled()) {
+            // A client-supplied room would not match the signed room claim, so the managed room
+            // stays in place and the replacement is refused instead of silently ignored.
+            throw new BusinessRuleViolationException(
+                    "اتاق جلسه به‌صورت خودکار ساخته می‌شود و قابل جایگزینی نیست");
+        }
         AvailabilitySlot slot = appointment.getSlot();
         appointmentMapper.applySessionLink(slot, request);
         slotRepository.save(slot);
-        return appointmentMapper.toSessionInfo(appointment, true, slot.getMeetingUrl());
+        return appointmentMapper.toSessionInfo(appointment, true, slot.getMeetingUrl(), null);
     }
 
-    /** Booking hook: a virtual appointment gets its {@code SCHEDULED} session row (ERD D21). */
+    /**
+     * Booking hook: a virtual appointment gets its {@code SCHEDULED} session row (ERD D21).
+     *
+     * <p>The room is settled here, inside the booking transaction that already holds the slot lock,
+     * so the join path normally only reads it. Without this a legacy or doctor-typed link would be
+     * rotated by the first two concurrent joins, and one of the two tokens would name a room that is
+     * no longer stored.</p>
+     */
     @Transactional
     public void openIfVirtual(Appointment appointment) {
         if (appointment.getSessionType() != ConsultationType.VIRTUAL || appointment.getId() == null) {
@@ -111,17 +166,33 @@ public class SessionService {
         if (virtualSessionRepository.findByAppointmentId(appointment.getId()).isEmpty()) {
             virtualSessionRepository.save(new VirtualSession(appointment));
         }
+        if (jaasProperties.isEnabled()) {
+            roomService.roomFor(appointment);
+        }
     }
 
-    /** Cancellation and completion hook: closes the session row with the given final state. */
+    /**
+     * Cancellation and completion hook: closes the session row with the given final state.
+     *
+     * <p>The two final states need different timestamps, and the table constraint
+     * {@code ck_vsessions_times} enforces them: a {@code CANCELLED} row carries no time at all,
+     * while a {@code COMPLETED} row carries both. The rules live in
+     * {@link VirtualSession#cancel()} and {@link VirtualSession#complete}, so every caller keeps
+     * the row valid.</p>
+     */
     @Transactional
     public void end(Appointment appointment, VirtualSessionStatus finalStatus) {
         if (appointment.getSessionType() != ConsultationType.VIRTUAL || appointment.getId() == null) {
             return;
         }
         virtualSessionRepository.findByAppointmentId(appointment.getId()).ifPresent(session -> {
-            session.setStatus(finalStatus);
-            session.setEndedAt(clock.instant());
+            if (finalStatus == VirtualSessionStatus.CANCELLED) {
+                session.cancel();
+            } else if (finalStatus == VirtualSessionStatus.COMPLETED) {
+                session.complete(clock.instant(), appointment.getStartAt());
+            } else {
+                return;
+            }
             virtualSessionRepository.save(session);
         });
     }

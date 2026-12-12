@@ -52,34 +52,47 @@ services:
         condition: service_started
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/hamyar
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-hamyar_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
       HAMYAR_CORS_ALLOWED_ORIGIN: ${HAMYAR_CORS_ALLOWED_ORIGIN:-http://localhost:13000}
       HAMYAR_AUTH_JWT_SECRET: ${HAMYAR_AUTH_JWT_SECRET:?Set HAMYAR_AUTH_JWT_SECRET in .env}
+
       REDIS_HOST: redis
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ""
       REDIS_DATABASE: ${REDIS_DATABASE:-0}
+
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+
+      JAAS_ENABLED: ${JAAS_ENABLED:-false}
+      JAAS_APP_ID: ${JAAS_APP_ID:-}
+      JAAS_API_KEY_ID: ${JAAS_API_KEY_ID:-}
+      JAAS_PRIVATE_KEY: ${JAAS_PRIVATE_KEY:-}
+      JAAS_JWT_TTL_SECONDS: ${JAAS_JWT_TTL_SECONDS:-3600}
+
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       GEMINI_TTS_MODEL: ${GEMINI_TTS_MODEL:-gemini-2.5-flash-preview-tts}
       GEMINI_TTS_VOICE: ${GEMINI_TTS_VOICE:-Kore}
+
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
       SPRING_MAIL_FROM: no-reply@hamyar.local
       SPRING_MAIL_USERNAME: ""
       SPRING_MAIL_PASSWORD: ""
+
     healthcheck:
-      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8080/ 2>&1 | grep -Eq 'HTTP/1\\.[01] (200|401)' "]
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8080/ 2>&1 | grep -Eq 'HTTP/1\\.[01] (200|401)'"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 60s
     ports:
-      - "18080:8080"
+      - "127.0.0.1:18080:8080"
 
   frontend:
     build:
@@ -90,7 +103,15 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "13000:80"
+      - "127.0.0.1:13000:80"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --protocol http2 --url http://frontend:80
+    depends_on:
+      frontend:
+        condition: service_started
 
 volumes:
   postgres_data:

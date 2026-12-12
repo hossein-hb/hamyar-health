@@ -1,8 +1,10 @@
 package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -30,6 +32,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.RescheduleAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
+import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
@@ -54,6 +57,7 @@ import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
 
 /** Booking, cancellation and reschedule rules of {@link AppointmentService} (API 3.5). */
 @ExtendWith(MockitoExtension.class)
@@ -74,6 +78,7 @@ class AppointmentServiceTest {
     @Mock private AuditService auditService;
 
     private AppointmentService appointmentService;
+    private MeetingUrlGenerator meetingUrlGenerator;
     private User patient;
     private Doctor doctor;
     private AvailabilitySlot slot;
@@ -81,9 +86,10 @@ class AppointmentServiceTest {
 
     @BeforeEach
     void setUp() {
+        meetingUrlGenerator = new MeetingUrlGenerator(new JaasProperties());
         appointmentService = new AppointmentService(appointmentRepository, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
-                new AppointmentMapper(new DoctorMapper()), new MeetingUrlGenerator(),
+                new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
                 notificationService, reminderService, sessionService, auditService,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
@@ -204,6 +210,22 @@ class AppointmentServiceTest {
     }
 
     @Test
+    @DisplayName("cancelling a virtual appointment rotates the old room")
+    void cancellationRotatesTheOldRoom() {
+        String oldUrl = slot.getMeetingUrl();
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.cancel(PATIENT_ID, 501L, new CancelAppointmentRequest("سفر"));
+
+        assertNotEquals(oldUrl, slot.getMeetingUrl());
+        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
+                "a cancelled room must be replaced by a fresh generated one");
+        verify(sessionService).end(appointment, VirtualSessionStatus.CANCELLED);
+    }
+
+    @Test
     @DisplayName("an appointment that already started cannot be cancelled")
     void startedAppointmentCannotBeCancelled() {
         appointment.setStartAt(TestFixtures.NOW.minusSeconds(60));
@@ -264,6 +286,28 @@ class AppointmentServiceTest {
         assertEquals(newSlot.getStartAt(), replacement.getStartAt());
         assertEquals(AppointmentStatus.CONFIRMED, replacement.getStatus());
         verify(reminderService).syncAppointmentReminder(replacement);
+    }
+
+    @Test
+    @DisplayName("a reschedule rotates the old room so the previous link is not reused")
+    void rescheduleRotatesTheOldRoom() {
+        String oldUrl = slot.getMeetingUrl();
+        AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.reschedule(PATIENT_ID, 501L,
+                new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL));
+
+        assertNotEquals(oldUrl, slot.getMeetingUrl());
+        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
+                "the previous room must be replaced by a fresh generated one");
+        verify(slotRepository, org.mockito.Mockito.atLeastOnce()).save(slot);
+        verify(sessionService).end(appointment, VirtualSessionStatus.CANCELLED);
+        verify(sessionService).openIfVirtual(any(Appointment.class));
     }
 
     @Test

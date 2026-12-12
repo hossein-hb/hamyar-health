@@ -21,6 +21,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -49,6 +50,9 @@ public class SecurityConfig {
     /** Loopback front-end origins that the {@code dev} profile always trusts. */
     private static final List<String> DEV_ORIGINS =
             List.of("http://localhost:5173", "http://127.0.0.1:5173");
+
+    /** Path of the JaaS webhook endpoint, matched exactly and for {@code POST} only. */
+    private static final String JAAS_WEBHOOK_PATH = "/webhooks/jaas";
 
     private final JwtAccessTokenIssuer accessTokenIssuer;
     private final AccessTokenStore accessTokenStore;
@@ -124,6 +128,32 @@ public class SecurityConfig {
     }
 
     /**
+     * Matches exactly {@code POST /webhooks/jaas}: the only route that is exempt from CSRF and
+     * reachable without a session. It is spelled out instead of a prefix pattern so no other path
+     * can fall under it, and it is used for both rules so the two can never disagree.
+     */
+    private static RequestMatcher jaasWebhookRequest() {
+        return request -> "POST".equalsIgnoreCase(request.getMethod())
+                && JAAS_WEBHOOK_PATH.equals(pathWithinApplication(request));
+    }
+
+    /**
+     * Path below the context path. {@code getServletPath()} is empty under {@code MockMvc} and
+     * depends on the servlet mapping, so the request URI is stripped of its context path instead.
+     */
+    private static String pathWithinApplication(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        if (uri == null) {
+            return "";
+        }
+        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            return uri.substring(contextPath.length());
+        }
+        return uri;
+    }
+
+    /**
      * The filter is a bean of this configuration rather than a {@code @Component} so Spring Boot
      * does not also register it in the servlet chain, where it would run twice.
      */
@@ -145,7 +175,11 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
-                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // JaaS signs its webhook body and has no Hamyar session, so it cannot send
+                        // a CSRF token. Only this one route is exempt: every other state-changing
+                        // request still needs the double-submit cookie and header pair.
+                        .ignoringRequestMatchers(jaasWebhookRequest()))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 // Only same-origin resources may load; the bundled page at "/" uses inline
                 // style and script, which JSON responses never reference.
@@ -177,6 +211,10 @@ public class SecurityConfig {
                         // Geography reference used by the public doctor filters (phase 3.5).
                         .requestMatchers(HttpMethod.GET, "/locations/provinces",
                                 "/locations/provinces/*/cities", "/locations/cities/*/districts").permitAll()
+                        // JaaS webhooks: authenticated by the HMAC signature of the body, not by
+                        // a Hamyar account, so the route is public. The controller refuses every
+                        // delivery whose signature does not verify.
+                        .requestMatchers(HttpMethod.POST, "/webhooks/jaas").permitAll()
                         .requestMatchers("/doctors/me/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/doctors", "/doctors/nearby",
                                 "/doctors/*", "/doctors/*/slots", "/doctors/*/next-available",
