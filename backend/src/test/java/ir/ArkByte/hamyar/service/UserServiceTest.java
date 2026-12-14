@@ -53,6 +53,8 @@ import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.location.service.AddressService;
+import ir.ArkByte.hamyar.payment.repository.DoctorFinancialAccountRepository;
+import ir.ArkByte.hamyar.wallet.repository.WalletRepository;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.mapper.ReminderMapper;
 import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
@@ -78,6 +80,8 @@ class UserServiceTest {
     @Mock private AccessTokenStore accessTokenStore;
     @Mock private DoctorRepository doctorRepository;
         @Mock private SpecialtyRepository specialtyRepository;
+        @Mock private DoctorFinancialAccountRepository doctorFinancialAccountRepository;
+        @Mock private WalletRepository walletRepository;
         @Mock private RoleRepository roleRepository;
     @Mock private ReminderRepository reminderRepository;
     @Mock private AppointmentRepository appointmentRepository;
@@ -115,7 +119,8 @@ class UserServiceTest {
                 passwordEncoder, userMapper, reminderMapper, appointmentMapper, assessmentMapper,
                 auditService, clock);
         authService = new AuthService(userRepository, roleRepository, preferenceRepository,
-                doctorRepository, specialtyRepository, refreshTokenRepository, passwordEncoder,
+                doctorRepository, specialtyRepository, doctorFinancialAccountRepository,
+                walletRepository, refreshTokenRepository, passwordEncoder,
                 new AuthMapper(new UserMapper()), accessTokenIssuer, refreshTokenIssuer,
                 accessTokenStore, sessionRevoker, otpService, auditService, addressService, clock);
     }

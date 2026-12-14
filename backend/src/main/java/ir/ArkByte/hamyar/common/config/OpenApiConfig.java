@@ -39,7 +39,7 @@ public class OpenApiConfig {
                                 doctors: account and session handling, reminders and the daily
                                 schedule, doctor discovery and availability, appointments and
                                 virtual sessions, in-app notifications, AI symptom assessment and
-                                the admin verification and moderation console.
+                                the admin verification and moderation console, and simulated appointment financial accounting.
 
                                 **Authentication.** Protected endpoints expect the 15-minute access
                                 token as `Authorization: Bearer <access_token>`. The token is issued
@@ -65,6 +65,15 @@ public class OpenApiConfig {
                                 **Roles.** `PATIENT`, `DOCTOR` and `ADMIN`. Role rules are enforced
                                 per endpoint and stated in each operation's description; a caller
                                 without the required role receives `403 AUTH-011`.
+
+                                **Financial accounting.** Amounts use Toman (IRT). Wallet top-ups
+                                remain separate from appointment collections. Appointment payment,
+                                doctor allocations and Hamyar platform entries are simulated internal
+                                accounting only: no actual bank transfer, provider-confirmed split,
+                                refund or settlement is performed. Appointment payment requires a
+                                booking-time price snapshot and an explicitly activated commission
+                                policy. Doctor and platform ledger records are append-oriented and
+                                refer to their source payment/appointment.
                                 """)
                         .contact(new Contact().name("Team ArcByte").url("https://github.com/ArkByte")))
                 .components(new Components()

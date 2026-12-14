@@ -40,6 +40,10 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.location.service.AddressService;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialAccount;
+import ir.ArkByte.hamyar.payment.repository.DoctorFinancialAccountRepository;
+import ir.ArkByte.hamyar.wallet.domain.Wallet;
+import ir.ArkByte.hamyar.wallet.repository.WalletRepository;
 import ir.ArkByte.hamyar.user.domain.RefreshToken;
 import ir.ArkByte.hamyar.user.domain.Role;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -86,6 +90,8 @@ public class AuthService {
     private final UserPreferenceRepository userPreferenceRepository;
     private final DoctorRepository doctorRepository;
     private final SpecialtyRepository specialtyRepository;
+    private final DoctorFinancialAccountRepository doctorFinancialAccountRepository;
+    private final WalletRepository walletRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthMapper authMapper;
@@ -100,7 +106,9 @@ public class AuthService {
 
     public AuthService(UserRepository userRepository, RoleRepository roleRepository,
                        UserPreferenceRepository userPreferenceRepository, DoctorRepository doctorRepository,
-                       SpecialtyRepository specialtyRepository, RefreshTokenRepository refreshTokenRepository,
+                       SpecialtyRepository specialtyRepository,
+                       DoctorFinancialAccountRepository doctorFinancialAccountRepository,
+                       WalletRepository walletRepository, RefreshTokenRepository refreshTokenRepository,
                        PasswordEncoder passwordEncoder, AuthMapper authMapper,
                        JwtAccessTokenIssuer accessTokenIssuer,
                        JwtRefreshTokenIssuer refreshTokenIssuer, AccessTokenStore accessTokenStore,
@@ -112,6 +120,8 @@ public class AuthService {
         this.userPreferenceRepository = userPreferenceRepository;
         this.doctorRepository = doctorRepository;
         this.specialtyRepository = specialtyRepository;
+        this.doctorFinancialAccountRepository = doctorFinancialAccountRepository;
+        this.walletRepository = walletRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.authMapper = authMapper;
@@ -172,6 +182,9 @@ public class AuthService {
         account.user().setPasswordChangedAt(clock.instant());
         User user = userRepository.save(account.user());
         userPreferenceRepository.save(account.preference());
+        if (role.getName() == RoleName.PATIENT) {
+            walletRepository.save(new Wallet(user));
+        }
 
         Instant now = clock.instant();
         auditService.recordActor(user.getId());
@@ -211,6 +224,7 @@ public class AuthService {
         addressService.apply(doctor, request.address());
         addressService.syncCoordinates(doctor);
         doctorRepository.save(doctor);
+        doctorFinancialAccountRepository.save(new DoctorFinancialAccount(doctor));
 
         auditService.recordActor(user.getId());
         otpService.consumeToken(email, request.signupToken(), OtpScope.REGISTRATION);
