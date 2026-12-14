@@ -5,6 +5,10 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Objects;
+import java.util.List;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
@@ -13,6 +17,13 @@ import ir.ArkByte.hamyar.common.exception.IntegrationUnavailableException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
 import ir.ArkByte.hamyar.common.web.PageResponse;
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
+import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
+import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.payment.domain.CancellationActor;
+import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
+import ir.ArkByte.hamyar.payment.domain.PaymentFundingSource;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentCallbackResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentInitiateResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentLogResponse;
@@ -27,6 +38,7 @@ import ir.ArkByte.hamyar.payment.gateway.PaymentVerifyResult;
 import ir.ArkByte.hamyar.payment.mapper.PaymentMapper;
 import ir.ArkByte.hamyar.payment.repository.PaymentLogRepository;
 import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
@@ -42,6 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentService {
 
     private static final String PAYMENT_REFERENCE = "PAYMENT";
+    private static final String APPOINTMENT_WALLET_REFERENCE = "APPOINTMENT_PAYMENT";
     private static final String CALLBACK_URL = "/payments/callback";
 
     private final PaymentRepository paymentRepository;
@@ -51,10 +64,21 @@ public class PaymentService {
     private final PaymentMapper paymentMapper;
     private final PaymentGateway gateway;
     private final Clock clock;
+    private final AppointmentRepository appointmentRepository;
+    private final CommissionPolicyService commissionPolicyService;
+    private final AppointmentAllocationService appointmentAllocationService;
+    private final CancellationFinancialService cancellationFinancialService;
+
+    private final EntityManager entityManager;
 
     public PaymentService(PaymentRepository paymentRepository, PaymentLogRepository logRepository,
                           UserRepository userRepository, WalletService walletService,
-                          PaymentMapper paymentMapper, PaymentGateway gateway, Clock clock) {
+                          PaymentMapper paymentMapper, PaymentGateway gateway, Clock clock,
+                          AppointmentRepository appointmentRepository,
+                          CommissionPolicyService commissionPolicyService,
+                          AppointmentAllocationService appointmentAllocationService,
+                          CancellationFinancialService cancellationFinancialService,
+                          EntityManager entityManager) {
         this.paymentRepository = paymentRepository;
         this.logRepository = logRepository;
         this.userRepository = userRepository;
@@ -62,6 +86,11 @@ public class PaymentService {
         this.paymentMapper = paymentMapper;
         this.gateway = gateway;
         this.clock = clock;
+        this.appointmentRepository = appointmentRepository;
+        this.commissionPolicyService = commissionPolicyService;
+        this.appointmentAllocationService = appointmentAllocationService;
+        this.cancellationFinancialService = cancellationFinancialService;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -69,6 +98,9 @@ public class PaymentService {
         BigDecimal amount = requirePositiveToman(rawAmount);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
+        if (user.getRole() == null || user.getRole().getName() != RoleName.PATIENT) {
+            throw new ForbiddenOperationException("شارژ کیف پول فقط برای بیمار مجاز است");
+        }
         Payment payment = paymentRepository.saveAndFlush(
                 new Payment(user, amount, description, gateway.gatewayName()));
         RoleName callerRole = user.getRole() == null ? RoleName.PATIENT : user.getRole().getName();
@@ -76,25 +108,115 @@ public class PaymentService {
                 "Payment initiated in Toman (IRT).", "{}");
 
         PaymentInitResult init = gateway.initiate(payment);
-        if (init == null || init.authority() == null || init.authority().isBlank()
-                || init.authority().length() > 120
-                || (init.gatewayReference() != null && init.gatewayReference().length() > 120)
-                || init.gatewayUrl() == null || init.gatewayUrl().isBlank()) {
-            throw new IntegrationUnavailableException("درگاه پرداخت پاسخ معتبر ارائه نکرد");
-        }
+        validateInit(init);
         payment.applyGatewayInit(init.authority(), init.gatewayReference(), CALLBACK_URL);
         paymentRepository.save(payment);
         return paymentMapper.toInitiateResponse(payment, init.gatewayUrl());
     }
 
+    /** Starts an appointment payment using only the appointment's immutable booking-time price. */
+    @Transactional
+    public PaymentInitiateResponse initiateAppointment(Long userId, Long appointmentId) {
+        User patient = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
+        if (patient.getRole() == null || patient.getRole().getName() != RoleName.PATIENT) {
+            throw new ForbiddenOperationException("پرداخت نوبت فقط برای بیمار مجاز است");
+        }
+        Appointment appointment = appointmentRepository.findByIdAndPatientIdForUpdate(appointmentId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
+        if (appointment.getStatus() == ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CANCELLED
+                || appointment.getStatus() == ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.COMPLETED) {
+            throw ConflictException.invalidState("برای نوبت لغوشده یا تکمیل‌شده امکان پرداخت وجود ندارد");
+        }
+        BigDecimal amount = appointment.getPriceAmount();
+        if (amount == null || amount.signum() <= 0 || !"IRT".equals(appointment.getPriceCurrency())) {
+            throw new BusinessRuleViolationException("قیمت معتبر برای این نوبت در زمان رزرو ثبت نشده است");
+        }
+        if (paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(appointmentId,
+                PaymentPurpose.APPOINTMENT, List.of(PaymentStatus.PENDING, PaymentStatus.APPROVED))) {
+            throw ConflictException.invalidState("برای این نوبت پرداخت در حال انجام یا تأییدشده وجود دارد");
+        }
+        CommissionPolicy policy = commissionPolicyService.activePolicy()
+                .orElseThrow(() -> new BusinessRuleViolationException(
+                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
+        BigDecimal normalizedAmount = requirePositiveToman(amount);
+        BigDecimal commission = normalizedAmount.multiply(policy.getRate())
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        BigDecimal doctorShare = normalizedAmount.subtract(commission);
+        Doctor doctor = appointment.getDoctor();
+        Payment payment = paymentRepository.saveAndFlush(new Payment(patient, normalizedAmount,
+                "پرداخت شبیه‌سازی‌شده نوبت " + appointmentId, gateway.gatewayName(),
+                appointment, doctor, policy, policy.getRate(), doctorShare, commission));
+        writeLog(payment, PaymentLogEvent.INITIATED, actor(userId, RoleName.PATIENT),
+                "Simulated appointment payment initiated in Toman (IRT).", "{}");
+        PaymentInitResult init = gateway.initiate(payment);
+        validateInit(init);
+        payment.applyGatewayInit(init.authority(), init.gatewayReference(), CALLBACK_URL);
+        paymentRepository.save(payment);
+        return paymentMapper.toInitiateResponse(payment, init.gatewayUrl());
+    }
+
+    /** Pays an appointment from the authenticated patient's own wallet in one transaction. */
+    @Transactional
+    public PaymentResponse payAppointmentFromWallet(Long userId, Long appointmentId) {
+        User patient = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
+        if (patient.getRole() == null || patient.getRole().getName() != RoleName.PATIENT) {
+            throw new ForbiddenOperationException("پرداخت نوبت از کیف پول فقط برای بیمار مجاز است");
+        }
+
+        // The appointment lock serializes wallet payment, gateway initiation, cancellation, and callback.
+        Appointment appointment = appointmentRepository.findByIdAndPatientIdForUpdate(appointmentId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
+        if (appointment.getStatus() == AppointmentStatus.CANCELLED
+                || appointment.getStatus() == AppointmentStatus.COMPLETED) {
+            throw ConflictException.invalidState("برای نوبت لغوشده یا تکمیل‌شده امکان پرداخت وجود ندارد");
+        }
+
+        // Lock all historical attempts as well: an expired/rejected gateway attempt can still report
+        // a verified late capture, so do not create a competing wallet-funded capture for this slot.
+        List<Payment> existingPayments = paymentRepository.findAppointmentPaymentsForUpdate(
+                appointmentId, PaymentPurpose.APPOINTMENT, List.of(PaymentStatus.values()));
+        if (!existingPayments.isEmpty()) {
+            throw ConflictException.invalidState("برای این نوبت قبلاً تلاش پرداخت ثبت شده است");
+        }
+
+        BigDecimal amount = appointment.getPriceAmount();
+        if (amount == null || amount.signum() <= 0 || !"IRT".equals(appointment.getPriceCurrency())) {
+            throw new BusinessRuleViolationException("قیمت معتبر برای این نوبت در زمان رزرو ثبت نشده است");
+        }
+        CommissionPolicy policy = commissionPolicyService.activePolicy()
+                .orElseThrow(() -> new BusinessRuleViolationException(
+                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
+        BigDecimal normalizedAmount = requirePositiveToman(amount);
+        BigDecimal commission = normalizedAmount.multiply(policy.getRate())
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        BigDecimal doctorShare = normalizedAmount.subtract(commission);
+        Doctor doctor = appointment.getDoctor();
+        Payment payment = paymentRepository.saveAndFlush(new Payment(patient, normalizedAmount,
+                "پرداخت نوبت از کیف پول " + appointmentId, "INTERNAL_WALLET", appointment,
+                doctor, policy, policy.getRate(), doctorShare, commission, PaymentFundingSource.WALLET));
+        writeLog(payment, PaymentLogEvent.INITIATED, actor(userId, RoleName.PATIENT),
+                "Appointment payment funded from the patient's internal wallet.", "{}");
+
+        walletService.debit(userId, normalizedAmount, APPOINTMENT_WALLET_REFERENCE, payment.getId(),
+                "Wallet payment for appointment " + appointmentId);
+        payment.approve(null, null, clock.instant());
+        paymentRepository.save(payment);
+        appointmentAllocationService.allocate(payment);
+        writeLog(payment, PaymentLogEvent.APPROVED, actor(userId, RoleName.PATIENT),
+                "Appointment wallet payment approved.", "{}");
+        return paymentMapper.toResponse(payment);
+    }
+
     /** Processes only a gateway-authenticated callback; the response deliberately reveals no payment. */
     @Transactional
     public PaymentCallbackResponse processCallback(Long paymentId, Map<String, String> callbackParams) {
-        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
-        if (payment == null) {
+        Payment callbackPayment = paymentRepository.findForCallbackById(paymentId).orElse(null);
+        if (callbackPayment == null) {
             return new PaymentCallbackResponse(false, "Callback verification failed.");
         }
-        PaymentVerifyResult verification = gateway.verify(payment,
+        PaymentVerifyResult verification = gateway.verify(callbackPayment,
                 callbackParams == null ? Map.of() : Map.copyOf(callbackParams));
         if (verification == null) {
             throw new IntegrationUnavailableException("درگاه پرداخت پاسخ قابل بررسی ارائه نکرد");
@@ -103,16 +225,49 @@ public class PaymentService {
             // Do not persist attacker-controlled callback attempts: payment IDs are enumerable.
             return new PaymentCallbackResponse(false, "Callback verification failed.");
         }
-        if (payment.getStatus() == PaymentStatus.APPROVED) {
+
+        // Consistent lock order for appointment payments: appointment, then payment, then
+        // cancellation/refund rows. Gateway verification above happens before acquiring locks.
+        Appointment appointment = null;
+        if (callbackPayment.getPurpose() == PaymentPurpose.APPOINTMENT) {
+            Long appointmentId = callbackPayment.getAppointment() == null
+                    ? null : callbackPayment.getAppointment().getId();
+            if (appointmentId == null) {
+                return new PaymentCallbackResponse(false, "Callback verification failed.");
+            }
+            appointment = appointmentRepository.findByIdForUpdate(appointmentId).orElse(null);
+            if (appointment == null) {
+                return new PaymentCallbackResponse(false, "Callback verification failed.");
+            }
+            entityManager.refresh(appointment, LockModeType.PESSIMISTIC_WRITE);
+        }
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
+        if (payment == null) {
+            return new PaymentCallbackResponse(false, "Callback verification failed.");
+        }
+        entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
+        if (!Objects.equals(payment.getAuthority(), callbackPayment.getAuthority())) {
+            return new PaymentCallbackResponse(false, "Callback verification failed.");
+        }
+        if (payment.getStatus() == PaymentStatus.APPROVED
+                || payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
+                || payment.getStatus() == PaymentStatus.REFUNDED) {
             return new PaymentCallbackResponse(true, "Payment was already processed.");
+        }
+        boolean capturableState = payment.getStatus() == PaymentStatus.PENDING
+                || payment.getStatus() == PaymentStatus.EXPIRED
+                || payment.getStatus() == PaymentStatus.REJECTED
+                || payment.getStatus() == PaymentStatus.CANCELED;
+        if (!capturableState) {
+            return new PaymentCallbackResponse(false, "Payment is no longer payable.");
+        }
+        if (!verification.successful() && payment.getStatus() != PaymentStatus.PENDING) {
+            return new PaymentCallbackResponse(true, "Payment was not approved.");
         }
         writeLog(payment, PaymentLogEvent.CALLBACK_RECEIVED, "SYSTEM",
                 "Gateway callback received.", "{}");
         writeLog(payment, PaymentLogEvent.VERIFIED, "SYSTEM", "Gateway verification completed.",
                 "{\"authorityValid\":true,\"successful\":" + verification.successful() + "}");
-        if (payment.getStatus() != PaymentStatus.PENDING) {
-            return new PaymentCallbackResponse(false, "Payment is no longer pending.");
-        }
         if (!verification.successful()) {
             String reason = "Gateway verification failed.";
             payment.reject(reason);
@@ -123,7 +278,22 @@ public class PaymentService {
         if (verification.gatewayReference() != null && verification.gatewayReference().length() > 120) {
             throw new IntegrationUnavailableException("شناسه مرجع درگاه پرداخت معتبر نیست");
         }
-        approvePending(payment, null, verification.gatewayReference(), "SYSTEM", "Gateway payment verified.");
+        if (payment.getPurpose() == PaymentPurpose.APPOINTMENT
+                && paymentRepository.existsOtherCapturedAppointmentPayment(appointment.getId(), paymentId)) {
+            return new PaymentCallbackResponse(false, "Payment is no longer payable.");
+        }
+        if (payment.getPurpose() == PaymentPurpose.APPOINTMENT
+                && appointment.getStatus() == AppointmentStatus.CANCELLED) {
+            payment.approve(null, verification.gatewayReference(), clock.instant());
+            paymentRepository.save(payment);
+            cancellationFinancialService.refundLateCollection(payment, appointment, clock.instant());
+            writeLog(payment, PaymentLogEvent.APPROVED, "SYSTEM",
+                    "Gateway collection verified after appointment cancellation; full refund queued.",
+                    "{\"lateCollection\":true,\"refundMode\":\"SIMULATED\"}");
+            return new PaymentCallbackResponse(true, "Payment was approved and a simulated refund was queued.");
+        }
+        approveVerifiedCapture(payment, null, verification.gatewayReference(), "SYSTEM",
+                "Gateway payment verified.");
         return new PaymentCallbackResponse(true, "Payment was approved.");
     }
 
@@ -132,6 +302,12 @@ public class PaymentService {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("پرداخت یافت نشد"));
         User admin = requireAdmin(adminId);
+        if (payment.getPurpose() == PaymentPurpose.WALLET_TOP_UP) {
+            throw ConflictException.invalidState("شارژ کیف پول فقط پس از تأیید درگاه قابل تأیید است");
+        }
+        if (payment.getPurpose() == PaymentPurpose.APPOINTMENT) {
+            throw ConflictException.invalidState("پرداخت نوبت فقط پس از تأیید درگاه قابل تأیید است");
+        }
         approvePending(payment, admin, "MANUAL-" + payment.getId(), actor(adminId, RoleName.ADMIN),
                 "Payment approved manually by an administrator.");
         return paymentMapper.toResponse(payment);
@@ -215,10 +391,19 @@ public class PaymentService {
     private void approvePending(Payment payment, User approvedBy, String gatewayReference,
                                 String actor, String message) {
         requirePending(payment);
+        approveVerifiedCapture(payment, approvedBy, gatewayReference, actor, message);
+    }
+
+    private void approveVerifiedCapture(Payment payment, User approvedBy, String gatewayReference,
+                                        String actor, String message) {
         payment.approve(approvedBy, gatewayReference, clock.instant());
         paymentRepository.save(payment);
-        walletService.credit(payment.getUser().getId(), payment.getAmount(), PAYMENT_REFERENCE,
-                payment.getId(), "Wallet credit from approved payment " + payment.getId());
+        if (payment.getPurpose() == PaymentPurpose.APPOINTMENT) {
+            appointmentAllocationService.allocate(payment);
+        } else {
+            walletService.credit(payment.getUser().getId(), payment.getAmount(), PAYMENT_REFERENCE,
+                    payment.getId(), "Wallet credit from approved payment " + payment.getId());
+        }
         writeLog(payment, PaymentLogEvent.APPROVED, actor, message, "{}");
     }
 
@@ -248,6 +433,15 @@ public class PaymentService {
 
     private static String actor(Long userId, RoleName role) {
         return role.name() + ":" + userId;
+    }
+
+    private static void validateInit(PaymentInitResult init) {
+        if (init == null || init.authority() == null || init.authority().isBlank()
+                || init.authority().length() > 120
+                || (init.gatewayReference() != null && init.gatewayReference().length() > 120)
+                || init.gatewayUrl() == null || init.gatewayUrl().isBlank()) {
+            throw new IntegrationUnavailableException("درگاه پرداخت پاسخ معتبر ارائه نکرد");
+        }
     }
 
     private static BigDecimal requirePositiveToman(BigDecimal amount) {

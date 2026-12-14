@@ -14,6 +14,7 @@ import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.gateway.MockPaymentGateway;
 import ir.ArkByte.hamyar.payment.gateway.PaymentInitResult;
 import ir.ArkByte.hamyar.payment.gateway.PaymentVerifyResult;
+import ir.ArkByte.hamyar.payment.gateway.RefundResult;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import org.junit.jupiter.api.DisplayName;
@@ -70,6 +71,34 @@ class MockPaymentGatewayTest {
                 () -> new MockPaymentGateway("https://gateway.example.test/callback?token=secret"));
         assertThrows(IllegalArgumentException.class,
                 () -> new MockPaymentGateway("http://localhost:70000"));
+    }
+
+    @Test
+    @DisplayName("mock refund returns an explicit simulated confirmation without claiming money transfer")
+    void refundReturnsTypedSimulatedConfirmation() {
+        Payment payment = new Payment(TestFixtures.user(1L, RoleName.PATIENT),
+                new BigDecimal("50000.00"), "Top-up", "MOCK");
+        TestFixtures.setField(payment, "id", 42L);
+
+        RefundResult result = gateway.refund(payment, new BigDecimal("12000.00"), "refund-key-42");
+
+        assertTrue(result.confirmed());
+        assertTrue(result.simulated());
+        assertTrue(result.reference().startsWith("MOCK-REFUND-42-"));
+        assertTrue(result.message().contains("no money was transferred"));
+    }
+
+    @Test
+    @DisplayName("mock refund rejects invalid requests without confirming them")
+    void refundRejectsInvalidRequest() {
+        Payment payment = new Payment(TestFixtures.user(1L, RoleName.PATIENT),
+                new BigDecimal("50000.00"), "Top-up", "MOCK");
+
+        RefundResult result = gateway.refund(payment, BigDecimal.ZERO, "");
+
+        assertFalse(result.confirmed());
+        assertTrue(result.simulated());
+        assertEquals("INVALID_REQUEST", result.failureCode());
     }
 
     @Test

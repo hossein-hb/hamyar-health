@@ -10,8 +10,10 @@ import ir.ArkByte.hamyar.payment.api.dto.PaymentInitiateRequest;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentInitiateResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentRejectRequest;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentResponse;
+import ir.ArkByte.hamyar.payment.api.dto.PatientRefundResponse;
 
 import ir.ArkByte.hamyar.payment.service.PaymentService;
+import ir.ArkByte.hamyar.payment.service.RefundQueryService;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -42,24 +44,58 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final RefundQueryService refundQueryService;
 
-    public PaymentController(PaymentService paymentService) {
+    public PaymentController(PaymentService paymentService, RefundQueryService refundQueryService) {
         this.paymentService = paymentService;
+        this.refundQueryService = refundQueryService;
     }
 
     @Operation(operationId = "initiatePayment", summary = "Initiate a payment",
-            description = "Creates a pending payment and returns a simulated gateway URL. Amount is Toman (IRT); 50000.00 means 50,000 Toman.")
+            description = "PATIENT only. Creates a pending wallet top-up payment and returns a simulated gateway URL. Amount is Toman (IRT); 50000.00 means 50,000 Toman.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Payment initiated."),
             @ApiResponse(responseCode = "422", description = "Invalid Toman amount.")
     })
     @SecurityRequirement(name = "bearerAuth")
     @PostMapping("/initiate")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasRole('PATIENT')")
     @ResponseStatus(HttpStatus.CREATED)
     public PaymentInitiateResponse initiate(@AuthenticationPrincipal HamyarPrincipal principal,
                                             @Valid @RequestBody PaymentInitiateRequest request) {
         return paymentService.initiate(principal.id(), request.amount(), request.description());
+    }
+
+    @Operation(operationId = "initiateAppointmentPayment", summary = "Initiate an appointment payment",
+            description = "Creates a separate simulated appointment payment using the immutable price snapshot recorded at booking. The client cannot supply or override the amount. A configured commission policy is required. On verified success, internal doctor/platform allocations are recorded; no wallet credit, real transfer, or settlement occurs.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Appointment payment initiated."),
+            @ApiResponse(responseCode = "403", description = "Requires ROLE_PATIENT and appointment ownership."),
+            @ApiResponse(responseCode = "404", description = "Appointment does not exist or is not owned by the patient."),
+            @ApiResponse(responseCode = "409", description = "A pending or approved appointment payment already exists."),
+            @ApiResponse(responseCode = "422", description = "The appointment has no valid booking-time price or no active commission policy is configured.")
+    })
+    @SecurityRequirement(name = "bearerAuth")
+    @PostMapping("/appointments/{appointmentId}/initiate")
+    @PreAuthorize("hasRole('PATIENT')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PaymentInitiateResponse initiateAppointment(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Appointment id owned by the authenticated patient.", example = "501")
+            @PathVariable @Positive Long appointmentId) {
+        return paymentService.initiateAppointment(principal.id(), appointmentId);
+    }
+
+    @Operation(operationId = "payAppointmentFromWallet", summary = "Pay an appointment from the patient's wallet",
+            description = "PATIENT only. The amount is taken from the appointment's immutable booking-time price snapshot; the endpoint accepts no amount or commission from the client. The wallet debit and doctor/platform allocation are atomic internal accounting entries; no gateway is called.")
+    @SecurityRequirement(name = "bearerAuth")
+    @PostMapping("/appointments/{appointmentId}/wallet")
+    @PreAuthorize("hasRole('PATIENT')")
+    public PaymentResponse payAppointmentFromWallet(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Appointment owned by the authenticated patient.")
+            @PathVariable @Positive Long appointmentId) {
+        return paymentService.payAppointmentFromWallet(principal.id(), appointmentId);
     }
 
     @Operation(operationId = "paymentGatewayCallback", summary = "Receive a gateway callback",
@@ -85,7 +121,7 @@ public class PaymentController {
     }
 
     @Operation(operationId = "manuallyApprovePayment", summary = "Manually approve a payment",
-            description = "Admin-only. Approves a pending payment and credits the owner's wallet atomically. Amounts are Toman (IRT).")
+            description = "Admin-only for supported non-top-up payment purposes. WALLET_TOP_UP cannot be manually approved and is credited only after successful gateway verification. Amounts are Toman (IRT).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Approved payment."),
             @ApiResponse(responseCode = "403", description = "Requires ROLE_ADMIN."),
@@ -128,6 +164,19 @@ public class PaymentController {
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
             Pageable pageable) {
         return paymentService.getUserPayments(principal.id(), pageable);
+    }
+
+    @Operation(operationId = "listPaymentRefunds", summary = "List refunds for a payment",
+            description = "PATIENT may view only refunds for their own payment; ADMIN may view any payment's refund history. Provider responses and internal failure details are never exposed. Results are paginated and a successful status in the Mock environment is simulated, not a bank settlement.")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/{id}/refunds")
+    @PreAuthorize("hasAnyRole('PATIENT', 'ADMIN')")
+    public PageResponse<PatientRefundResponse> refunds(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @PathVariable @Positive Long id,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return refundQueryService.forPayment(id, principal.id(), principal.role(), pageable);
     }
 
     @Operation(operationId = "getPayment", summary = "Get payment details",

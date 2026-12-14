@@ -48,6 +48,8 @@ import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
+import ir.ArkByte.hamyar.payment.domain.CancellationActor;
+import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.domain.Reminder;
@@ -71,7 +73,7 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 @Transactional(readOnly = true)
 public class AppointmentService {
 
-    private static final List<AppointmentStatus> ACTIVE_STATUSES =
+    private static List<AppointmentStatus> ACTIVE_STATUSES =
             List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
 
     private static final String RESCHEDULED_REASON = "RESCHEDULED";
@@ -87,6 +89,7 @@ public class AppointmentService {
     private final ReminderService reminderService;
     private final SessionService sessionService;
     private final AuditService auditService;
+    private final CancellationFinancialService cancellationFinancialService;
     private final Clock clock;
     private final ZoneId zone;
 
@@ -101,6 +104,7 @@ public class AppointmentService {
                               ReminderService reminderService,
                               SessionService sessionService,
                               AuditService auditService,
+                              CancellationFinancialService cancellationFinancialService,
                               Clock clock, ZoneId zone) {
         this.appointmentRepository = appointmentRepository;
         this.slotRepository = slotRepository;
@@ -113,6 +117,7 @@ public class AppointmentService {
         this.reminderService = reminderService;
         this.sessionService = sessionService;
         this.auditService = auditService;
+        this.cancellationFinancialService = cancellationFinancialService;
         this.clock = clock;
         this.zone = zone;
     }
@@ -147,6 +152,7 @@ public class AppointmentService {
 
         Appointment appointment = appointmentMapper.toNewAppointmentFromSlot(patient, slot, sessionType,
                 assessment, Boolean.TRUE.equals(request.shareSummaryWithDoctor()));
+        appointment.snapshotPrice(priceFor(appointment.getDoctor(), sessionType));
         Appointment saved = appointmentRepository.save(appointment);
         sessionService.openIfVirtual(saved);
 
@@ -193,9 +199,11 @@ public class AppointmentService {
     @Transactional
     public AppointmentResponse reschedule(Long userId, Long appointmentId,
                                           RescheduleAppointmentRequest request) {
-        Appointment previous = requireParty(appointmentId, userId);
+        Appointment previous = appointmentRepository.findByIdForPartyForUpdate(appointmentId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
         Instant now = clock.instant();
         requireReschedulable(previous, now);
+        cancellationFinancialService.assertReschedulable(previous);
 
         AvailabilitySlot slot = slotRepository.findByIdForUpdate(request.slotId())
                 .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
@@ -220,6 +228,7 @@ public class AppointmentService {
         releaseGeneratedRoom(previous);
 
         Appointment replacement = appointmentMapper.toRescheduledAppointment(previous, slot, sessionType);
+        replacement.snapshotPrice(priceFor(replacement.getDoctor(), sessionType));
         Appointment saved = appointmentRepository.save(replacement);
         sessionService.openIfVirtual(saved);
         reminderService.syncAppointmentReminder(saved);
@@ -234,15 +243,32 @@ public class AppointmentService {
     @Transactional
     public AppointmentResponse cancel(Long userId, Long appointmentId,
                                       CancelAppointmentRequest request) {
-        Appointment appointment = requireParty(appointmentId, userId);
+        User actor = requireUser(userId);
+        if (actor.getRole() == null || (actor.getRole().getName()
+                != ir.ArkByte.hamyar.user.domain.RoleName.PATIENT
+                && actor.getRole().getName() != ir.ArkByte.hamyar.user.domain.RoleName.DOCTOR)) {
+            throw new ForbiddenOperationException("لغو نوبت فقط برای بیمار یا پزشک مجاز است");
+        }
+        Appointment appointment = appointmentRepository.findByIdForPartyForUpdate(appointmentId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
+        boolean ownsAppointment = actor.getRole().getName() == ir.ArkByte.hamyar.user.domain.RoleName.PATIENT
+                ? appointment.getPatient().getId().equals(userId)
+                : appointment.getDoctor().getUser().getId().equals(userId);
+        if (!ownsAppointment) {
+            throw new ResourceNotFoundException("نوبت یافت نشد");
+        }
         Instant now = clock.instant();
         if (!ACTIVE_STATUSES.contains(appointment.getStatus())
                 || !appointment.getStartAt().isAfter(now)) {
             throw ConflictException.invalidState("این نوبت قابل لغو نیست");
         }
-        User actor = requireUser(userId);
         appointmentMapper.applyCancellation(appointment, request == null
                 ? new CancelAppointmentRequest(null) : request, actor, now);
+        CancellationActor cancellationActor = actor.getRole().getName()
+                == ir.ArkByte.hamyar.user.domain.RoleName.DOCTOR
+                ? CancellationActor.DOCTOR : CancellationActor.PATIENT;
+        cancellationFinancialService.recordCancellation(appointment, cancellationActor, actor,
+                request == null ? null : request.reason(), now);
         appointmentRepository.save(appointment);
         reminderService.cancelAppointmentReminders(appointment);
         sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
@@ -291,6 +317,59 @@ public class AppointmentService {
         AiAssessment assessment = requireOwnAssessment(userId, request.assessmentId());
         appointmentMapper.applyShareSummary(appointment, assessment, request.shareSummaryWithDoctor());
         return appointmentMapper.toPatientView(appointmentRepository.save(appointment));
+    }
+
+    /** ADMIN-triggered platform cancellation; the payment refund is full and has no penalty. */
+    @Transactional
+    public AppointmentResponse cancelByAdmin(Long adminId, Long appointmentId, String reason) {
+        User admin = requireUser(adminId);
+        if (admin.getRole() == null || admin.getRole().getName()
+                != ir.ArkByte.hamyar.user.domain.RoleName.ADMIN) {
+            throw new ForbiddenOperationException("این عملیات فقط برای مدیر مجاز است");
+        }
+        Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
+        Instant now = clock.instant();
+        if (!ACTIVE_STATUSES.contains(appointment.getStatus())
+                || !appointment.getStartAt().isAfter(now)) {
+            throw ConflictException.invalidState("این نوبت قابل لغو نیست");
+        }
+        appointmentMapper.applyCancellation(appointment, new CancelAppointmentRequest(reason), admin, now);
+        cancellationFinancialService.recordCancellation(appointment, CancellationActor.SYSTEM,
+                admin, reason, now);
+        appointmentRepository.save(appointment);
+        reminderService.cancelAppointmentReminders(appointment);
+        sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
+        releaseGeneratedRoom(appointment);
+        auditService.recordActor(adminId);
+        return view(appointment, adminId);
+    }
+
+    /** ADMIN approves an emergency waiver for a doctor cancellation; patient refund is unaffected. */
+    @Transactional
+    public AppointmentResponse cancelWithEmergencyExemption(Long adminId, Long appointmentId, String reason) {
+        User admin = requireUser(adminId);
+        if (admin.getRole() == null || admin.getRole().getName()
+                != ir.ArkByte.hamyar.user.domain.RoleName.ADMIN) {
+            throw new ForbiddenOperationException("این عملیات فقط برای مدیر مجاز است");
+        }
+        Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
+        Instant now = clock.instant();
+        if (!ACTIVE_STATUSES.contains(appointment.getStatus()) || !appointment.getStartAt().isAfter(now)) {
+            throw ConflictException.invalidState("این نوبت قابل لغو نیست");
+        }
+        User doctorUser = appointment.getDoctor().getUser();
+        appointmentMapper.applyCancellation(appointment, new CancelAppointmentRequest(reason), doctorUser, now);
+        cancellationFinancialService.recordDoctorExemption(appointment, admin, reason, now);
+        appointmentRepository.save(appointment);
+        reminderService.cancelAppointmentReminders(appointment);
+        sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
+        releaseGeneratedRoom(appointment);
+        notifyBoth(appointment, NotificationType.APPOINTMENT_CANCELLED, "نوبت لغو شد",
+                "نوبت روز " + appointment.getStartAt() + " لغو شد.");
+        auditService.recordActor(adminId);
+        return view(appointment, adminId);
     }
 
     /** Sprint 3: GET /doctors/me/appointments/{id}/patient-summary lives in the shared service. */
@@ -380,6 +459,10 @@ public class AppointmentService {
         return assessmentRepository.findByIdAndUserId(assessmentId, userId)
                 .orElseThrow(() -> new BusinessRuleViolationException(
                         "ارزیابی انتخاب‌شده متعلق به شما نیست"));
+    }
+
+    private static java.math.BigDecimal priceFor(Doctor doctor, ConsultationType type) {
+        return type == ConsultationType.IN_PERSON ? doctor.getFeeInPerson() : doctor.getFeeVirtual();
     }
 
     private User requireUser(Long userId) {

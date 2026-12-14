@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.payment.gateway;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 import ir.ArkByte.hamyar.common.exception.IntegrationUnavailableException;
@@ -25,7 +26,7 @@ public class UnavailableProductionPaymentGateway implements PaymentGateway {
     }
 
     @Override
-    public void refund(Payment payment) {
+    public RefundResult refund(Payment payment, BigDecimal amount, String idempotencyKey) {
         throw unavailable();
     }
 

@@ -37,6 +37,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.auth.api.dto.AuthTokensResponse;
+import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LoginRequest;
 import ir.ArkByte.hamyar.auth.api.dto.LogoutRequest;
 import ir.ArkByte.hamyar.auth.api.dto.RefreshTokenRequest;
@@ -56,6 +57,8 @@ import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
 import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialAccount;
+import ir.ArkByte.hamyar.payment.repository.DoctorFinancialAccountRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.location.service.AddressService;
@@ -69,6 +72,8 @@ import ir.ArkByte.hamyar.user.repository.RefreshTokenRepository;
 import ir.ArkByte.hamyar.user.repository.RoleRepository;
 import ir.ArkByte.hamyar.user.repository.UserPreferenceRepository;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
+import ir.ArkByte.hamyar.wallet.domain.Wallet;
+import ir.ArkByte.hamyar.wallet.repository.WalletRepository;
 
 /**
  * Registration and login rules of {@link AuthService}, especially the lock-out of ERD D16.
@@ -83,6 +88,8 @@ class AuthServiceTest {
     @Mock private UserPreferenceRepository userPreferenceRepository;
     @Mock private DoctorRepository doctorRepository;
     @Mock private SpecialtyRepository specialtyRepository;
+    @Mock private DoctorFinancialAccountRepository doctorFinancialAccountRepository;
+    @Mock private WalletRepository walletRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuditService auditService;
@@ -103,7 +110,8 @@ class AuthServiceTest {
         accessTokenIssuer = new JwtAccessTokenIssuer(jwtTokens, Duration.ofMinutes(15));
         refreshTokenIssuer = new JwtRefreshTokenIssuer(jwtTokens, Duration.ofDays(7));
         authService = new AuthService(userRepository, roleRepository, userPreferenceRepository,
-                doctorRepository, specialtyRepository, refreshTokenRepository, passwordEncoder,
+                doctorRepository, specialtyRepository, doctorFinancialAccountRepository,
+                walletRepository, refreshTokenRepository, passwordEncoder,
                 new AuthMapper(new UserMapper()), accessTokenIssuer, refreshTokenIssuer,
                 accessTokenStore, sessionRevoker, otpService, auditService, addressService,
                 Clock.fixed(NOW, ZoneOffset.UTC));
@@ -133,6 +141,75 @@ class AuthServiceTest {
         assertFalse(response.refreshToken().isBlank());
         assertEquals("user7@example.com", response.user().email());
         verify(userPreferenceRepository).save(any());
+        ArgumentCaptor<Wallet> wallet = ArgumentCaptor.forClass(Wallet.class);
+        verify(walletRepository).save(wallet.capture());
+        assertEquals(saved, wallet.getValue().getUser());
+        assertEquals(0, wallet.getValue().getBalance().compareTo(java.math.BigDecimal.ZERO));
+    }
+
+    @Test
+    @DisplayName("patient registration fails before token consumption if wallet provisioning fails")
+    void patientRegistrationPropagatesWalletProvisioningFailure() {
+        Role role = TestFixtures.role(RoleName.PATIENT);
+        when(roleRepository.findByName(RoleName.PATIENT)).thenReturn(Optional.of(role));
+        when(passwordEncoder.encode("secret123")).thenReturn("hashed");
+        when(userRepository.save(any(User.class))).thenReturn(TestFixtures.user(7L, RoleName.PATIENT));
+        when(walletRepository.save(any(Wallet.class)))
+                .thenThrow(new IllegalStateException("wallet provisioning failure"));
+
+        assertThrows(IllegalStateException.class, () -> authService.register(new RegisterRequest(
+                "New@Example.com ", "secret123", "کاربر جدید", "0012345678", "09120000000",
+                RoleName.PATIENT, LocalDate.of(1990, 1, 1), "signup-token")));
+
+        verify(otpService, never()).consumeToken(anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("doctor registration creates a zeroed account without approving the profile")
+    void doctorRegistrationCreatesPendingFinancialAccount() {
+        Role doctorRole = TestFixtures.role(RoleName.DOCTOR);
+        User savedUser = TestFixtures.user(8L, RoleName.DOCTOR);
+        when(specialtyRepository.findById(4)).thenReturn(Optional.of(
+                TestFixtures.specialty(4, "قلب و عروق")));
+        when(roleRepository.findByName(RoleName.DOCTOR)).thenReturn(Optional.of(doctorRole));
+        when(passwordEncoder.encode("secret123")).thenReturn("hashed");
+        when(userRepository.save(any(User.class))).thenReturn(savedUser);
+        when(doctorRepository.save(any(Doctor.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        authService.registerDoctor(new DoctorRegisterRequest("doctor@example.com", "secret123",
+                "دکتر", "0012345678", "09120000000", LocalDate.of(1980, 1, 1), 4,
+                "LIC-54321", null, null, null, null, null, "signup-token"));
+
+        ArgumentCaptor<DoctorFinancialAccount> account =
+                ArgumentCaptor.forClass(DoctorFinancialAccount.class);
+        verify(doctorFinancialAccountRepository).save(account.capture());
+        assertEquals(savedUser, account.getValue().getDoctor().getUser());
+        assertEquals(0, account.getValue().getAvailableBalance().compareTo(java.math.BigDecimal.ZERO));
+        assertEquals(0, account.getValue().getOutstandingDebt().compareTo(java.math.BigDecimal.ZERO));
+        assertEquals(DoctorVerificationStatus.PENDING,
+                account.getValue().getDoctor().getVerificationStatus());
+    }
+
+    @Test
+    @DisplayName("doctor registration propagates financial account provisioning failures")
+    void doctorRegistrationPropagatesAccountProvisioningFailure() {
+        when(specialtyRepository.findById(4)).thenReturn(Optional.of(
+                TestFixtures.specialty(4, "قلب و عروق")));
+        when(roleRepository.findByName(RoleName.DOCTOR))
+                .thenReturn(Optional.of(TestFixtures.role(RoleName.DOCTOR)));
+        when(passwordEncoder.encode("secret123")).thenReturn("hashed");
+        when(userRepository.save(any(User.class)))
+                .thenReturn(TestFixtures.user(8L, RoleName.DOCTOR));
+        when(doctorRepository.save(any(Doctor.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(doctorFinancialAccountRepository.save(any(DoctorFinancialAccount.class)))
+                .thenThrow(new IllegalStateException("account provisioning failure"));
+
+        assertThrows(IllegalStateException.class, () -> authService.registerDoctor(
+                new DoctorRegisterRequest("doctor@example.com", "secret123", "دکتر",
+                        "0012345678", "09120000000", LocalDate.of(1980, 1, 1), 4,
+                        "LIC-54321", null, null, null, null, null, "signup-token")));
+
+        verify(otpService, never()).consumeToken(anyString(), anyString(), any());
     }
 
     @Test

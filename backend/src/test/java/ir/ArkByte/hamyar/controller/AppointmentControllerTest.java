@@ -2,6 +2,7 @@ package ir.ArkByte.hamyar.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -93,6 +94,70 @@ class AppointmentControllerTest extends WebMvcTestSupport {
         mockMvc.perform(patch("/appointments/501/cancel").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"سفر\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("3.5.6 the assigned doctor may use ordinary cancellation")
+    void doctorCanReachOrdinaryCancellation() throws Exception {
+        when(appointmentService.cancel(eq(USER_ID), eq(501L), any())).thenReturn(null);
+
+        mockMvc.perform(patch("/appointments/501/cancel").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"doctor cancellation\"}"))
+                .andExpect(status().isOk());
+
+        verify(appointmentService).cancel(eq(USER_ID), eq(501L), any());
+    }
+
+    @Test
+    @DisplayName("ADMIN cannot use ordinary cancellation")
+    void adminCannotUseOrdinaryCancellation() throws Exception {
+        mockMvc.perform(patch("/appointments/501/cancel").with(as(RoleName.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH-011"));
+    }
+
+    @Test
+    @DisplayName("an anonymous cancellation request is 401 AUTH-002")
+    void anonymousCannotCancel() throws Exception {
+        mockMvc.perform(patch("/appointments/501/cancel").with(csrfToken()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH-002"));
+    }
+
+    @Test
+    @DisplayName("ADMIN retains the dedicated cancellation endpoint")
+    void adminCancellationUsesDedicatedEndpoint() throws Exception {
+        when(appointmentService.cancelByAdmin(eq(USER_ID), eq(501L), any())).thenReturn(null);
+
+        mockMvc.perform(patch("/appointments/admin/501/cancel").with(as(RoleName.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"platform cancellation\"}"))
+                .andExpect(status().isOk());
+
+        verify(appointmentService).cancelByAdmin(eq(USER_ID), eq(501L), eq("platform cancellation"));
+    }
+
+    @Test
+    @DisplayName("emergency cancellation exemption is ADMIN-only")
+    void emergencyExemptionIsAdminOnly() throws Exception {
+        mockMvc.perform(patch("/appointments/admin/501/emergency-exemption")
+                        .with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Emergency review\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("emergency exemption reason is required and bounded")
+    void emergencyExemptionRequiresValidReason() throws Exception {
+        mockMvc.perform(patch("/appointments/admin/501/emergency-exemption")
+                        .with(as(RoleName.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\" \"}"))
+                .andExpect(status().isUnprocessableContent());
     }
 
     @Test

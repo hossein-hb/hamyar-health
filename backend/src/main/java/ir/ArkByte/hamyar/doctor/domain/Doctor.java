@@ -81,6 +81,12 @@ public class Doctor {
     @Column(name = "longitude", precision = 9, scale = 6)
     private BigDecimal longitude;
 
+    @Column(name = "fee_in_person", precision = 19, scale = 2)
+    private BigDecimal feeInPerson;
+
+    @Column(name = "fee_virtual", precision = 19, scale = 2)
+    private BigDecimal feeVirtual;
+
     @Column(name = "is_accepting_bookings", nullable = false)
     private boolean isAcceptingBookings = true;        // DB default TRUE
 

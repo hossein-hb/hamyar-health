@@ -3,6 +3,8 @@ package ir.ArkByte.hamyar.payment.domain;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -45,8 +47,39 @@ public class Payment {
 
     @NotNull
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 10)
+    @Column(name = "status", nullable = false, length = 20)
     private PaymentStatus status = PaymentStatus.PENDING;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purpose", nullable = false, length = 20, updatable = false)
+    private PaymentPurpose purpose = PaymentPurpose.WALLET_TOP_UP;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "funding_source", nullable = false, length = 12, updatable = false)
+    private PaymentFundingSource fundingSource = PaymentFundingSource.GATEWAY;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "appointment_id", updatable = false)
+    private Appointment appointment;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "doctor_id", updatable = false)
+    private Doctor doctor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "commission_policy_id", updatable = false)
+    private CommissionPolicy commissionPolicy;
+
+    @Column(name = "commission_rate", precision = 5, scale = 2, updatable = false)
+    private BigDecimal commissionRate;
+
+    @Column(name = "doctor_allocation_amount", precision = 19, scale = 2, updatable = false)
+    private BigDecimal doctorAllocationAmount;
+
+    @Column(name = "hamyar_commission_amount", precision = 19, scale = 2, updatable = false)
+    private BigDecimal hamyarCommissionAmount;
 
     @NotNull
     @Size(max = 40)
@@ -88,6 +121,18 @@ public class Payment {
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
+    @NotNull
+    @Column(name = "amount_refunded", nullable = false, precision = 19, scale = 2)
+    private BigDecimal amountRefunded = BigDecimal.ZERO.setScale(2);
+
+    @NotNull
+    @Column(name = "refund_reserved_amount", nullable = false, precision = 19, scale = 2)
+    private BigDecimal refundReservedAmount = BigDecimal.ZERO.setScale(2);
+
+    @NotNull
+    @Column(name = "captured_amount", nullable = false, precision = 19, scale = 2)
+    private BigDecimal capturedAmount = BigDecimal.ZERO.setScale(2);
+
     protected Payment() {
     }
 
@@ -96,6 +141,30 @@ public class Payment {
         this.amount = amount;
         this.description = description;
         this.gateway = gateway;
+    }
+
+    public Payment(User user, BigDecimal amount, String description, String gateway,
+                   Appointment appointment, Doctor doctor, CommissionPolicy commissionPolicy,
+                   BigDecimal commissionRate, BigDecimal doctorAllocationAmount,
+                   BigDecimal hamyarCommissionAmount) {
+        this(user, amount, description, gateway, appointment, doctor, commissionPolicy,
+                commissionRate, doctorAllocationAmount, hamyarCommissionAmount,
+                PaymentFundingSource.GATEWAY);
+    }
+
+    public Payment(User user, BigDecimal amount, String description, String gateway,
+                   Appointment appointment, Doctor doctor, CommissionPolicy commissionPolicy,
+                   BigDecimal commissionRate, BigDecimal doctorAllocationAmount,
+                   BigDecimal hamyarCommissionAmount, PaymentFundingSource fundingSource) {
+        this(user, amount, description, gateway);
+        this.purpose = PaymentPurpose.APPOINTMENT;
+        this.fundingSource = fundingSource;
+        this.appointment = appointment;
+        this.doctor = doctor;
+        this.commissionPolicy = commissionPolicy;
+        this.commissionRate = commissionRate;
+        this.doctorAllocationAmount = doctorAllocationAmount;
+        this.hamyarCommissionAmount = hamyarCommissionAmount;
     }
 
     public void applyGatewayInit(String authority, String gatewayReference, String callbackUrl) {
@@ -109,6 +178,7 @@ public class Payment {
         this.approvedBy = approvedBy;
         this.gatewayReference = gatewayReference;
         this.paidAt = paidAt;
+        this.capturedAmount = amount;
         this.rejectionReason = null;
     }
 
@@ -120,11 +190,42 @@ public class Payment {
     public void cancel() { this.status = PaymentStatus.CANCELED; }
     public void expire() { this.status = PaymentStatus.EXPIRED; }
 
+    public void reserveRefund(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0
+                || amountRefunded.add(refundReservedAmount).add(amount).compareTo(capturedAmount) > 0) {
+            throw new IllegalArgumentException("Refund reservation exceeds the collected payment amount");
+        }
+        refundReservedAmount = refundReservedAmount.add(amount);
+    }
+
+    public void completeRefund(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0 || refundReservedAmount.compareTo(amount) < 0) {
+            throw new IllegalArgumentException("Refund completion has no matching reservation");
+        }
+        refundReservedAmount = refundReservedAmount.subtract(amount);
+        amountRefunded = amountRefunded.add(amount);
+        status = amountRefunded.compareTo(this.amount) == 0
+                ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+    }
+
+    public BigDecimal getCapturedAmount() { return capturedAmount; }
+    public BigDecimal getAmountRefunded() { return amountRefunded; }
+    public BigDecimal getRefundReservedAmount() { return refundReservedAmount; }
+    public BigDecimal getRefundableAmount() { return capturedAmount.subtract(amountRefunded).subtract(refundReservedAmount); }
+
     public Long getId() { return id; }
     public User getUser() { return user; }
     public BigDecimal getAmount() { return amount; }
     public String getCurrency() { return currency; }
     public PaymentStatus getStatus() { return status; }
+    public PaymentPurpose getPurpose() { return purpose; }
+    public PaymentFundingSource getFundingSource() { return fundingSource; }
+    public Appointment getAppointment() { return appointment; }
+    public Doctor getDoctor() { return doctor; }
+    public CommissionPolicy getCommissionPolicy() { return commissionPolicy; }
+    public BigDecimal getCommissionRate() { return commissionRate; }
+    public BigDecimal getDoctorAllocationAmount() { return doctorAllocationAmount; }
+    public BigDecimal getHamyarCommissionAmount() { return hamyarCommissionAmount; }
     public String getGateway() { return gateway; }
     public String getGatewayReference() { return gatewayReference; }
     public String getAuthority() { return authority; }

@@ -9,6 +9,8 @@ import ir.ArkByte.hamyar.doctor.api.dto.AddressResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorOwnProfileResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
@@ -138,6 +140,16 @@ public class DoctorMapper {
         doctor.setLatitude(request.latitude());
         doctor.setLongitude(request.longitude());
         doctor.setAcceptingBookings(Boolean.TRUE.equals(request.isAcceptingBookings()));
+    }
+
+    public DoctorPricingResponse toPricing(Doctor doctor) {
+        return new DoctorPricingResponse(doctor.getId(), doctor.getFeeInPerson(),
+                doctor.getFeeVirtual(), "IRT");
+    }
+
+    public void applyPricing(Doctor doctor, DoctorPricingRequest request) {
+        doctor.setFeeInPerson(request.inPersonFee());
+        doctor.setFeeVirtual(request.virtualFee());
     }
 
     /** Result of the recurring weekly slot generator. */

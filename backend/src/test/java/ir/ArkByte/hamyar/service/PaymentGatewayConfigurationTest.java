@@ -63,12 +63,39 @@ class PaymentGatewayConfigurationTest {
     }
 
     @Test
-    void explicitOptInActivatesMockInAnOtherwiseUnlistedProfile() {
-        runner.withInitializer(context -> context.getEnvironment().setActiveProfiles("production"))
+    void explicitOptInCannotActivateMockInProduction() {
+        runner.withInitializer(context -> context.getEnvironment().setActiveProfiles("prod"))
+                .withPropertyValues("hamyar.payment.mock.enabled=true")
+                .run(context -> assertFalse(context.containsBean("mockPaymentGateway")));
+    }
+
+    @Test
+    void productionConfigurationWithMockDisabledUsesOnlyFailClosedGateway() {
+        runner.withInitializer(context -> context.getEnvironment().setActiveProfiles("prod"))
+                .withPropertyValues("hamyar.payment.mock.enabled=false")
+                .run(context -> {
+                    assertFalse(context.containsBean("mockPaymentGateway"));
+                    assertInstanceOf(UnavailableProductionPaymentGateway.class,
+                            context.getBean(PaymentGateway.class));
+                });
+    }
+
+    @Test
+    void productionDefaultProfileCannotBeOverriddenByExplicitMockOptIn() {
+        runner.withInitializer(context -> context.getEnvironment().setDefaultProfiles("production"))
+                .withPropertyValues("hamyar.payment.mock.enabled=true")
+                .run(context -> assertFalse(context.containsBean("mockPaymentGateway")));
+    }
+
+    @Test
+    void productionMockOptInCannotSatisfyRequiredGatewayDependency() {
+        runner.withUserConfiguration(RequiresGatewayConfiguration.class)
+                .withInitializer(context -> context.getEnvironment().setActiveProfiles("prod"))
                 .withPropertyValues("hamyar.payment.mock.enabled=true")
                 .run(context -> {
-                    assertTrue(context.containsBean("mockPaymentGateway"));
-                    assertInstanceOf(MockPaymentGateway.class, context.getBean(PaymentGateway.class));
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasRootCauseInstanceOf(org.springframework.beans.factory.NoSuchBeanDefinitionException.class);
                 });
     }
 
@@ -81,6 +108,7 @@ class PaymentGatewayConfigurationTest {
 
     private void assertMockGateway(String profile) {
         runner.withInitializer(context -> context.getEnvironment().setActiveProfiles(profile))
+                .withPropertyValues("hamyar.payment.mock.enabled=true")
                 .run(context -> {
                     assertTrue(context.containsBean("mockPaymentGateway"));
                     assertInstanceOf(MockPaymentGateway.class, context.getBean(PaymentGateway.class));

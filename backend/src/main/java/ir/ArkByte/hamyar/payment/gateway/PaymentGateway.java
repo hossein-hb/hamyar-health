@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.payment.gateway;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 import ir.ArkByte.hamyar.payment.domain.Payment;
@@ -11,7 +12,11 @@ public interface PaymentGateway {
 
     PaymentVerifyResult verify(Payment payment, Map<String, String> callbackParams);
 
-    void refund(Payment payment);
+    /**
+     * Requests a refund and returns its explicit provider outcome. Implementations must treat the
+     * idempotency key consistently; accepting a request is not confirmation of a completed refund.
+     */
+    RefundResult refund(Payment payment, BigDecimal amount, String idempotencyKey);
 
     default String gatewayName() {
         return "UNCONFIGURED";

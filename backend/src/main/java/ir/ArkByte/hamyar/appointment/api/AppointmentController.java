@@ -28,6 +28,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
+import ir.ArkByte.hamyar.appointment.api.dto.EmergencyExemptionRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.RescheduleAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.ShareSummaryRequest;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
@@ -212,10 +213,40 @@ public class AppointmentController {
                     + "a cancellable state.")
     })
     @PatchMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('PATIENT', 'DOCTOR')")
     public AppointmentResponse cancel(@AuthenticationPrincipal HamyarPrincipal principal,
                                       @PathVariable Long id,
                                       @Valid @RequestBody(required = false) CancelAppointmentRequest request) {
         return appointmentService.cancel(principal.id(), id, request);
+    }
+
+    @Operation(operationId = "adminApproveEmergencyCancellationExemption",
+            summary = "Approve an emergency doctor cancellation exemption",
+            description = "ADMIN only. The doctor is derived from the locked appointment; the approval waives only the doctor cancellation penalty and is recorded with the administrator, reason, and timestamp. Any patient refund remains independent.")
+    @PatchMapping("/admin/{id}/emergency-exemption")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AppointmentResponse emergencyExemption(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @PathVariable Long id,
+            @Valid @RequestBody EmergencyExemptionRequest request) {
+        return appointmentService.cancelWithEmergencyExemption(principal.id(), id, request.reason());
+    }
+
+    @Operation(operationId = "adminCancelAppointment", summary = "Cancel an appointment as Hamyar",
+            description = "ADMIN only. Records a platform cancellation with no patient or doctor penalty; any collected appointment payment is queued for a full simulated refund.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The cancelled appointment."),
+            @ApiResponse(responseCode = "403", description = "ADMIN role required."),
+            @ApiResponse(responseCode = "409", description = "The appointment is not cancellable.")
+    })
+    @PatchMapping("/admin/{id}/cancel")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AppointmentResponse cancelByAdmin(@AuthenticationPrincipal HamyarPrincipal principal,
+                                             @PathVariable Long id,
+                                             @Valid @RequestBody(required = false)
+                                             CancelAppointmentRequest request) {
+        return appointmentService.cancelByAdmin(principal.id(), id,
+                request == null ? null : request.reason());
     }
 
     /** 3.5.7 (S3) - the doctor marks the visit completed. */

@@ -37,6 +37,8 @@ import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.location.service.AddressService;
+import ir.ArkByte.hamyar.payment.repository.DoctorFinancialAccountRepository;
+import ir.ArkByte.hamyar.wallet.repository.WalletRepository;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RefreshToken;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -64,6 +66,8 @@ class RefreshRotationTest {
     @Mock private UserPreferenceRepository userPreferenceRepository;
     @Mock private DoctorRepository doctorRepository;
     @Mock private SpecialtyRepository specialtyRepository;
+    @Mock private DoctorFinancialAccountRepository doctorFinancialAccountRepository;
+    @Mock private WalletRepository walletRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AccessTokenStore accessTokenStore;
@@ -82,7 +86,8 @@ class RefreshRotationTest {
                 tools.jackson.databind.json.JsonMapper.builder().build());
         refreshTokenIssuer = new JwtRefreshTokenIssuer(jwtTokens, Duration.ofDays(7));
         authService = new AuthService(userRepository, roleRepository, userPreferenceRepository,
-                doctorRepository, specialtyRepository, refreshTokenRepository, passwordEncoder,
+                doctorRepository, specialtyRepository, doctorFinancialAccountRepository,
+                walletRepository, refreshTokenRepository, passwordEncoder,
                 new AuthMapper(new UserMapper()), new JwtAccessTokenIssuer(jwtTokens,
                         Duration.ofMinutes(15)), refreshTokenIssuer, accessTokenStore,
                 sessionRevoker, otpService, auditService, addressService,

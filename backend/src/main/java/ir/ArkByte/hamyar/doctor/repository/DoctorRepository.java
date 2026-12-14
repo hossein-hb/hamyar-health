@@ -9,7 +9,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -31,6 +33,10 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long>,
     /** API 3.4.7 / 3.4.8 / 3.4.9-3.4.13: the caller's own doctor profile. */
     @EntityGraph(attributePaths = {"user", "specialty"})
     Optional<Doctor> findByUserId(Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from Doctor d where d.id = :id")
+    Optional<Doctor> findByIdForUpdate(@Param("id") Long id);
 
     /** API 3.4.3: public profile, only when verified. */
     @EntityGraph(attributePaths = {"user", "specialty"})

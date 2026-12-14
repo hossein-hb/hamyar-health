@@ -65,6 +65,13 @@ public class Appointment {
     @Column(name = "end_at", nullable = false)
     private Instant endAt;
 
+    /** Immutable booking-time consultation price; null only for legacy/unpriced appointments. */
+    @Column(name = "price_amount", precision = 19, scale = 2, updatable = false)
+    private java.math.BigDecimal priceAmount;
+
+    @Column(name = "price_currency", nullable = false, length = 3, updatable = false)
+    private String priceCurrency = "IRT";
+
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(name = "session_type_code", nullable = false, length = 10)
@@ -124,6 +131,14 @@ public class Appointment {
         this.startAt = startAt;
         this.endAt = endAt;
         this.sessionType = sessionType;
+    }
+
+    public java.math.BigDecimal getPriceAmount() { return priceAmount; }
+    public String getPriceCurrency() { return priceCurrency; }
+
+    public void snapshotPrice(java.math.BigDecimal amount) {
+        this.priceAmount = amount;
+        this.priceCurrency = "IRT";
     }
 
     @Override

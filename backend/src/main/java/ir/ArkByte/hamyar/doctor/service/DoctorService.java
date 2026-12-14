@@ -23,6 +23,8 @@ import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorOwnProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSearchParams;
@@ -174,6 +176,17 @@ public class DoctorService {
         Doctor saved = doctorRepository.save(doctor);
         Rating rating = ratingOf(saved.getId());
         return doctorMapper.toOwnProfile(saved, rating.average(), rating.count(), null);
+    }
+
+    @Transactional
+    public DoctorPricingResponse updatePricing(Long userId, DoctorPricingRequest request) {
+        Doctor doctor = ownDoctor(userId);
+        doctorMapper.applyPricing(doctor, request);
+        return doctorMapper.toPricing(doctorRepository.save(doctor));
+    }
+
+    public DoctorPricingResponse ownPricing(Long userId) {
+        return doctorMapper.toPricing(ownDoctor(userId));
     }
 
     /** The caller's doctor profile, whatever its verification state (ERD D31). */
