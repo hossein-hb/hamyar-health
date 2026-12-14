@@ -29,6 +29,8 @@ class CommissionPolicyMigrationUpgradePostgresIntegrationTest {
         String sourceUrl = requiredEnvironment("HAMYAR_PG_TEST_URL");
         String username = requiredEnvironment("HAMYAR_PG_TEST_USERNAME");
         String password = requiredEnvironment("HAMYAR_PG_TEST_PASSWORD");
+        String adminUsername = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_USERNAME");
+        String adminPassword = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_PASSWORD");
         URI source = URI.create(sourceUrl.substring("jdbc:".length()));
         String authority = source.getRawAuthority();
         String query = source.getRawQuery() == null ? "" : "?" + source.getRawQuery();
@@ -37,7 +39,7 @@ class CommissionPolicyMigrationUpgradePostgresIntegrationTest {
         String databaseUrl = "jdbc:postgresql://" + authority + "/" + databaseName + query;
         boolean created = false;
         try {
-            createDatabase(maintenanceUrl, username, password, databaseName);
+            createDatabase(maintenanceUrl, adminUsername, adminPassword, databaseName, username);
             created = true;
 
             Flyway v33 = Flyway.configure()
@@ -69,16 +71,18 @@ class CommissionPolicyMigrationUpgradePostgresIntegrationTest {
             assertTrue(after.get(2).active());
         } finally {
             if (created) {
-                dropDatabase(maintenanceUrl, username, password, databaseName);
+                dropDatabase(maintenanceUrl, adminUsername, adminPassword, databaseName);
             }
         }
     }
 
-    private static void createDatabase(String maintenanceUrl, String username, String password,
-                                       String databaseName) throws Exception {
-        try (Connection connection = DriverManager.getConnection(maintenanceUrl, username, password);
+    private static void createDatabase(String maintenanceUrl, String adminUsername, String adminPassword,
+                                       String databaseName, String owner) throws Exception {
+        try (Connection connection = DriverManager.getConnection(
+                maintenanceUrl, adminUsername, adminPassword);
              Statement statement = connection.createStatement()) {
-            statement.execute("CREATE DATABASE \"" + databaseName + "\"");
+            statement.execute("CREATE DATABASE \"" + databaseName + "\" OWNER \""
+                    + owner.replace("\"", "\"\"") + "\"");
         }
     }
 
@@ -139,9 +143,10 @@ class CommissionPolicyMigrationUpgradePostgresIntegrationTest {
         return List.copyOf(result);
     }
 
-    private static void dropDatabase(String maintenanceUrl, String username, String password,
+    private static void dropDatabase(String maintenanceUrl, String adminUsername, String adminPassword,
                                      String databaseName) {
-        try (Connection connection = DriverManager.getConnection(maintenanceUrl, username, password);
+        try (Connection connection = DriverManager.getConnection(
+                maintenanceUrl, adminUsername, adminPassword);
              Statement statement = connection.createStatement()) {
             statement.execute("DROP DATABASE IF EXISTS \"" + databaseName + "\" WITH (FORCE)");
         } catch (Exception exception) {

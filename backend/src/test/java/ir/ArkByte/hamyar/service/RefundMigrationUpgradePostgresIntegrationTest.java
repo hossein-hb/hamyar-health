@@ -211,16 +211,16 @@ class RefundMigrationUpgradePostgresIntegrationTest {
                                 boolean staleClaim, String failureCode, String failureMessage) { }
 
     private record UpgradeDatabase(String jdbcUrl, String username, String password,
-                                   String maintenanceUrl, String databaseName,
+                                   String maintenanceUrl, String maintenanceUsername,
+                                   String maintenancePassword, String databaseName,
                                    Map<String, Long> refundIds) {
 
         private static UpgradeDatabase create() {
             String sourceUrl = requiredEnvironment("HAMYAR_PG_TEST_URL");
             String username = requiredEnvironment("HAMYAR_PG_TEST_USERNAME");
-            String password = System.getenv("HAMYAR_PG_TEST_PASSWORD");
-            if (password == null) {
-                throw new IllegalStateException("HAMYAR_PG_TEST_PASSWORD is required for the upgrade test");
-            }
+            String password = requiredEnvironment("HAMYAR_PG_TEST_PASSWORD");
+            String maintenanceUsername = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_USERNAME");
+            String maintenancePassword = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_PASSWORD");
             URI source = URI.create(sourceUrl.substring("jdbc:".length()));
             String authority = source.getRawAuthority();
             String query = source.getRawQuery() == null ? "" : "?" + source.getRawQuery();
@@ -229,9 +229,11 @@ class RefundMigrationUpgradePostgresIntegrationTest {
             String jdbcUrl = "jdbc:postgresql://" + authority + "/" + databaseName + query;
             boolean created = false;
             try {
-                try (Connection connection = DriverManager.getConnection(maintenanceUrl, username, password);
+                try (Connection connection = DriverManager.getConnection(
+                        maintenanceUrl, maintenanceUsername, maintenancePassword);
                      Statement statement = connection.createStatement()) {
-                    statement.execute("CREATE DATABASE \"" + databaseName + "\"");
+                    statement.execute("CREATE DATABASE \"" + databaseName + "\" OWNER \""
+                            + username.replace("\"", "\"\"") + "\"");
                 }
                 created = true;
                 Flyway v32 = Flyway.configure()
@@ -245,10 +247,10 @@ class RefundMigrationUpgradePostgresIntegrationTest {
                 }
                 Map<String, Long> refundIds = seedV32Refunds(jdbcUrl, username, password, databaseName);
                 return new UpgradeDatabase(jdbcUrl, username, password, maintenanceUrl,
-                        databaseName, refundIds);
+                        maintenanceUsername, maintenancePassword, databaseName, refundIds);
             } catch (Exception exception) {
                 if (created) {
-                    dropDatabase(maintenanceUrl, username, password, databaseName);
+                    dropDatabase(maintenanceUrl, maintenanceUsername, maintenancePassword, databaseName);
                 }
                 throw new IllegalStateException("Unable to prepare isolated V32 refund-upgrade database", exception);
             }
@@ -339,12 +341,13 @@ class RefundMigrationUpgradePostgresIntegrationTest {
         }
 
         private void drop() {
-            dropDatabase(maintenanceUrl, username, password, databaseName);
+            dropDatabase(maintenanceUrl, maintenanceUsername, maintenancePassword, databaseName);
         }
 
-        private static void dropDatabase(String maintenanceUrl, String username, String password,
+        private static void dropDatabase(String maintenanceUrl, String adminUsername, String adminPassword,
                                          String databaseName) {
-            try (Connection connection = DriverManager.getConnection(maintenanceUrl, username, password);
+            try (Connection connection = DriverManager.getConnection(
+                    maintenanceUrl, adminUsername, adminPassword);
                  Statement statement = connection.createStatement()) {
                 statement.execute("DROP DATABASE IF EXISTS \"" + databaseName + "\" WITH (FORCE)");
             } catch (Exception exception) {
