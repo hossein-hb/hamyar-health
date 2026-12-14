@@ -8,6 +8,8 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -59,6 +61,19 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
                and a.doctor.user.id = :userId
             """)
     Optional<Appointment> findByIdAndDoctorUserId(@Param("id") Long id, @Param("userId") Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id and a.patient.id = :patientId")
+    Optional<Appointment> findByIdAndPatientIdForUpdate(@Param("id") Long id,
+                                                        @Param("patientId") Long patientId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id")
+    Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id and (a.patient.id = :userId or a.doctor.user.id = :userId)")
+    Optional<Appointment> findByIdForPartyForUpdate(@Param("id") Long id, @Param("userId") Long userId);
 
     /** API 3.4.13: a slot that is referenced by any appointment cannot be deleted. */
     boolean existsBySlotId(Long slotId);

@@ -25,6 +25,8 @@ import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorOwnProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSearchParams;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateDoctorProfileRequest;
 import ir.ArkByte.hamyar.doctor.service.DoctorService;
@@ -140,6 +142,30 @@ public class DoctorController {
     public DoctorOwnProfileResponse updateOwnProfile(@AuthenticationPrincipal HamyarPrincipal principal,
                                                      @Valid @RequestBody UpdateDoctorProfileRequest request) {
         return doctorService.updateOwnProfile(principal.id(), request);
+    }
+
+    @Operation(operationId = "getOwnDoctorPricing", summary = "Read own consultation prices",
+            description = "Doctor-only. Prices are Toman (IRT). Null disables appointment payments for that session type.")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "The doctor's configured prices."))
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/me/pricing")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public DoctorPricingResponse ownPricing(@AuthenticationPrincipal HamyarPrincipal principal) {
+        return doctorService.ownPricing(principal.id());
+    }
+
+    @Operation(operationId = "updateOwnDoctorPricing", summary = "Set own consultation prices",
+            description = "Doctor-only. These prices affect new appointments only; booked appointment snapshots are immutable.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Updated pricing in Toman (IRT)."),
+            @ApiResponse(responseCode = "422", description = "A configured price must be positive and have at most two decimal places.")
+    })
+    @SecurityRequirement(name = "bearerAuth")
+    @PutMapping("/me/pricing")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public DoctorPricingResponse updateOwnPricing(@AuthenticationPrincipal HamyarPrincipal principal,
+                                                  @Valid @RequestBody DoctorPricingRequest request) {
+        return doctorService.updatePricing(principal.id(), request);
     }
 
     /** 3.4.14 (S3) - the doctor's own schedule, filtered by status, session type and day. */

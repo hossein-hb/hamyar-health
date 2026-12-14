@@ -32,7 +32,6 @@ import ir.ArkByte.hamyar.appointment.api.dto.RescheduleAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
-import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
@@ -51,13 +50,14 @@ import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
+import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.reminder.domain.Reminder;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
-import ir.ArkByte.hamyar.video.config.JaasProperties;
 
 /** Booking, cancellation and reschedule rules of {@link AppointmentService} (API 3.5). */
 @ExtendWith(MockitoExtension.class)
@@ -76,6 +76,7 @@ class AppointmentServiceTest {
     @Mock private ReminderService reminderService;
     @Mock private SessionService sessionService;
     @Mock private AuditService auditService;
+    @Mock private CancellationFinancialService cancellationFinancialService;
 
     private AppointmentService appointmentService;
     private MeetingUrlGenerator meetingUrlGenerator;
@@ -86,12 +87,14 @@ class AppointmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        meetingUrlGenerator = new MeetingUrlGenerator(new JaasProperties());
+        JaasProperties jaasProperties = new JaasProperties();
+        jaasProperties.setAppId("test-app");
+        meetingUrlGenerator = new MeetingUrlGenerator(jaasProperties);
         appointmentService = new AppointmentService(appointmentRepository, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
                 new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
                 notificationService, reminderService, sessionService, auditService,
-                Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
+                cancellationFinancialService, Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
         patient = TestFixtures.user(PATIENT_ID, RoleName.PATIENT);
         User doctorUser = TestFixtures.user(DOCTOR_USER_ID, RoleName.DOCTOR);
@@ -192,9 +195,10 @@ class AppointmentServiceTest {
     }
 
     @Test
-    @DisplayName("cancelling records the actor and cancels the reminder")
+    @DisplayName("cancelling records the actor, cancels the reminder and rotates the room")
     void cancellationSucceeds() {
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+        String oldRoom = slot.getMeetingUrl();
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.save(any(AvailabilitySlot.class)))
@@ -206,31 +210,20 @@ class AppointmentServiceTest {
         assertEquals("سفر", appointment.getCancellationReason());
         assertEquals(PATIENT_ID, appointment.getCancelledBy().getId().longValue());
         assertNotNull(appointment.getCancelledAt());
+        assertNotEquals(oldRoom, slot.getMeetingUrl());
+        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()));
+        assertTrue(slot.getMeetingUrl().startsWith("https://8x8.vc/test-app/"));
         verify(reminderService).cancelAppointmentReminders(appointment);
-    }
-
-    @Test
-    @DisplayName("cancelling a virtual appointment rotates the old room")
-    void cancellationRotatesTheOldRoom() {
-        String oldUrl = slot.getMeetingUrl();
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
-                .thenReturn(Optional.of(appointment));
-        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
-
-        appointmentService.cancel(PATIENT_ID, 501L, new CancelAppointmentRequest("سفر"));
-
-        assertNotEquals(oldUrl, slot.getMeetingUrl());
-        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
-                "a cancelled room must be replaced by a fresh generated one");
-        verify(sessionService).end(appointment, VirtualSessionStatus.CANCELLED);
+        verify(slotRepository).save(slot);
     }
 
     @Test
     @DisplayName("an appointment that already started cannot be cancelled")
     void startedAppointmentCannotBeCancelled() {
         appointment.setStartAt(TestFixtures.NOW.minusSeconds(60));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         appointment.setEndAt(TestFixtures.NOW.plusSeconds(60));
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
 
         assertThrows(ConflictException.class,
@@ -254,17 +247,59 @@ class AppointmentServiceTest {
     @Test
     @DisplayName("a stranger cannot cancel an appointment")
     void nonPartyCannotCancel() {
-        when(appointmentRepository.findByIdForParty(501L, 77L)).thenReturn(Optional.empty());
+        User stranger = TestFixtures.user(77L, RoleName.PATIENT);
+        when(userRepository.findById(77L)).thenReturn(Optional.of(stranger));
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, 77L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
                 () -> appointmentService.cancel(77L, 501L, new CancelAppointmentRequest(null)));
     }
 
     @Test
-    @DisplayName("rescheduling cancels the old appointment and books the new slot")
+    @DisplayName("the assigned doctor can cancel their appointment")
+    void assignedDoctorCanCancel() {
+        User doctorUser = TestFixtures.user(DOCTOR_USER_ID, RoleName.DOCTOR);
+        when(userRepository.findById(DOCTOR_USER_ID)).thenReturn(Optional.of(doctorUser));
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(slotRepository.save(any(AvailabilitySlot.class))).thenAnswer(call -> call.getArgument(0));
+
+        appointmentService.cancel(DOCTOR_USER_ID, 501L, new CancelAppointmentRequest("doctor reason"));
+
+        assertEquals(AppointmentStatus.CANCELLED, appointment.getStatus());
+        verify(cancellationFinancialService).recordCancellation(eq(appointment),
+                eq(ir.ArkByte.hamyar.payment.domain.CancellationActor.DOCTOR), eq(doctorUser),
+                eq("doctor reason"), any());
+    }
+
+    @Test
+    @DisplayName("a doctor cannot cancel an appointment assigned to another doctor")
+    void otherDoctorCannotCancel() {
+        User otherDoctor = TestFixtures.user(21L, RoleName.DOCTOR);
+        when(userRepository.findById(21L)).thenReturn(Optional.of(otherDoctor));
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, 21L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> appointmentService.cancel(21L, 501L, new CancelAppointmentRequest(null)));
+    }
+
+    @Test
+    @DisplayName("ADMIN cannot bypass the dedicated cancellation workflow through the service")
+    void adminCannotUseOrdinaryCancellationService() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+
+        assertThrows(ir.ArkByte.hamyar.common.exception.ForbiddenOperationException.class,
+                () -> appointmentService.cancel(99L, 501L, new CancelAppointmentRequest(null)));
+        verify(appointmentRepository, never()).findByIdForPartyForUpdate(501L, 99L);
+    }
+
+    @Test
+    @DisplayName("rescheduling cancels the old appointment, rotates its room and books the new slot")
     void rescheduleReplacesTheAppointment() {
+        String oldRoom = slot.getMeetingUrl();
         AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
         when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
@@ -273,8 +308,14 @@ class AppointmentServiceTest {
         appointmentService.reschedule(PATIENT_ID, 501L,
                 new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL));
 
+        verify(appointmentRepository).findByIdForPartyForUpdate(501L, PATIENT_ID);
+        verify(cancellationFinancialService).assertReschedulable(appointment);
         assertEquals(AppointmentStatus.CANCELLED, appointment.getStatus());
         assertEquals("RESCHEDULED", appointment.getCancellationReason());
+        assertNotEquals(oldRoom, slot.getMeetingUrl());
+        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()));
+        assertTrue(slot.getMeetingUrl().startsWith("https://8x8.vc/test-app/"));
+        verify(slotRepository).save(slot);
         verify(reminderService).cancelAppointmentReminders(appointment);
 
         org.mockito.ArgumentCaptor<Appointment> saved =
@@ -289,32 +330,23 @@ class AppointmentServiceTest {
     }
 
     @Test
-    @DisplayName("a reschedule rotates the old room so the previous link is not reused")
-    void rescheduleRotatesTheOldRoom() {
-        String oldUrl = slot.getMeetingUrl();
-        AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+    @DisplayName("a collected appointment cannot be rescheduled without a financial decision")
+    void rescheduleRejectsCollectedAppointment() {
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
-        when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
-        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        org.mockito.Mockito.doThrow(ConflictException.invalidState("financially settled"))
+                .when(cancellationFinancialService).assertReschedulable(appointment);
 
-        appointmentService.reschedule(PATIENT_ID, 501L,
-                new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL));
-
-        assertNotEquals(oldUrl, slot.getMeetingUrl());
-        assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()),
-                "the previous room must be replaced by a fresh generated one");
-        verify(slotRepository, org.mockito.Mockito.atLeastOnce()).save(slot);
-        verify(sessionService).end(appointment, VirtualSessionStatus.CANCELLED);
-        verify(sessionService).openIfVirtual(any(Appointment.class));
+        assertThrows(ConflictException.class, () -> appointmentService.reschedule(PATIENT_ID, 501L,
+                new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL)));
+        verify(slotRepository, never()).findByIdForUpdate(6L);
     }
 
     @Test
     @DisplayName("a reschedule onto an overlapping own appointment is rejected")
     void rescheduleBlocksOverlappingOwnAppointment() {
         AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
         when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
@@ -343,7 +375,7 @@ class AppointmentServiceTest {
         Doctor otherDoctor = TestFixtures.doctor(30L, otherDoctorUser,
                 TestFixtures.specialty(5, "Dermatology"));
         AvailabilitySlot foreignSlot = TestFixtures.slot(7L, otherDoctor);
-        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(foreignSlot));
 
