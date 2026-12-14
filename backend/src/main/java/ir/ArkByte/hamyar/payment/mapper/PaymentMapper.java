@@ -16,7 +16,11 @@ public class PaymentMapper {
                 payment.getGatewayReference(), payment.getDescription(), payment.getCreatedAt(),
                 payment.getUpdatedAt(), payment.getPaidAt(),
                 payment.getApprovedBy() == null ? null : payment.getApprovedBy().getId(),
-                payment.getRejectionReason());
+                payment.getRejectionReason(), payment.getPurpose(), payment.getFundingSource(),
+                payment.getAppointment() == null ? null : payment.getAppointment().getId(),
+                payment.getDoctor() == null ? null : payment.getDoctor().getId(),
+                payment.getDoctorAllocationAmount(), payment.getHamyarCommissionAmount(),
+                payment.getCommissionRate());
     }
 
     public PaymentInitiateResponse toInitiateResponse(Payment payment, String gatewayUrl) {

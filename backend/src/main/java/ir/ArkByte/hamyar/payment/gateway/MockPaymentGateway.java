@@ -1,13 +1,16 @@
 package ir.ArkByte.hamyar.payment.gateway;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Map;
 
-import ir.ArkByte.hamyar.common.exception.IntegrationUnavailableException;
+
 import ir.ArkByte.hamyar.payment.domain.Payment;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -86,8 +89,22 @@ public class MockPaymentGateway implements PaymentGateway {
                 approved ? "Mock gateway verified the payment." : "Mock gateway reported failure.");
     }
 
+
     @Override
-    public void refund(Payment payment) {
-        throw new IntegrationUnavailableException("Refunds are not supported by the mock payment gateway");
+    public RefundResult refund(Payment payment, BigDecimal amount, String idempotencyKey) {
+        if (amount == null || amount.signum() <= 0 || idempotencyKey == null || idempotencyKey.isBlank()) {
+            return new RefundResult(false, null, "INVALID_REQUEST",
+                    "Mock refund requires a positive amount and idempotency key.", true);
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(idempotencyKey.getBytes(StandardCharsets.UTF_8));
+            String reference = "MOCK-REFUND-" + payment.getId() + "-"
+                    + HexFormat.of().formatHex(digest, 0, 8);
+            return new RefundResult(true, reference, null,
+                    "Simulated refund confirmed by Mock gateway; no money was transferred.", true);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 }

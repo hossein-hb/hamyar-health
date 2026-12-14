@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -18,11 +19,24 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
+import jakarta.persistence.EntityManager;
+import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.payment.domain.Payment;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
+import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
+import ir.ArkByte.hamyar.payment.api.dto.PaymentResponse;
+import ir.ArkByte.hamyar.appointment.domain.Appointment;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.payment.domain.PaymentLog;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
+import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.payment.service.AppointmentAllocationService;
+import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
+import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.payment.gateway.PaymentGateway;
 import ir.ArkByte.hamyar.payment.gateway.PaymentInitResult;
 import ir.ArkByte.hamyar.payment.gateway.PaymentVerifyResult;
@@ -30,7 +44,6 @@ import ir.ArkByte.hamyar.payment.mapper.PaymentMapper;
 import ir.ArkByte.hamyar.payment.repository.PaymentLogRepository;
 import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.PaymentService;
-import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
@@ -54,6 +67,11 @@ class PaymentServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private WalletService walletService;
     @Mock private PaymentGateway gateway;
+    @Mock private AppointmentRepository appointmentRepository;
+    @Mock private CommissionPolicyService commissionPolicyService;
+    @Mock private AppointmentAllocationService appointmentAllocationService;
+    @Mock private CancellationFinancialService cancellationFinancialService;
+    @Mock private EntityManager entityManager;
 
     private PaymentService paymentService;
     private User user;
@@ -63,7 +81,8 @@ class PaymentServiceTest {
     void setUp() {
         paymentService = new PaymentService(paymentRepository, logRepository, userRepository,
                 walletService, new PaymentMapper(), gateway,
-                Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC));
+                Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), appointmentRepository,
+                commissionPolicyService, appointmentAllocationService, cancellationFinancialService, entityManager);
         user = TestFixtures.user(USER_ID, RoleName.PATIENT);
         payment = new Payment(user, new BigDecimal("50000.00"), "Wallet top-up", "MOCK");
         TestFixtures.setField(payment, "id", PAYMENT_ID);
@@ -72,6 +91,8 @@ class PaymentServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(paymentRepository.save(any(Payment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(paymentRepository.findForCallbackById(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        lenient().when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
     }
 
     @Test
@@ -93,6 +114,20 @@ class PaymentServiceTest {
         assertEquals(0, response.amount().compareTo(new BigDecimal("50000.00")));
         assertEquals("IRT", response.currency());
         verify(logRepository).save(any(PaymentLog.class));
+    }
+
+    @Test
+    @DisplayName("only patients may initiate wallet top-ups")
+    void nonPatientsCannotInitiateWalletTopUps() {
+        for (RoleName role : new RoleName[] {RoleName.DOCTOR, RoleName.ADMIN}) {
+            when(userRepository.findById(USER_ID)).thenReturn(Optional.of(TestFixtures.user(USER_ID, role)));
+
+            assertThrows(ForbiddenOperationException.class,
+                    () -> paymentService.initiate(USER_ID, new BigDecimal("50000.00"), "Top-up"));
+        }
+
+        verify(paymentRepository, never()).saveAndFlush(any(Payment.class));
+        verify(gateway, never()).initiate(any(Payment.class));
     }
 
     @Test
@@ -130,6 +165,201 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("appointment initiation uses the immutable appointment price and configured commission")
+    void appointmentInitiationSnapshotsPriceAndAllocation() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        var slot = TestFixtures.slot(40L, doctor);
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor, slot, null);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(false);
+        when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        when(gateway.gatewayName()).thenReturn("MOCK");
+        when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
+            Payment created = invocation.getArgument(0);
+            TestFixtures.setField(created, "id", PAYMENT_ID);
+            return created;
+        });
+        when(gateway.initiate(any(Payment.class)))
+                .thenReturn(new PaymentInitResult(AUTHORITY, null, "https://mock.invalid/pay"));
+
+        paymentService.initiateAppointment(USER_ID, 50L);
+
+        var captor = forClass(Payment.class);
+        verify(paymentRepository).saveAndFlush(captor.capture());
+        Payment created = captor.getValue();
+        assertEquals(PaymentPurpose.APPOINTMENT, created.getPurpose());
+        assertEquals(0, created.getAmount().compareTo(new BigDecimal("500000.00")));
+        assertEquals(0, created.getDoctorAllocationAmount().compareTo(new BigDecimal("450000.00")));
+        assertEquals(0, created.getHamyarCommissionAmount().compareTo(new BigDecimal("50000.00")));
+        assertEquals(50L, created.getAppointment().getId());
+    }
+
+    @Test
+    @DisplayName("wallet appointment payment debits the snapshot price and allocates the configured split")
+    void walletAppointmentPaymentUsesTheInternalWalletAndExistingAllocationFlow() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
+        when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
+            Payment created = invocation.getArgument(0);
+            TestFixtures.setField(created, "id", PAYMENT_ID);
+            return created;
+        });
+
+        PaymentResponse response = paymentService.payAppointmentFromWallet(USER_ID, 50L);
+
+        assertEquals(PaymentStatus.APPROVED, response.status());
+        assertEquals(PaymentPurpose.APPOINTMENT, response.purpose());
+        assertEquals(ir.ArkByte.hamyar.payment.domain.PaymentFundingSource.WALLET,
+                response.fundingSource());
+        var captor = forClass(Payment.class);
+        verify(paymentRepository).saveAndFlush(captor.capture());
+        Payment created = captor.getValue();
+        assertEquals(new BigDecimal("500000.00"), created.getCapturedAmount());
+        assertEquals(new BigDecimal("450000.00"), created.getDoctorAllocationAmount());
+        assertEquals(new BigDecimal("50000.00"), created.getHamyarCommissionAmount());
+        verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
+                "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
+        verify(appointmentAllocationService).allocate(created);
+        verify(gateway, never()).initiate(any());
+        verify(walletService, never()).credit(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("wallet appointment payment fails before allocation when the wallet lacks funds")
+    void walletAppointmentPaymentRollsBackOnInsufficientBalance() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
+        when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
+            Payment created = invocation.getArgument(0);
+            TestFixtures.setField(created, "id", PAYMENT_ID);
+            return created;
+        });
+        doThrow(new BusinessRuleViolationException("insufficient wallet balance"))
+                .when(walletService).debit(eq(USER_ID), eq(new BigDecimal("500000.00")),
+                        eq("APPOINTMENT_PAYMENT"), eq(PAYMENT_ID), any());
+
+        assertThrows(BusinessRuleViolationException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(gateway, never()).initiate(any());
+    }
+
+    @Test
+    @DisplayName("wallet appointment payment hides another patient's appointment")
+    void walletAppointmentPaymentChecksOwnershipInService() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
+        verify(paymentRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("wallet appointment payment rejects an existing payment attempt")
+    void walletAppointmentPaymentCannotDuplicateAnExistingAttempt() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of(payment));
+
+        assertThrows(ConflictException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
+        verify(appointmentAllocationService, never()).allocate(any());
+    }
+
+    @Test
+    @DisplayName("appointment payment remains disabled without an active commission policy")
+    void appointmentInitiationRequiresConfiguredPolicy() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(false);
+        when(commissionPolicyService.activePolicy()).thenReturn(Optional.empty());
+
+        assertThrows(BusinessRuleViolationException.class,
+                () -> paymentService.initiateAppointment(USER_ID, 50L));
+        verify(gateway, never()).initiate(any());
+        verify(paymentRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("verified appointment payment posts internal allocations and never credits the patient wallet")
+    void successfulAppointmentCallbackUsesSeparateLedgers() {
+        User doctorUser = TestFixtures.user(20L, RoleName.DOCTOR);
+        Doctor doctor = TestFixtures.doctor(30L, doctorUser, TestFixtures.specialty(1, "Cardiology"));
+        var slot = TestFixtures.slot(40L, doctor);
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor, slot, null);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        Payment appointmentPayment = new Payment(user, new BigDecimal("500000.00"),
+                "Appointment", "MOCK", appointment, doctor, policy, new BigDecimal("10.00"),
+                new BigDecimal("450000.00"), new BigDecimal("50000.00"));
+        TestFixtures.setField(appointmentPayment, "id", PAYMENT_ID);
+        appointmentPayment.applyGatewayInit(AUTHORITY, null, "/payments/callback");
+        when(paymentRepository.findForCallbackById(PAYMENT_ID)).thenReturn(Optional.of(appointmentPayment));
+        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(appointmentPayment));
+        when(appointmentRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(appointment));
+        when(gateway.verify(eq(appointmentPayment), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, "mock-ref", "Verified"));
+
+        var result = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(result.accepted());
+        assertEquals(PaymentPurpose.APPOINTMENT, appointmentPayment.getPurpose());
+        verify(appointmentAllocationService).allocate(appointmentPayment);
+        verify(walletService, never()).credit(any(), any(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("failed callback rejects payment without crediting the wallet")
     void failedCallbackDoesNotCredit() {
         when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
@@ -138,8 +368,11 @@ class PaymentServiceTest {
 
         var result = paymentService.processCallback(PAYMENT_ID,
                 java.util.Map.of("authority", AUTHORITY, "success", "false"));
+        var duplicate = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "false"));
 
         assertTrue(result.accepted());
+        assertTrue(duplicate.accepted());
         assertEquals(PaymentStatus.REJECTED, payment.getStatus());
         verify(walletService, never()).credit(any(), any(), any(), any(), any());
         verify(logRepository, org.mockito.Mockito.times(3)).save(any(PaymentLog.class));
@@ -148,7 +381,6 @@ class PaymentServiceTest {
     @Test
     @DisplayName("an invalid authority cannot approve a pending payment")
     void invalidAuthorityCannotApprove() {
-        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
         when(gateway.verify(eq(payment), anyMap()))
                 .thenReturn(new PaymentVerifyResult(false, true, null, "Invalid authority"));
 
@@ -164,7 +396,6 @@ class PaymentServiceTest {
     @Test
     @DisplayName("malformed callback outcome cannot reject or credit a pending payment")
     void malformedCallbackOutcomeDoesNotChangePayment() {
-        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
         when(gateway.verify(eq(payment), anyMap()))
                 .thenReturn(new PaymentVerifyResult(false, false, null, "Invalid payment result"));
 
@@ -198,6 +429,68 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("a verified capture after expiry is processed exactly once")
+    void verifiedCaptureAfterExpiryIsHonored() {
+        payment.expire();
+        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        when(gateway.verify(eq(payment), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, "late-capture", "Verified"));
+
+        var result = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(result.accepted());
+        assertEquals(PaymentStatus.APPROVED, payment.getStatus());
+        assertEquals(0, payment.getCapturedAmount().compareTo(new BigDecimal("50000.00")));
+        verify(walletService).credit(USER_ID, new BigDecimal("50000.00"), "PAYMENT", PAYMENT_ID,
+                "Wallet credit from approved payment " + PAYMENT_ID);
+    }
+
+    @Test
+    @DisplayName("a confirmed capture can recover a locally rejected payment")
+    void confirmedCaptureAfterRejectionIsNotDiscarded() {
+        payment.reject("local verification attempt failed");
+        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        when(gateway.verify(eq(payment), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, "late-capture", "Verified"));
+
+        var result = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(result.accepted());
+        assertEquals(PaymentStatus.APPROVED, payment.getStatus());
+        verify(walletService).credit(USER_ID, new BigDecimal("50000.00"), "PAYMENT", PAYMENT_ID,
+                "Wallet credit from approved payment " + PAYMENT_ID);
+    }
+
+    @Test
+    @DisplayName("duplicate callback after full refund is acknowledged without re-credit")
+    void duplicateCallbackAfterRefundDoesNotReprocessCapture() {
+        payment.approve(null, "captured", TestFixtures.NOW);
+        payment.reserveRefund(new BigDecimal("50000.00"));
+        payment.completeRefund(new BigDecimal("50000.00"));
+        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        when(gateway.verify(eq(payment), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, "captured", "Verified"));
+
+        var result = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(result.accepted());
+        assertEquals(PaymentStatus.REFUNDED, payment.getStatus());
+        verify(logRepository, never()).save(any(PaymentLog.class));
+        verify(walletService, never()).credit(any(), any(), any(), any(), any());
+        verify(appointmentAllocationService, never()).allocate(any());
+    }
+
+    @Test
+    @DisplayName("refund capacity is zero until a full capture is recorded")
+    void pendingPaymentCannotReserveRefund() {
+        assertThrows(IllegalArgumentException.class,
+                () -> payment.reserveRefund(new BigDecimal("1.00")));
+    }
+
+    @Test
     @DisplayName("manual approval requires an administrator and pending state")
     void manualApprovalRejectsTerminalState() {
         payment.reject("previously rejected");
@@ -210,20 +503,17 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("manual admin approval credits and records the approving admin")
-    void manualApprovalCreditsWallet() {
+    @DisplayName("admin cannot manually approve or credit a wallet top-up")
+    void manualApprovalRejectsWalletTopUpWithoutCaptureOrCredit() {
         when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
-        User admin = TestFixtures.user(99L, RoleName.ADMIN);
-        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(99L)).thenReturn(Optional.of(TestFixtures.user(99L, RoleName.ADMIN)));
 
-        var response = paymentService.approveManually(PAYMENT_ID, 99L);
+        assertThrows(ConflictException.class, () -> paymentService.approveManually(PAYMENT_ID, 99L));
 
-        assertEquals(PaymentStatus.APPROVED, response.status());
-        assertEquals(99L, response.approvedByUserId());
-        assertThrows(ConflictException.class,
-                () -> paymentService.approveManually(PAYMENT_ID, 99L));
-        verify(walletService).credit(USER_ID, new BigDecimal("50000.00"), "PAYMENT", PAYMENT_ID,
-                "Wallet credit from approved payment " + PAYMENT_ID);
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        assertEquals(0, payment.getCapturedAmount().compareTo(BigDecimal.ZERO));
+        verify(walletService, never()).credit(any(), any(), any(), any(), any());
+        verify(paymentRepository, never()).save(payment);
     }
 
     @Test
@@ -264,22 +554,23 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("wallet credit failure propagates so the enclosing approval transaction can roll back")
-    void walletCreditFailurePropagatesFromApproval() {
-        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
-        when(userRepository.findById(99L)).thenReturn(Optional.of(TestFixtures.user(99L, RoleName.ADMIN)));
+    @DisplayName("wallet credit failure propagates from the verified callback transaction")
+    void walletCreditFailurePropagatesFromVerifiedCallback() {
+        when(gateway.verify(eq(payment), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, "gateway-ref", "Verified"));
         doThrow(new IllegalStateException("ledger insert failed")).when(walletService)
                 .credit(USER_ID, new BigDecimal("50000.00"), "PAYMENT", PAYMENT_ID,
                         "Wallet credit from approved payment " + PAYMENT_ID);
 
         assertThrows(IllegalStateException.class,
-                () -> paymentService.approveManually(PAYMENT_ID, 99L));
+                () -> paymentService.processCallback(PAYMENT_ID,
+                        java.util.Map.of("authority", AUTHORITY, "success", "true")));
     }
 
     @Test
     @DisplayName("unknown callback references return the same generic acknowledgement")
     void unknownCallbackDoesNotRevealPaymentExistence() {
-        when(paymentRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
+        when(paymentRepository.findForCallbackById(999L)).thenReturn(Optional.empty());
 
         var result = paymentService.processCallback(999L,
                 java.util.Map.of("authority", "anything", "success", "true"));

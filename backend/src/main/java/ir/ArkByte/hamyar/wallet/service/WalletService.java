@@ -77,6 +77,12 @@ public class WalletService {
                 WalletTransactionType.DEBIT);
     }
 
+    /** Locks the wallet without changing it so callers can follow wallet-before-ledger lock order. */
+    @Transactional
+    public void lockWalletForUpdate(Long userId) {
+        getOrCreateLocked(userId);
+    }
+
     private WalletTransactionResponse apply(Long userId, BigDecimal rawAmount, String referenceType,
                                             Long referenceId, String description,
                                             WalletTransactionType type) {

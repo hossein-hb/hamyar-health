@@ -35,4 +35,29 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     @EntityGraph(attributePaths = {"user", "approvedBy"})
     Optional<Payment> findWithRelationsById(Long id);
+
+    @EntityGraph(attributePaths = {"appointment"})
+    Optional<Payment> findForCallbackById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.appointment.id = :appointmentId and p.purpose = :purpose and p.status in :statuses order by p.createdAt desc")
+    java.util.List<Payment> findAppointmentPaymentsForUpdate(
+            @Param("appointmentId") Long appointmentId,
+            @Param("purpose") ir.ArkByte.hamyar.payment.domain.PaymentPurpose purpose,
+            @Param("statuses") java.util.Collection<PaymentStatus> statuses);
+
+    boolean existsByAppointmentIdAndPurposeAndStatus(
+            Long appointmentId, ir.ArkByte.hamyar.payment.domain.PaymentPurpose purpose,
+            PaymentStatus status);
+
+    boolean existsByAppointmentIdAndPurposeAndStatusIn(
+            Long appointmentId, ir.ArkByte.hamyar.payment.domain.PaymentPurpose purpose,
+            java.util.Collection<PaymentStatus> statuses);
+
+    @Query("select case when count(p) > 0 then true else false end from Payment p "
+            + "where p.appointment.id = :appointmentId and p.purpose = "
+            + "ir.ArkByte.hamyar.payment.domain.PaymentPurpose.APPOINTMENT "
+            + "and p.id <> :paymentId and p.capturedAmount > 0")
+    boolean existsOtherCapturedAppointmentPayment(@Param("appointmentId") Long appointmentId,
+                                                  @Param("paymentId") Long paymentId);
 }

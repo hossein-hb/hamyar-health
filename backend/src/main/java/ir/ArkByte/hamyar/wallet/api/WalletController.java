@@ -33,7 +33,7 @@ import jakarta.validation.Valid;
 @SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/wallet")
-@PreAuthorize("isAuthenticated()")
+@PreAuthorize("hasRole('PATIENT')")
 public class WalletController {
 
     private final WalletService walletService;
@@ -45,7 +45,7 @@ public class WalletController {
     }
 
     @Operation(operationId = "getCurrentWallet", summary = "Get the current user's wallet",
-            description = "Creates a wallet with a zero Toman balance on first access. Requires authentication.")
+            description = "Creates a wallet with a zero Toman balance on first access. PATIENT only.")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "Wallet balance in Toman (IRT)."))
     @GetMapping
     public WalletResponse getWallet(@AuthenticationPrincipal HamyarPrincipal principal) {
@@ -53,7 +53,7 @@ public class WalletController {
     }
 
     @Operation(operationId = "getWalletTransactions", summary = "List wallet ledger entries",
-            description = "Returns this user's wallet history, newest first. Monetary values are in Toman (IRT).")
+            description = "Returns this patient's wallet history, newest first. PATIENT only; monetary values are in Toman (IRT).")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "A page of wallet ledger entries."))
     @GetMapping("/transactions")
     public PageResponse<WalletTransactionResponse> transactions(
@@ -65,7 +65,7 @@ public class WalletController {
     }
 
     @Operation(operationId = "topUpWallet", summary = "Start a wallet top-up",
-            description = "Creates a PENDING payment and returns its simulated gateway URL. Amount is Toman (IRT); 50000.00 means 50,000 Toman.")
+            description = "PATIENT only. Creates a PENDING payment and returns its simulated gateway URL. Amount is Toman (IRT); 50000.00 means 50,000 Toman.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Pending payment and simulated gateway URL."),
             @ApiResponse(responseCode = "422", description = "Amount must be positive and have at most two decimal places.")
