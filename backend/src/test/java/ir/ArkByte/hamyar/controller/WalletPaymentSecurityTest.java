@@ -18,14 +18,17 @@ import java.util.Optional;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.payment.api.AdminPaymentController;
 import ir.ArkByte.hamyar.payment.api.FinancialController;
+import ir.ArkByte.hamyar.payment.api.DoctorWithdrawalController;
 import ir.ArkByte.hamyar.payment.api.PaymentController;
 import ir.ArkByte.hamyar.payment.api.dto.PatientRefundResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentCallbackResponse;
+import ir.ArkByte.hamyar.payment.api.dto.DoctorWithdrawalResponse;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.payment.service.PaymentService;
 import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.payment.service.FinancialQueryService;
 import ir.ArkByte.hamyar.payment.service.RefundQueryService;
+import ir.ArkByte.hamyar.payment.service.DoctorWithdrawalService;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.wallet.api.WalletController;
 import ir.ArkByte.hamyar.wallet.service.WalletService;
@@ -38,7 +41,7 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 
 @WebMvcTest({WalletController.class, PaymentController.class, AdminPaymentController.class,
-        FinancialController.class})
+        FinancialController.class, DoctorWithdrawalController.class})
 class WalletPaymentSecurityTest extends WebMvcTestSupport {
 
     @Autowired private MockMvc mockMvc;
@@ -47,6 +50,52 @@ class WalletPaymentSecurityTest extends WebMvcTestSupport {
     @MockitoBean private RefundQueryService refundQueryService;
     @MockitoBean private CommissionPolicyService commissionPolicyService;
     @MockitoBean private FinancialQueryService financialQueryService;
+    @MockitoBean private DoctorWithdrawalService doctorWithdrawalService;
+
+    @Test
+    void doctorCanCreateAndReadOnlyOwnWithdrawalEndpoints() throws Exception {
+        var response = new DoctorWithdrawalResponse(31L, new java.math.BigDecimal("25.00"),
+                "COMPLETED", "IRT", "SIMULATED", "************1234",
+                "IR" + "*".repeat(20) + "5678", new java.math.BigDecimal("75.00"),
+                java.math.BigDecimal.ZERO, NOW, NOW);
+        when(doctorWithdrawalService.create(eq(USER_ID), eq("withdraw-key"), any()))
+                .thenReturn(response);
+        when(doctorWithdrawalService.get(USER_ID, 31L)).thenReturn(response);
+
+        mockMvc.perform(post("/doctors/me/withdrawals").with(as(RoleName.DOCTOR))
+                        .header("Idempotency-Key", "withdraw-key")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":25.00,\"cardNumber\":\"6037991234567897\","
+                                + "\"iban\":\"IR001234567890123456789012\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.maskedCardNumber").value("************1234"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.maskedIban").value("IR********************5678"));
+        mockMvc.perform(get("/doctors/me/withdrawals/31").with(as(RoleName.DOCTOR)))
+                .andExpect(status().isOk());
+
+        verify(doctorWithdrawalService).create(eq(USER_ID), eq("withdraw-key"), any());
+        verify(doctorWithdrawalService).get(USER_ID, 31L);
+    }
+
+    @Test
+    void patientAndAdminCannotAccessDoctorWithdrawals() throws Exception {
+        mockMvc.perform(get("/doctors/me/withdrawals"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/doctors/me/withdrawals").with(as(RoleName.PATIENT)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/doctors/me/withdrawals").with(as(RoleName.PATIENT))
+                        .header("Idempotency-Key", "withdraw-key")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":25.00,\"cardNumber\":\"6037991234567897\","
+                                + "\"iban\":\"IR001234567890123456789012\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/doctors/me/withdrawals").with(as(RoleName.ADMIN)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(doctorWithdrawalService);
+    }
 
     @Test
     void callbackIsPublicButReturnsOnlyGenericAcknowledgement() throws Exception {

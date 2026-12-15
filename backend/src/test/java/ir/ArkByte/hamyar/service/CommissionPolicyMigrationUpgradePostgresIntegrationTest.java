@@ -58,6 +58,7 @@ class CommissionPolicyMigrationUpgradePostgresIntegrationTest {
             Flyway latest = Flyway.configure()
                     .dataSource(databaseUrl, username, password)
                     .locations("classpath:db/migration")
+                    .target(MigrationVersion.fromVersion("34"))
                     .load();
             latest.migrate();
             latest.validate();

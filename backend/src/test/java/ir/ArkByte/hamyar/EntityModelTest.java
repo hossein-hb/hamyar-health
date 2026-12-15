@@ -53,6 +53,7 @@ class EntityModelTest {
             "payment_allocations",
             "doctor_financial_accounts",
             "doctor_financial_transactions",
+            "doctor_withdrawals",
             "platform_financial_accounts",
             "platform_financial_transactions",
             "cancellation_policies",
@@ -79,9 +80,9 @@ class EntityModelTest {
             tables.add(table.name());
         }
 
-        // Existing entities plus appointment finance and JaaS webhook/participant persistence.
-        assertEquals(39, entityClasses.size(), "expected exactly 39 @Entity classes, found: " + entityClasses);
+        // Existing entities plus appointment finance, doctor withdrawals, and JaaS persistence.
+        assertEquals(40, entityClasses.size(), "expected exactly 40 @Entity classes, found: " + entityClasses);
         assertEquals(new TreeSet<>(EXPECTED_TABLES), tables);
-        assertEquals(39, new HashSet<>(tables).size(), "duplicate @Table names found");
+        assertEquals(40, new HashSet<>(tables).size(), "duplicate @Table names found");
     }
 }

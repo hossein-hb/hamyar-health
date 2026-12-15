@@ -50,6 +50,7 @@ import ir.ArkByte.hamyar.auth.otp.OtpScope;
 import ir.ArkByte.hamyar.auth.otp.OtpService;
 import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.auth.service.AuthService;
+import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
@@ -66,6 +67,7 @@ import ir.ArkByte.hamyar.payment.domain.CancellationPolicyRule;
 import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
 import ir.ArkByte.hamyar.payment.domain.DoctorFinancialAccount;
 import ir.ArkByte.hamyar.payment.domain.DoctorFinancialTransaction;
+import ir.ArkByte.hamyar.payment.api.dto.DoctorWithdrawalRequest;
 import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.domain.PaymentAllocationType;
 import ir.ArkByte.hamyar.payment.domain.PaymentFundingSource;
@@ -90,7 +92,10 @@ import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.repository.PlatformFinancialAccountRepository;
 import ir.ArkByte.hamyar.payment.repository.PlatformFinancialTransactionRepository;
 import ir.ArkByte.hamyar.payment.repository.RefundTransactionRepository;
+import ir.ArkByte.hamyar.payment.service.CancellationFinancialLedgerService;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
+
+import ir.ArkByte.hamyar.payment.service.DoctorWithdrawalService;
 import ir.ArkByte.hamyar.payment.service.PaymentService;
 import ir.ArkByte.hamyar.payment.service.RefundClaimService;
 import ir.ArkByte.hamyar.payment.service.RefundCompletionService;
@@ -168,6 +173,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Autowired private PaymentService paymentService;
     @Autowired private WalletService walletService;
     @Autowired private CancellationFinancialService cancellationFinancialService;
+    @Autowired private CancellationFinancialLedgerService cancellationFinancialLedgerService;
+    @Autowired private DoctorWithdrawalService doctorWithdrawalService;
     @Autowired private RefundClaimService refundClaimService;
     @Autowired private RefundCompletionService refundCompletionService;
     @Autowired private RefundOutboxWorker refundOutboxWorker;
@@ -858,6 +865,12 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 paymentId, doctorAllocationId));
         assertMoney("100000.00", scalarMoney("select amount from doctor_financial_transactions where payment_id=? and transaction_type='DEBT_REPAID' and source_allocation_id=?",
                 paymentId, doctorAllocationId));
+        assertMoney("350000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", doctorAllocationId));
+        assertMoney("0.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", doctorAllocationId));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where source_allocation_id=? "
+                + "and transaction_type='DEBT_REPAID'", doctorAllocationId));
 
         cancelAsSystem(fixture);
 
@@ -880,6 +893,251 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertEquals(2L, scalar("select count(*) from payment_allocations where payment_id=?", paymentId));
         assertEquals(1L, scalar("select count(*) from wallet_transactions where reference_type='APPOINTMENT_REFUND' and reference_id=(select id from refund_transactions where payment_id=?) and type='CREDIT'",
                 paymentId));
+    }
+
+    @Test
+    @DisplayName("appointment earning smaller than debt is applied entirely to debt")
+    void earningSmallerThanDebtLeavesNoAvailableBalanceAndOnlyOneRecovery() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("500000.00"));
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
+
+        Long paymentId = paymentId(fixture);
+        Long allocationId = allocationId(paymentId, "DOCTOR_EARNING");
+        assertMoney("0.00", doctorBalance(fixture));
+        assertMoney("50000.00", doctorDebt(fixture));
+        assertMoney("450000.00", scalarMoney("select amount from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
+        assertMoney("0.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
+        assertMoney("50000.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
+        assertMoney(fixture.platformOpeningBalance().add(PRICE).toPlainString(), platformBalance());
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where source_allocation_id=? "
+                + "and transaction_type='DEBT_REPAID'", allocationId));
+
+        assertThrows(ConflictException.class, () -> paymentService.payAppointmentFromWallet(
+                fixture.patient().getId(), fixture.appointment().getId()));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where source_allocation_id=? "
+                + "and transaction_type='DEBT_REPAID'", allocationId));
+    }
+
+    @Test
+    @DisplayName("appointment earning exactly equal to debt clears debt without available credit")
+    void earningExactlyEqualToDebtClearsItWithoutIncreasingAvailableBalance() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("450000.00"));
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
+
+        Long paymentId = paymentId(fixture);
+        Long allocationId = allocationId(paymentId, "DOCTOR_EARNING");
+        assertMoney("0.00", doctorBalance(fixture));
+        assertMoney("0.00", doctorDebt(fixture));
+        assertMoney("450000.00", scalarMoney("select amount from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
+        assertMoney("0.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where payment_id=? and transaction_type='APPOINTMENT_EARNING'", paymentId));
+        assertMoney("0.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
+                + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
+        assertMoney(fixture.platformOpeningBalance().add(PRICE).toPlainString(), platformBalance());
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where source_allocation_id=? "
+                + "and transaction_type='DEBT_REPAID'", allocationId));
+    }
+
+    @Test
+    @DisplayName("withdrawal serialized before appointment income uses the pre-income debt limit")
+    void withdrawalBeforeIncomeCannotSpendFutureDebtRecovery() throws Exception {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("100000.00"));
+
+        OrderedRace race = runOrderedTransactions(
+                () -> assertThrows(BusinessRuleViolationException.class, () -> doctorWithdrawalService.create(
+                        fixture.doctor().getUser().getId(), "income-race-before",
+                        new DoctorWithdrawalRequest(new BigDecimal("100000.00"),
+                                validWithdrawalCard(), validWithdrawalIban()))),
+                () -> paymentService.payAppointmentFromWallet(
+                        fixture.patient().getId(), fixture.appointment().getId()));
+
+        assertEquals(2, Set.of(race.firstPid(), race.secondPid()).size());
+        assertNotEquals(race.firstTransactionId(), race.secondTransactionId());
+        assertFalse(race.first().succeeded(), "rejected pre-income withdrawal transaction must roll back");
+        assertTrue(race.second().succeeded(), race.second().toString());
+        assertMoney("350000.00", doctorBalance(fixture));
+        assertMoney("0.00", doctorDebt(fixture));
+        assertEquals(0L, scalar("select count(*) from doctor_withdrawals where doctor_id=?",
+                fixture.doctor().getId()));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
+                + "and transaction_type='DEBT_REPAID'", fixture.appointment().getId()));
+        assertMoney("100000.00", scalarMoney("select amount from doctor_financial_transactions "
+                + "where appointment_id=? and transaction_type='DEBT_REPAID'", fixture.appointment().getId()));
+        assertMoney("350000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where appointment_id=? and transaction_type='APPOINTMENT_EARNING'", fixture.appointment().getId()));
+    }
+
+    @Test
+    @DisplayName("withdrawal serialized after appointment income uses the post-recovery balance")
+    void withdrawalAfterIncomeUsesPostRecoveryBalance() throws Exception {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("100000.00"));
+
+        OrderedRace race = runOrderedTransactions(
+                () -> paymentService.payAppointmentFromWallet(
+                        fixture.patient().getId(), fixture.appointment().getId()),
+                () -> doctorWithdrawalService.create(fixture.doctor().getUser().getId(), "income-race-after",
+                        new DoctorWithdrawalRequest(new BigDecimal("100000.00"),
+                                validWithdrawalCard(), validWithdrawalIban())));
+
+        assertEquals(2, Set.of(race.firstPid(), race.secondPid()).size());
+        assertNotEquals(race.firstTransactionId(), race.secondTransactionId());
+        assertTrue(race.first().succeeded(), race.first().toString());
+        assertTrue(race.second().succeeded(), race.second().toString());
+        assertMoney("250000.00", doctorBalance(fixture));
+        assertMoney("0.00", doctorDebt(fixture));
+        assertEquals(1L, scalar("select count(*) from doctor_withdrawals where doctor_id=?",
+                fixture.doctor().getId()));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
+                + "and transaction_type='DEBT_REPAID'", fixture.appointment().getId()));
+        assertMoney("250000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where transaction_type='WITHDRAWAL' and account_id=(select id from doctor_financial_accounts "
+                + "where doctor_id=?)", fixture.doctor().getId()));
+    }
+
+    @Test
+    @DisplayName("withdrawal before refund reversal is followed by exact debt restoration")
+    void withdrawalBeforeRefundReversalSerializesAndRestoresDebt() throws Exception {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("100000.00"));
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
+
+        OrderedRace race = runOrderedTransactions(
+                () -> doctorWithdrawalService.create(fixture.doctor().getUser().getId(), "reversal-race-before",
+                        new DoctorWithdrawalRequest(new BigDecimal("100000.00"),
+                                validWithdrawalCard(), validWithdrawalIban())),
+                () -> cancelAsSystem(fixture));
+
+        assertEquals(2, Set.of(race.firstPid(), race.secondPid()).size());
+        assertNotEquals(race.firstTransactionId(), race.secondTransactionId());
+        assertTrue(race.first().succeeded(), race.first().toString());
+        assertTrue(race.second().succeeded(), race.second().toString());
+        assertMoney("0.00", doctorBalance(fixture));
+        assertMoney("200000.00", doctorDebt(fixture));
+        assertMoney(fixture.platformOpeningBalance().toPlainString(), platformBalance());
+        assertMoney("250000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where transaction_type='WITHDRAWAL' and account_id=(select id from doctor_financial_accounts "
+                + "where doctor_id=?)", fixture.doctor().getId()));
+        assertMoney("200000.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
+                + "where transaction_type='EARNING_REVERSAL' and payment_id=?", paymentId(fixture)));
+        assertMoney("200000.00", scalarMoney("select amount from doctor_financial_transactions "
+                + "where transaction_type='DEBT_CREATED' and reference_type='REFUND' and payment_id=?",
+                paymentId(fixture)));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+                + "and transaction_type='COMMISSION_REVERSAL'", paymentId(fixture)));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+                + "and transaction_type='REFUND_REVERSAL'", paymentId(fixture)));
+    }
+
+    @Test
+    @DisplayName("refund reversal before withdrawal reserves restored debt")
+    void refundReversalBeforeWithdrawalRejectsDebtReservedFunds() throws Exception {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("100000.00"));
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
+
+        OrderedRace race = runOrderedTransactions(
+                () -> cancelAsSystem(fixture),
+                () -> assertThrows(BusinessRuleViolationException.class, () -> doctorWithdrawalService.create(
+                        fixture.doctor().getUser().getId(), "reversal-race-after",
+                        new DoctorWithdrawalRequest(new BigDecimal("100000.00"),
+                                validWithdrawalCard(), validWithdrawalIban()))));
+
+        assertEquals(2, Set.of(race.firstPid(), race.secondPid()).size());
+        assertNotEquals(race.firstTransactionId(), race.secondTransactionId());
+        assertTrue(race.first().succeeded(), race.first().toString());
+        assertFalse(race.second().succeeded(), "post-reversal withdrawal must roll back");
+        assertMoney("0.00", doctorBalance(fixture));
+        assertMoney("100000.00", doctorDebt(fixture));
+        assertMoney(fixture.platformOpeningBalance().toPlainString(), platformBalance());
+        assertEquals(0L, scalar("select count(*) from doctor_withdrawals where doctor_id=?",
+                fixture.doctor().getId()));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? "
+                + "and transaction_type='EARNING_REVERSAL'", paymentId(fixture)));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+                + "and transaction_type='COMMISSION_REVERSAL'", paymentId(fixture)));
+    }
+
+    @Test
+    @DisplayName("reversal after a valid withdrawal debits remaining proceeds and restores debt once")
+    void reversalAfterPartialSpendingCreatesOnlyTheUncoveredDebt() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("100000.00"));
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
+        doctorWithdrawalService.create(fixture.doctor().getUser().getId(), "partial-spend-before-refund",
+                new DoctorWithdrawalRequest(new BigDecimal("100000.00"),
+                        validWithdrawalCard(), validWithdrawalIban()));
+
+        cancelAsSystem(fixture);
+        Long paymentId = paymentId(fixture);
+        Long refundId = scalar("select id from refund_transactions where payment_id=?", paymentId);
+        Payment payment = payments.findById(paymentId).orElseThrow();
+        var cancellation = cancellations.findByAppointmentId(fixture.appointment().getId()).orElseThrow();
+        cancellationFinancialLedgerService.finalizeRefund(payment, cancellation, refundId);
+
+        assertMoney("0.00", doctorBalance(fixture));
+        assertMoney("200000.00", doctorDebt(fixture));
+        assertMoney("250000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where transaction_type='WITHDRAWAL' and account_id=(select id from doctor_financial_accounts "
+                + "where doctor_id=?)", fixture.doctor().getId()));
+        assertMoney("0.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+                + "where payment_id=? and transaction_type='EARNING_REVERSAL'", paymentId));
+        assertMoney("200000.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
+                + "where payment_id=? and transaction_type='EARNING_REVERSAL'", paymentId));
+        assertMoney("200000.00", scalarMoney("select amount from doctor_financial_transactions "
+                + "where payment_id=? and transaction_type='DEBT_CREATED' and reference_type='REFUND'", paymentId));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? "
+                + "and transaction_type='EARNING_REVERSAL'", paymentId));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? "
+                + "and transaction_type='DEBT_REPAID'", paymentId));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+                + "and transaction_type='COMMISSION_REVERSAL'", paymentId));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+                + "and transaction_type='REFUND_REVERSAL'", paymentId));
+        assertMoney(fixture.platformOpeningBalance().toPlainString(), platformBalance());
+    }
+
+    @Test
+    @DisplayName("a failed refund reversal rolls back wallet, payment, doctor, and platform mutations")
+    void failedReversalLedgerInsertRollsBackAllFinancialEffects() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        setOpeningDebt(fixture, new BigDecimal("100000.00"));
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
+        Long paymentId = paymentId(fixture);
+        jdbc.execute("CREATE OR REPLACE FUNCTION test_reject_earning_reversal() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN IF NEW.transaction_type='EARNING_REVERSAL' THEN "
+                + "RAISE EXCEPTION 'injected reversal ledger failure'; END IF; RETURN NEW; END; $$");
+        jdbc.execute("CREATE TRIGGER test_reject_earning_reversal BEFORE INSERT ON doctor_financial_transactions "
+                + "FOR EACH ROW EXECUTE FUNCTION test_reject_earning_reversal()");
+
+        try {
+            assertThrows(RuntimeException.class, () -> cancelAsSystem(fixture));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_reject_earning_reversal ON doctor_financial_transactions");
+            jdbc.execute("DROP FUNCTION IF EXISTS test_reject_earning_reversal()");
+        }
+
+        assertMoney("350000.00", doctorBalance(fixture));
+        assertMoney("0.00", doctorDebt(fixture));
+        assertMoney("500000.00", walletBalance(fixture));
+        assertMoney("0.00", scalarMoney("select amount_refunded from payments where id=?", paymentId));
+        assertMoney("0.00", scalarMoney("select refund_reserved_amount from payments where id=?", paymentId));
+        assertEquals("APPROVED", scalarString("select status from payments where id=?", paymentId));
+        assertEquals(0L, scalar("select count(*) from appointment_cancellations where appointment_id=?",
+                fixture.appointment().getId()));
+        assertEquals(0L, scalar("select count(*) from doctor_financial_transactions where payment_id=? "
+                + "and transaction_type='EARNING_REVERSAL'", paymentId));
+        assertEquals(0L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+                + "and transaction_type='COMMISSION_REVERSAL'", paymentId));
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("150000.00")).toPlainString(),
+                platformBalance());
     }
 
     @Test
@@ -1292,6 +1550,112 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 + "and reference_id=?", paymentId));
     }
 
+    private OrderedRace runOrderedTransactions(Runnable firstOperation, Runnable secondOperation)
+            throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch firstHoldingLocks = new CountDownLatch(1);
+        CountDownLatch secondStarted = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        AtomicInteger firstPid = new AtomicInteger(-1);
+        AtomicInteger secondPid = new AtomicInteger(-1);
+        AtomicLong firstTransactionId = new AtomicLong(-1);
+        AtomicLong secondTransactionId = new AtomicLong(-1);
+        Future<Outcome> first = null;
+        Future<Outcome> second = null;
+        try {
+            first = executor.submit(() -> {
+                try {
+                    new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                        firstPid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                        firstTransactionId.set(jdbc.queryForObject("select txid_current()", Long.class));
+                        try {
+                            firstOperation.run();
+                        } finally {
+                            firstHoldingLocks.countDown();
+                        }
+                        await(releaseFirst);
+                    });
+                    return new Outcome(true, null);
+                } catch (Throwable failure) {
+                    firstHoldingLocks.countDown();
+                    return new Outcome(false, failure);
+                }
+            });
+            assertTrue(firstHoldingLocks.await(20, TimeUnit.SECONDS),
+                    "first operation did not reach its lock-holding point");
+            second = executor.submit(() -> {
+                try {
+                    return new TransactionTemplate(transactionManager).execute(status -> {
+                        secondPid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                        secondTransactionId.set(jdbc.queryForObject("select txid_current()", Long.class));
+                        secondStarted.countDown();
+                        secondOperation.run();
+                        return new Outcome(true, null);
+                    });
+                } catch (Throwable failure) {
+                    return new Outcome(false, failure);
+                }
+            });
+            assertTrue(secondStarted.await(20, TimeUnit.SECONDS),
+                    "second operation did not start an independent transaction");
+            awaitBlockedOnQuery(secondPid.get(), "doctors");
+            releaseFirst.countDown();
+            Outcome firstOutcome = first.get(45, TimeUnit.SECONDS);
+            Outcome secondOutcome = second.get(45, TimeUnit.SECONDS);
+            return new OrderedRace(firstOutcome, secondOutcome, firstPid.get(), secondPid.get(),
+                    firstTransactionId.get(), secondTransactionId.get());
+        } finally {
+            releaseFirst.countDown();
+            if (first != null && !first.isDone()) {
+                first.cancel(true);
+            }
+            if (second != null && !second.isDone()) {
+                second.cancel(true);
+            }
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS),
+                    "ordered PostgreSQL race workers did not terminate");
+        }
+    }
+
+    private static String validWithdrawalCard() {
+        String prefix = "603799123456789";
+        for (int digit = 0; digit <= 9; digit++) {
+            String candidate = prefix + digit;
+            if (passesWithdrawalLuhn(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Unable to construct a valid test card");
+    }
+
+    private static boolean passesWithdrawalLuhn(String digits) {
+        int sum = 0;
+        boolean doubleDigit = false;
+        for (int index = digits.length() - 1; index >= 0; index--) {
+            int value = digits.charAt(index) - '0';
+            if (doubleDigit) {
+                value *= 2;
+                if (value > 9) {
+                    value -= 9;
+                }
+            }
+            sum += value;
+            doubleDigit = !doubleDigit;
+        }
+        return sum % 10 == 0;
+    }
+
+    private static String validWithdrawalIban() {
+        String body = "1234567890123456789012";
+        String rearranged = body + "182700";
+        int remainder = 0;
+        for (int index = 0; index < rearranged.length(); index++) {
+            remainder = (remainder * 10 + rearranged.charAt(index) - '0') % 97;
+        }
+        return "IR" + String.format("%02d", 98 - remainder) + body;
+    }
+
     private Fixture fixture(BigDecimal price, BigDecimal initialWallet) {
         BigDecimal platformOpeningBalance = platformBalance();
         User admin = saveUser(RoleName.ADMIN, "admin");
@@ -1627,4 +1991,6 @@ class FinancialPostgresConcurrencyIntegrationTest {
     private record Outcome(boolean succeeded, Throwable failure) { }
     private record RaceResult(List<Outcome> outcomes, Set<Integer> connectionIds,
                               Set<Long> transactionIds) { }
+    private record OrderedRace(Outcome first, Outcome second, int firstPid, int secondPid,
+                               long firstTransactionId, long secondTransactionId) { }
 }

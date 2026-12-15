@@ -25,7 +25,7 @@ import org.hibernate.annotations.CreationTimestamp;
 public class DoctorFinancialTransaction {
 
     public enum Type { APPOINTMENT_EARNING, CANCELLATION_COMPENSATION, CANCELLATION_PENALTY,
-        DEBT_CREATED, DEBT_REPAID, EARNING_REVERSAL }
+        DEBT_CREATED, DEBT_REPAID, EARNING_REVERSAL, WITHDRAWAL }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -47,6 +47,10 @@ public class DoctorFinancialTransaction {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "source_allocation_id", updatable = false)
     private PaymentAllocation sourceAllocation;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "withdrawal_id", updatable = false)
+    private DoctorWithdrawal withdrawal;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -88,7 +92,7 @@ public class DoctorFinancialTransaction {
                                       BigDecimal availableBalanceAfter, BigDecimal outstandingDebtAfter,
                                       String referenceType, Long referenceId) {
         this(account, payment, appointment, transactionType, amount, availableBalanceAfter,
-                outstandingDebtAfter, referenceType, referenceId, null);
+                outstandingDebtAfter, referenceType, referenceId, null, null);
     }
 
     public DoctorFinancialTransaction(DoctorFinancialAccount account, Payment payment,
@@ -96,6 +100,23 @@ public class DoctorFinancialTransaction {
                                       BigDecimal availableBalanceAfter, BigDecimal outstandingDebtAfter,
                                       String referenceType, Long referenceId,
                                       PaymentAllocation sourceAllocation) {
+        this(account, payment, appointment, transactionType, amount, availableBalanceAfter,
+                outstandingDebtAfter, referenceType, referenceId, sourceAllocation, null);
+    }
+
+    public DoctorFinancialTransaction(DoctorFinancialAccount account, DoctorWithdrawal withdrawal,
+                                      Type transactionType, BigDecimal amount,
+                                      BigDecimal availableBalanceAfter, BigDecimal outstandingDebtAfter,
+                                      String referenceType, Long referenceId) {
+        this(account, null, null, transactionType, amount, availableBalanceAfter,
+                outstandingDebtAfter, referenceType, referenceId, null, withdrawal);
+    }
+
+    private DoctorFinancialTransaction(DoctorFinancialAccount account, Payment payment,
+                                       Appointment appointment, Type transactionType, BigDecimal amount,
+                                       BigDecimal availableBalanceAfter, BigDecimal outstandingDebtAfter,
+                                       String referenceType, Long referenceId,
+                                       PaymentAllocation sourceAllocation, DoctorWithdrawal withdrawal) {
         this.account = account;
         this.payment = payment;
         this.appointment = appointment;
@@ -106,6 +127,7 @@ public class DoctorFinancialTransaction {
         this.referenceType = referenceType;
         this.referenceId = referenceId;
         this.sourceAllocation = sourceAllocation;
+        this.withdrawal = withdrawal;
     }
 
     public Long getId() { return id; }
@@ -113,6 +135,7 @@ public class DoctorFinancialTransaction {
     public Payment getPayment() { return payment; }
     public Appointment getAppointment() { return appointment; }
     public PaymentAllocation getSourceAllocation() { return sourceAllocation; }
+    public DoctorWithdrawal getWithdrawal() { return withdrawal; }
     public Type getTransactionType() { return transactionType; }
     public BigDecimal getAmount() { return amount; }
     public BigDecimal getAvailableBalanceAfter() { return availableBalanceAfter; }
