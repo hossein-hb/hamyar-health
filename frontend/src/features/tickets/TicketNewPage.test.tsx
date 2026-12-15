@@ -299,6 +299,165 @@ describe('TicketNewPage', () => {
     expect(screen.getByRole('alert').textContent).toContain('اطلاعات ارسالی معتبر نیست');
   });
 
+  it('pages through wallet transactions and selects a record older than the first 100', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/tickets/meta') return meta as never;
+      if (url.startsWith('/wallet/transactions')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const page = Number(params.get('page') || '0');
+        expect(params.get('size')).toBe('20');
+        const id = page === 5 ? 141 : 41 + page;
+        return {
+          content: [{ ...walletTransaction, id, description: `تراکنش صفحه ${page}` }],
+          page,
+          size: 20,
+          totalElements: 141,
+          totalPages: 8
+        } as never;
+      }
+      if (url === '/tickets') {
+        return { id: 901, category: 'WALLET_TRANSACTION', issueType: 'FAILED_WITHDRAWAL' } as never;
+      }
+      return {} as never;
+    });
+    render(<TicketNewPage role="PATIENT" onNavigate={vi.fn()} />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'انتخاب دسته کیف پول و تراکنش‌ها' })
+    );
+    await chooseOption('نوع مشکل', 'برداشت ناموفق');
+    await screen.findByText('صفحه ۱ از ۸');
+
+    for (let next = 2; next <= 6; next += 1) {
+      const nextButton = screen.getByRole('button', { name: 'صفحه بعدی' });
+      await waitFor(() => expect(nextButton.hasAttribute('disabled')).toBe(false));
+      fireEvent.click(nextButton);
+      await screen.findByText(`صفحه ${next.toLocaleString('fa-IR')} از ۸`);
+    }
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/wallet/transactions?page=5&size=20');
+    });
+    await chooseOption('تراکنش کیف پول', /تراکنش #۱۴۱/);
+    await fillText();
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت تیکت' }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/tickets', {
+        method: 'POST',
+        body: expect.objectContaining({ walletTransactionId: 141 })
+      });
+    });
+  });
+
+  it('pages through doctor ledger entries with the server page parameter', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/tickets/meta') return meta as never;
+      if (url.startsWith('/financial/doctor/me/ledger')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const page = Number(params.get('page') || '0');
+        expect(params.get('size')).toBe('20');
+        return {
+          content: [{ ...ledgerEntry, id: page === 6 ? 141 : 61 + page }],
+          page,
+          size: 20,
+          totalElements: 141,
+          totalPages: 8
+        } as never;
+      }
+      if (url === '/tickets') {
+        return { id: 902, category: 'WALLET_TRANSACTION', issueType: 'EARNINGS_NOT_CREDITED' } as never;
+      }
+      return {} as never;
+    });
+    render(<TicketNewPage role="DOCTOR" onNavigate={vi.fn()} />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'انتخاب دسته کیف پول و تراکنش‌ها' })
+    );
+    await chooseOption('نوع مشکل', 'واریز نشدن درآمد جلسه به کیف پول');
+    await screen.findByText('صفحه ۱ از ۸');
+
+    for (let next = 2; next <= 7; next += 1) {
+      const nextButton = screen.getByRole('button', { name: 'صفحه بعدی' });
+      await waitFor(() => expect(nextButton.hasAttribute('disabled')).toBe(false));
+      fireEvent.click(nextButton);
+      await screen.findByText(`صفحه ${next.toLocaleString('fa-IR')} از ۸`);
+    }
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/financial/doctor/me/ledger?page=6&size=20');
+    });
+    await chooseOption('تراکنش مالی پزشک', /تراکنش مالی #۱۴۱/);
+    await fillText();
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت تیکت' }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/tickets', {
+        method: 'POST',
+        body: expect.objectContaining({ doctorFinancialTransactionId: 141 })
+      });
+    });
+  });
+
+  it('pages through appointments and keeps a prefilled appointment that is not on the page', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/tickets/meta') return meta as never;
+      if (url.startsWith('/appointments?')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const page = Number(params.get('page') || '0');
+        expect(params.get('size')).toBe('20');
+        return {
+          content: [{ ...patientAppointment, id: page === 1 ? 640 : 501 }],
+          page,
+          size: 20,
+          totalElements: 40,
+          totalPages: 2
+        } as never;
+      }
+      if (url === '/tickets') {
+        return { id: 903, category: 'APPOINTMENT_SESSION', issueType: 'DOCTOR_NO_SHOW' } as never;
+      }
+      return {} as never;
+    });
+    window.history.replaceState(
+      {},
+      '',
+      '/tickets/new?category=APPOINTMENT_SESSION&appointmentId=999'
+    );
+    render(
+      <TicketNewPage
+        role="PATIENT"
+        initialParams={{ category: 'APPOINTMENT_SESSION', appointmentId: '999' }}
+        onNavigate={vi.fn()}
+      />
+    );
+
+    await chooseOption('نوع مشکل', 'حضور نداشتن پزشک در جلسه');
+    await screen.findByText('صفحه ۱ از ۲');
+    expect(screen.getByText('نوبت انتخاب‌شده #۹۹۹')).toBeDefined();
+
+    const nextButton = screen.getByRole('button', { name: 'صفحه بعدی' });
+    await waitFor(() => expect(nextButton.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(nextButton);
+    await screen.findByText('صفحه ۲ از ۲');
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/appointments\?.*page=1&size=20/)
+      );
+    });
+
+    await fillText();
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت تیکت' }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/tickets', {
+        method: 'POST',
+        body: expect.objectContaining({ appointmentId: 999 })
+      });
+    });
+  });
+
   it('shows a clear message for a 409 duplicate active ticket', async () => {
     mockBackend({
       createResult: {
