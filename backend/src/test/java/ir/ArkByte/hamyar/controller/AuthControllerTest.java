@@ -250,8 +250,15 @@ class AuthControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.fieldErrors").isEmpty())
                 .andReturn();
 
-        assertThat(setCookies(result)).hasSize(3)
-                .allSatisfy(cookie -> assertThat(cookie).contains("Max-Age=0"));
+        // Only the two session cookies are cleared; the CSRF cookie must stay usable for the
+        // next login instead of being expired by the stateless session strategy.
+        assertThat(setCookies(result)).hasSize(2)
+                .allSatisfy(cookie -> assertThat(cookie).contains("Path=/;", "Max-Age=0"))
+                .anySatisfy(cookie -> assertThat(cookie)
+                        .startsWith(AuthCookieService.ACCESS_COOKIE + "=;"))
+                .anySatisfy(cookie -> assertThat(cookie)
+                        .startsWith(AuthCookieService.REFRESH_COOKIE + "=;"))
+                .noneMatch(cookie -> cookie.startsWith("XSRF-TOKEN="));
         verify(authService).logout(USER_ID, new LogoutRequest("stale"), TOKEN);
     }
 

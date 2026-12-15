@@ -73,6 +73,9 @@ class CsrfProtectionTest extends WebMvcTestSupport {
         org.assertj.core.api.Assertions.assertThat(cookie).isNotNull();
         org.assertj.core.api.Assertions.assertThat(cookie.getValue()).isEqualTo(token);
         org.assertj.core.api.Assertions.assertThat(cookie.isHttpOnly()).isFalse();
+        org.assertj.core.api.Assertions.assertThat(cookie.getPath()).isEqualTo("/");
+        org.assertj.core.api.Assertions.assertThat(cookie.getAttribute("SameSite")).isEqualTo("Lax");
+        org.assertj.core.api.Assertions.assertThat(cookie.getSecure()).isFalse();
     }
 
     @Test

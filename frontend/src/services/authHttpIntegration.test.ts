@@ -211,6 +211,75 @@ describe('same-origin authentication HTTP integration', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the same CSRF cookie across a reload refresh and logout without rebootstrap', async () => {
+    setCsrfCookie('persisted-csrf-token');
+    localStorage.setItem('hamyar_current_user', JSON.stringify({
+      id: 9,
+      email: 'member@example.test',
+      fullName: 'Member',
+      role: 'PATIENT'
+    }));
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({
+        user: { id: 9, email: 'member@example.test', fullName: 'Member', role: 'PATIENT' },
+        tokenType: 'Bearer',
+        expiresIn: 900
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const { authService } = await import('./authService');
+    authService.setMockMode(false);
+
+    await authService.restoreSession();
+    await authService.logout();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/refresh');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/auth/logout');
+    for (const [, init] of fetchMock.mock.calls as Array<[string, RequestInit]>) {
+      expect(init.credentials).toBe('include');
+      expect(new Headers(init.headers).get('X-XSRF-TOKEN')).toBe('persisted-csrf-token');
+    }
+    expect(authService.getCurrentUser()).toBeNull();
+    expect(localStorage.getItem('hamyar_current_user')).toBeNull();
+  });
+
+  it('bootstraps a fresh CSRF pair when the cookie is gone and then logs out with it', async () => {
+    setCsrfCookie('old-token');
+    clearCsrfCookie();
+    localStorage.setItem('hamyar_current_user', JSON.stringify({
+      id: 9,
+      email: 'member@example.test',
+      fullName: 'Member',
+      role: 'PATIENT'
+    }));
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/csrf')) {
+        setCsrfCookie('fresh-token');
+        return jsonResponse({ token: 'fresh-token' });
+      }
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ user: { id: 9 } });
+      if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
+      return jsonResponse({}, 404);
+    });
+
+    const { authService } = await import('./authService');
+    authService.setMockMode(false);
+
+    await authService.restoreSession();
+    await authService.logout();
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls.map(([url]) => url)).toEqual([
+      '/api/auth/csrf',
+      '/api/auth/refresh',
+      '/api/auth/logout'
+    ]);
+    expect(new Headers(calls[1][1].headers).get('X-XSRF-TOKEN')).toBe('fresh-token');
+    expect(new Headers(calls[2][1].headers).get('X-XSRF-TOKEN')).toBe('fresh-token');
+  });
+
   it('restores a valid cookie session without requiring tokens in local storage', async () => {
     localStorage.setItem('hamyar_current_user', JSON.stringify({
       id: 9,
