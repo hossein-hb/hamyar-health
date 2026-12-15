@@ -14,8 +14,9 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.assessment.service.AssessmentMessages;
 import ir.ArkByte.hamyar.assessment.service.SymptomAnalyzer;
 import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatRequest;
-import ir.ArkByte.hamyar.assistant.api.dto.AssistantReply;
-import ir.ArkByte.hamyar.assistant.api.dto.AssistantReply.State;
+import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse;
+import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse.AssistantOptionResponse;
+import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse.State;
 import ir.ArkByte.hamyar.assistant.service.AssistantInterpreter.Interpretation;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
@@ -55,17 +56,17 @@ public class AssistantService {
         this.clock = clock;
     }
 
-    public AssistantReply chat(Long userId, AssistantChatRequest request) {
-        List<AssistantChatRequest.Turn> history = request.history();
+    public AssistantChatResponse chat(Long userId, AssistantChatRequest request) {
+        List<AssistantChatRequest.TurnRequest> history = request.history();
         if (!"user".equals(history.get(history.size() - 1).role())) {
             throw new BusinessRuleViolationException("آخرین پیام گفتگو باید از کاربر باشد");
         }
         String userText = history.stream().filter(turn -> "user".equals(turn.role()))
-                .map(AssistantChatRequest.Turn::content).collect(Collectors.joining(" . "));
+                .map(AssistantChatRequest.TurnRequest::content).collect(Collectors.joining(" . "));
 
         // Safety first and independent of the LLM: a warning sign stops the booking flow.
         if (symptomAnalyzer.analyze(userText).emergency()) {
-            return new AssistantReply(State.EMERGENCY, AssessmentMessages.EMERGENCY_MESSAGE,
+            return new AssistantChatResponse(State.EMERGENCY, AssessmentMessages.EMERGENCY_MESSAGE,
                     AssessmentMessages.DISCLAIMER, null, List.of());
         }
 
@@ -111,13 +112,13 @@ public class AssistantService {
                     : "فعلاً نوبت آزادی برای متخصص " + specialtyFa + " به‌صورت "
                             + (type == ConsultationType.VIRTUAL ? "آنلاین" : "حضوری")
                             + " پیدا نشد. می‌توانید نوع ویزیت را تغییر دهید یا بعداً دوباره تلاش کنید.";
-            return new AssistantReply(State.NO_AVAILABILITY, message, NOT_DIAGNOSIS, null, List.of());
+            return new AssistantChatResponse(State.NO_AVAILABILITY, message, NOT_DIAGNOSIS, null, List.of());
         }
-        AssistantReply.Option first = result.options().get(0);
+        AssistantOptionResponse first = result.options().get(0);
         String message = "بر اساس توضیحات شما، مراجعه به متخصص " + specialtyFa + " مناسب به نظر می‌رسد. "
                 + NOT_DIAGNOSIS + " نزدیک‌ترین نوبت، " + first.doctorName() + "، " + first.whenText()
                 + " است. اگر مناسب است تأیید کنید، یا گزینه دیگری را انتخاب کنید.";
-        return new AssistantReply(State.PROPOSAL, message, NOT_DIAGNOSIS, result.proposal(),
+        return new AssistantChatResponse(State.PROPOSAL, message, NOT_DIAGNOSIS, result.proposal(),
                 result.options());
     }
 
@@ -136,8 +137,8 @@ public class AssistantService {
         return specialtyRepository.findByNameIgnoreCase(ruleBased).orElse(null);
     }
 
-    private static AssistantReply ask(String question) {
-        return new AssistantReply(State.ASK, question, NOT_DIAGNOSIS, null, List.of());
+    private static AssistantChatResponse ask(String question) {
+        return new AssistantChatResponse(State.ASK, question, NOT_DIAGNOSIS, null, List.of());
     }
 
     private static String truncate(String text) {

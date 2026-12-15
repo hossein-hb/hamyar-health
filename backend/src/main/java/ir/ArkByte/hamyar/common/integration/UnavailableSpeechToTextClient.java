@@ -1,25 +1,22 @@
-
 package ir.ArkByte.hamyar.common.integration;
 
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import ir.ArkByte.hamyar.common.exception.IntegrationUnavailableException;
 
 /**
- * Speech recognition is handled by the browser.
- * Legacy backend audio-upload endpoints remain available at the API level,
- * but server-side transcription is intentionally disabled.
+ * Speech-to-text adapter used when server-side transcription is disabled.
+ * The browser Web Speech API is the primary input; {@link GeminiSpeechToTextClient} is the
+ * backend fallback adapter.
  */
 @Component
-@Primary
 public class UnavailableSpeechToTextClient implements SpeechToTextClient {
 
     @Override
     public String transcribe(MultipartFile audio) {
         throw new IntegrationUnavailableException(
-                "تشخیص گفتار باید در مرورگر انجام شود؛ ارسال فایل صوتی به بک‌اند پشتیبانی نمی‌شود"
+                "تشخیص گفتار در مرورگر انجام می‌شود؛ ارسال فایل صوتی به بک‌اند پشتیبانی نمی‌شود"
         );
     }
 }

@@ -14,10 +14,10 @@ import jakarta.validation.constraints.Size;
         + "ending with the user's newest message.")
 public record AssistantChatRequest(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotEmpty @Size(max = 20) List<@Valid Turn> history) {
+        @NotEmpty @Size(max = 20) List<@Valid TurnRequest> history) {
 
     /** One message of the conversation. */
-    public record Turn(
+    public record TurnRequest(
             @Schema(allowableValues = {"user", "assistant"}, example = "user")
             @NotBlank @Pattern(regexp = "user|assistant") String role,
             @Schema(example = "از دیشب سردرد شدید دارم", maxLength = 1000)

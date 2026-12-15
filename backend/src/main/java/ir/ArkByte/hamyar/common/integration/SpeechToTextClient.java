@@ -5,10 +5,10 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * Port for the speech-to-text provider behind the two voice endpoints (3.2.2 and 4.1.2).
  *
- * <p>The voice assistant performs speech recognition in the browser and never transcribes audio
- * server-side; the only implementation is {@link UnavailableSpeechToTextClient}, which rejects
- * backend audio transcription. A real provider adapter would replace that bean without touching
- * the services.</p>
+ * <p>The voice assistant performs speech recognition in the browser first. The backend fallback
+ * is {@link GeminiSpeechToTextClient}; when Gemini is not configured it answers 503 SRV-002.
+ * {@link UnavailableSpeechToTextClient} is the adapter for deployments that disable server-side
+ * transcription.</p>
  */
 public interface SpeechToTextClient {
 

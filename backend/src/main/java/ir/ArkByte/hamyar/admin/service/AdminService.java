@@ -25,7 +25,9 @@ import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewSpecifications;
 import ir.ArkByte.hamyar.audit.service.AuditService;
+import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
+import ir.ArkByte.hamyar.common.security.ActiveUserDirectory;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
@@ -43,6 +45,7 @@ import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.user.api.dto.UserSummaryResponse;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.mapper.UserMapper;
+import ir.ArkByte.hamyar.user.repository.RefreshTokenRepository;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 
 /**
@@ -68,13 +71,19 @@ public class AdminService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ActiveUserDirectory activeUserDirectory;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final AccessTokenStore accessTokenStore;
 
     public AdminService(DoctorRepository doctorRepository, UserRepository userRepository,
                         SpecialtyRepository specialtyRepository,
                         DoctorReviewRepository reviewRepository, AdminMapper adminMapper,
                         DoctorMapper doctorMapper, UserMapper userMapper,
                         NotificationService notificationService, AuditService auditService,
-                        ObjectMapper objectMapper, Clock clock) {
+                        ObjectMapper objectMapper, Clock clock,
+                        ActiveUserDirectory activeUserDirectory,
+                        RefreshTokenRepository refreshTokenRepository,
+                        AccessTokenStore accessTokenStore) {
         this.doctorRepository = doctorRepository;
         this.userRepository = userRepository;
         this.specialtyRepository = specialtyRepository;
@@ -86,6 +95,9 @@ public class AdminService {
         this.auditService = auditService;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.activeUserDirectory = activeUserDirectory;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.accessTokenStore = accessTokenStore;
     }
 
     /** Sprint 3: GET /admin/doctors - verification queue by status. */
@@ -145,8 +157,16 @@ public class AdminService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
         auditService.recordActor(adminId);
-        user.setActive(Boolean.TRUE.equals(request.isActive()));
+        boolean active = Boolean.TRUE.equals(request.isActive());
+        user.setActive(active);
         User saved = userRepository.save(user);
+        // A deactivated account must stop working immediately, not after the ActiveUserDirectory
+        // cache (30s) expires; a re-enabled one is dropped too so the next request re-reads it.
+        activeUserDirectory.invalidate(userId);
+        if (!active) {
+            refreshTokenRepository.revokeAllActiveByUserId(userId, clock.instant());
+            accessTokenStore.revokeAllForUser(userId);
+        }
         return userMapper.toSummary(saved);
     }
 

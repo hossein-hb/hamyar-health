@@ -118,7 +118,7 @@ export const appointmentService = {
   previewAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON'; notes?: string }) =>
     apiRequest<AppointmentSummary>('/appointments/preview', { method: 'POST', body: payload }),
 
-  bookAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON'; notes?: string }) =>
+  bookAppointment: (payload: { doctorId: number; slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON'; assessmentId?: number; shareSummaryWithDoctor?: boolean }) =>
     apiRequest<AppointmentSummary>('/appointments', { method: 'POST', body: payload }),
 
   listMyAppointments: (params: { status?: string; from?: string; to?: string; page?: number; size?: number } = {}) => {
@@ -169,7 +169,7 @@ export const appointmentService = {
   getAppointment: (id: number) =>
     apiRequest<AppointmentSummary>(`/appointments/${id}`),
 
-  rescheduleAppointment: (id: number, payload: { newSlotId: number; reason?: string }) =>
+  rescheduleAppointment: (id: number, payload: { slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON' }) =>
     apiRequest<AppointmentSummary>(`/appointments/${id}/reschedule`, {
       method: 'PATCH',
       body: payload
@@ -178,18 +178,18 @@ export const appointmentService = {
   completeAppointment: (id: number) =>
     apiRequest<AppointmentSummary>(`/appointments/${id}/complete`, { method: 'PATCH' }),
 
-  shareAssessmentSummary: (id: number, payload: { assessmentId: number; share: boolean }) =>
+  shareAssessmentSummary: (id: number, payload: { assessmentId?: number | null; shareSummaryWithDoctor: boolean }) =>
     apiRequest<AppointmentSummary>(`/appointments/${id}/share-summary`, {
       method: 'PUT',
       body: payload
     }),
 
   getSessionInfo: (id: number) =>
-    apiRequest<{ visitType: string; videoUrl?: string; clinicAddress?: string; accessible: boolean }>(
+    apiRequest<{ sessionType: 'VIRTUAL' | 'IN_PERSON'; locationAddress?: string | null; joinUrl?: string | null; startAt: string; endAt: string; status: string }>(
       `/appointments/${id}/session`
     ),
 
-  updateSessionLink: (id: number, payload: { videoUrl: string }) =>
+  updateSessionLink: (id: number, payload: { joinUrl: string }) =>
     apiRequest<unknown>(`/appointments/${id}/session/link`, {
       method: 'PUT',
       body: payload

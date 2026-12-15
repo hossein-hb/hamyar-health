@@ -62,7 +62,7 @@ class AssistantInterpreter {
     }
 
     Interpretation interpret(
-            List<AssistantChatRequest.Turn> history,
+            List<AssistantChatRequest.TurnRequest> history,
             List<String> specialties,
             LocalDate today,
             ZoneId zone) {
@@ -74,7 +74,7 @@ class AssistantInterpreter {
                 zone);
 
         List<Map<String, String>> turns = new ArrayList<>();
-        for (AssistantChatRequest.Turn turn : history) {
+        for (AssistantChatRequest.TurnRequest turn : history) {
             turns.add(Map.of(
                     "role", turn.role(),
                     "content", turn.content()));

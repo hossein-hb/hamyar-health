@@ -1,12 +1,15 @@
 package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -55,6 +58,9 @@ class AdminServiceTest {
     @Mock private DoctorReviewRepository reviewRepository;
     @Mock private NotificationService notificationService;
     @Mock private AuditService auditService;
+    @Mock private ir.ArkByte.hamyar.common.security.ActiveUserDirectory activeUserDirectory;
+    @Mock private ir.ArkByte.hamyar.user.repository.RefreshTokenRepository refreshTokenRepository;
+    @Mock private ir.ArkByte.hamyar.auth.service.AccessTokenStore accessTokenStore;
 
     private AdminService adminService;
     private Doctor doctor;
@@ -64,7 +70,8 @@ class AdminServiceTest {
         adminService = new AdminService(doctorRepository, userRepository, specialtyRepository,
                 reviewRepository, new AdminMapper(new DoctorMapper()), new DoctorMapper(),
                 new UserMapper(), notificationService, auditService,
-                JsonMapper.builder().build(), Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC));
+                JsonMapper.builder().build(), Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC),
+                activeUserDirectory, refreshTokenRepository, accessTokenStore);
 
         User doctorUser = TestFixtures.user(20L, RoleName.DOCTOR);
         Specialty specialty = TestFixtures.specialty(3, "Cardiology");
@@ -116,6 +123,40 @@ class AdminServiceTest {
     void adminCannotDisableSelf() {
         assertThrows(ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException.class,
                 () -> adminService.updateUserStatus(1L, 1L, null));
+    }
+
+    @Test
+    @DisplayName("deactivating an account drops its cache entry and revokes every session")
+    void deactivationInvalidatesCacheAndRevokesSessions() {
+        User target = TestFixtures.user(30L, RoleName.PATIENT);
+        when(userRepository.findById(30L)).thenReturn(Optional.of(target));
+        when(userRepository.save(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest request =
+                new ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest(false);
+        adminService.updateUserStatus(1L, 30L, request);
+
+        assertFalse(target.isActive());
+        verify(activeUserDirectory).invalidate(30L);
+        verify(refreshTokenRepository).revokeAllActiveByUserId(eq(30L), any());
+        verify(accessTokenStore).revokeAllForUser(30L);
+    }
+
+    @Test
+    @DisplayName("re-enabling an account drops its cache entry but keeps sessions alive")
+    void activationOnlyInvalidatesCache() {
+        User target = TestFixtures.user(30L, RoleName.PATIENT);
+        target.setActive(false);
+        when(userRepository.findById(30L)).thenReturn(Optional.of(target));
+        when(userRepository.save(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        adminService.updateUserStatus(1L, 30L,
+                new ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest(true));
+
+        assertTrue(target.isActive());
+        verify(activeUserDirectory).invalidate(30L);
+        verify(refreshTokenRepository, never()).revokeAllActiveByUserId(any(), any());
+        verify(accessTokenStore, never()).revokeAllForUser(any());
     }
 
     @Test
