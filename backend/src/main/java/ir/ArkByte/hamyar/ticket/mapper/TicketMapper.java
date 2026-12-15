@@ -68,6 +68,7 @@ public class TicketMapper {
                 toTransactionSummary(ticket.getWalletTransaction()),
                 toDoctorFinancialTransactionSummary(ticket.getDoctorFinancialTransaction()),
                 toAppointmentSummary(ticket.getAppointment()),
+                ticket.getResolvedAt(),
                 mapped);
     }
 

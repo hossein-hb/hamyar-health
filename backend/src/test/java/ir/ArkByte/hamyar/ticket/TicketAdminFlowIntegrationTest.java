@@ -173,6 +173,7 @@ class TicketAdminFlowIntegrationTest {
         MvcResult userView = mockMvc.perform(as(get("/tickets/" + ticketId), TOKEN_PATIENT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.resolvedAt").exists())
                 .andExpect(jsonPath("$.messageCount").value(3))
                 .andExpect(jsonPath("$.messages[*].message", hasItem("در حال بررسی هستیم.")))
                 .andExpect(jsonPath("$.messages[*].message", hasItem("موضوع بررسی شد و نتیجه اعلام می‌شود.")))

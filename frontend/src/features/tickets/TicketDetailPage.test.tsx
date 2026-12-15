@@ -26,6 +26,7 @@ const baseTicket = {
   status: 'OPEN',
   createdAt: '2026-12-14T10:00:00Z',
   updatedAt: '2026-12-15T09:00:00Z',
+  resolvedAt: null,
   messageCount: 0,
   messages: []
 };

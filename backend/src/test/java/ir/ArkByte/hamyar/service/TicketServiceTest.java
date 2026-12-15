@@ -410,6 +410,7 @@ class TicketServiceTest {
                 TicketIssueType.OTHER);
         TestFixtures.setField(ticket, "id", 71L);
         when(ticketRepository.findByIdAndUserId(71L, 1L)).thenReturn(Optional.of(ticket));
+        TestFixtures.setField(ticket, "resolvedAt", TestFixtures.NOW);
         TicketMessage userMessage = new TicketMessage(ticket, patient, "پیام کاربر");
         TestFixtures.setField(userMessage, "id", 81L);
         TestFixtures.setField(userMessage, "createdAt", TestFixtures.NOW);
@@ -427,6 +428,7 @@ class TicketServiceTest {
         assertEquals(TicketSenderType.SUPPORT, messages.get(1).senderType());
         assertEquals("پشتیبان همیار", messages.get(1).senderLabel());
         assertFalse(messages.get(1).senderLabel().contains(admin.getFullName()));
+        assertEquals(TestFixtures.NOW, detail.resolvedAt());
     }
 
     @Test

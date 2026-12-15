@@ -117,7 +117,6 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
     const diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     return diff !== 0 ? diff : a.id - b.id;
   });
-  const resultDate = ticket.resolvedAt || ticket.updatedAt;
 
   return (
     <Stack spacing={3}>
@@ -153,7 +152,7 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
           <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
             {ticket.status === 'RESOLVED' ? 'این تیکت حل شده است.' : 'این تیکت رد شده است.'}
           </Typography>
-          <Typography variant="body2">تاریخ ثبت نتیجه: {formatDateTime(resultDate)}</Typography>
+          <Typography variant="body2">تاریخ ثبت نتیجه: {formatDateTime(ticket.resolvedAt)}</Typography>
         </Alert>
       )}
 

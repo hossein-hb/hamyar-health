@@ -106,8 +106,8 @@ export interface TicketDetailResponse {
   walletTransaction?: TicketWalletTransactionSummary | null;
   doctorFinancialTransaction?: TicketDoctorFinancialTransactionSummary | null;
   appointment?: TicketAppointmentSummary | null;
-  /** Sent by admin detail; the user endpoint may omit it, so the UI falls back to updatedAt. */
-  resolvedAt?: string | null;
+  /** Time the ticket was resolved or rejected; null while open or in review. */
+  resolvedAt: string | null;
   messages: TicketMessageResponse[];
 }
 

@@ -22,5 +22,8 @@ public record TicketDetailResponse(
         TicketWalletTransactionSummaryResponse walletTransaction,
         TicketDoctorFinancialTransactionSummaryResponse doctorFinancialTransaction,
         TicketAppointmentSummaryResponse appointment,
+        @Schema(description = "Time the ticket was resolved or rejected; null while open or in review.",
+                nullable = true)
+        Instant resolvedAt,
         List<TicketMessageResponse> messages) {
 }

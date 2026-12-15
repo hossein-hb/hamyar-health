@@ -61,7 +61,7 @@ class TicketControllerTest extends WebMvcTestSupport {
                 new TicketWalletTransactionSummaryResponse(41L, WalletTransactionType.DEBIT,
                         new BigDecimal("50000.00"), new BigDecimal("10000.00"),
                         "APPOINTMENT_PAYMENT", 501L, "پرداخت نوبت", NOW),
-                null, null, List.of());
+                null, null, null, List.of());
     }
 
     @Test
@@ -97,7 +97,7 @@ class TicketControllerTest extends WebMvcTestSupport {
                         new TicketAppointmentSummaryResponse(501L, NOW, NOW.plusSeconds(1800),
                                 ConsultationType.VIRTUAL, AppointmentStatus.CONFIRMED,
                                 "دکتر تست", "بیمار تست"),
-                        List.of()));
+                        null, List.of()));
 
         mockMvc.perform(post("/tickets").with(as(RoleName.DOCTOR))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -126,7 +126,7 @@ class TicketControllerTest extends WebMvcTestSupport {
                         new TicketDoctorFinancialTransactionSummaryResponse(61L, "APPOINTMENT_EARNING",
                                 new BigDecimal("100000.00"), new BigDecimal("100000.00"),
                                 BigDecimal.ZERO, "IRT", "PAYMENT", 99L, 501L, 77L, NOW),
-                        null, List.of()));
+                        null, null, List.of()));
 
         mockMvc.perform(post("/tickets").with(as(RoleName.DOCTOR))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -258,7 +258,7 @@ class TicketControllerTest extends WebMvcTestSupport {
     void detailReturnsAdminMessages() throws Exception {
         TicketDetailResponse detail = new TicketDetailResponse(900L, TicketCategory.OTHER,
                 TicketIssueType.OTHER, "مشکل دیگر", "توضیح کامل مشکل", TicketStatus.IN_REVIEW,
-                NOW, NOW, 2, null, null, null,
+                NOW, NOW, 2, null, null, null, null,
                 List.of(new TicketMessageResponse(81L, "پیام کاربر", Instant.parse("2026-11-11T09:01:00Z"),
                                 TicketSenderType.USER, "کاربر"),
                         new TicketMessageResponse(82L, "پاسخ پشتیبان", Instant.parse("2026-11-11T09:02:00Z"),
