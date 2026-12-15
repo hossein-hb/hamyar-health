@@ -20878,6 +20878,289 @@ paths:
           description: '`RES-001` no such ticket belongs to the caller.'
       security:
       - bearerAuth: []
+  /admin/tickets:
+    get:
+      tags:
+      - Admin Tickets
+      summary: List support tickets for administrators
+      description: |
+        ADMIN only. Paginated list with optional filters for status, category, issue type,
+        requester role (PATIENT or DOCTOR), priority, assignedToMe, unassigned and a text
+        query on subject or numeric ticket id. Default order is newest first; `sort`
+        accepts newest or oldest.
+      operationId: listAdminTickets
+      parameters:
+      - name: status
+        in: query
+        description: Optional status filter.
+        required: false
+        schema:
+          type: string
+          enum: [OPEN, IN_REVIEW, RESOLVED, REJECTED]
+      - name: category
+        in: query
+        description: Optional category filter.
+        required: false
+        schema:
+          type: string
+          enum: [WALLET_TRANSACTION, APPOINTMENT_SESSION, OTHER]
+      - name: issueType
+        in: query
+        description: Optional issue type filter.
+        required: false
+        schema:
+          type: string
+      - name: userRole
+        in: query
+        description: Optional requester role filter; PATIENT or DOCTOR only.
+        required: false
+        schema:
+          type: string
+          enum: [PATIENT, DOCTOR]
+      - name: priority
+        in: query
+        description: Optional priority filter.
+        required: false
+        schema:
+          type: string
+          enum: [LOW, MEDIUM, HIGH]
+      - name: assignedToMe
+        in: query
+        description: Only tickets assigned to the caller. Cannot be combined with unassigned.
+        required: false
+        schema:
+          type: boolean
+      - name: unassigned
+        in: query
+        description: Only tickets with no assignee. Cannot be combined with assignedToMe.
+        required: false
+        schema:
+          type: boolean
+      - name: q
+        in: query
+        description: Search text on subject or numeric ticket id.
+        required: false
+        schema:
+          type: string
+      - name: sort
+        in: query
+        description: Sort order; newest or oldest.
+        required: false
+        schema:
+          type: string
+          enum: [newest, oldest]
+          default: newest
+      - name: page
+        in: query
+        description: Zero-based page index.
+        required: false
+        schema:
+          type: integer
+          default: 0
+      - name: size
+        in: query
+        description: Page size, 1 to 100.
+        required: false
+        schema:
+          type: integer
+          default: 20
+      responses:
+        "200":
+          description: One page of tickets.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTicketPageResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not an ADMIN.'
+        "422":
+          description: '`VAL-010` invalid filter combination or sort value.'
+      security:
+      - bearerAuth: []
+  /admin/tickets/stats:
+    get:
+      tags:
+      - Admin Tickets
+      summary: Ticket counts for administrators
+      description: ADMIN only. Counts of all tickets by status and tickets without an assignee.
+      operationId: getAdminTicketStats
+      responses:
+        "200":
+          description: Ticket counts.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTicketStatsResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not an ADMIN.'
+      security:
+      - bearerAuth: []
+  /admin/tickets/{id}:
+    get:
+      tags:
+      - Admin Tickets
+      summary: Read one ticket as administrator
+      description: ADMIN only. Full ticket view with requester contact, linked resource summaries and all messages with sender identity.
+      operationId: getAdminTicket
+      parameters:
+      - name: id
+        in: path
+        description: Ticket id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: The ticket detail.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTicketDetailResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not an ADMIN.'
+        "404":
+          description: '`RES-001` ticket not found.'
+      security:
+      - bearerAuth: []
+  /admin/tickets/{id}/status:
+    patch:
+      tags:
+      - Admin Tickets
+      summary: Change ticket status
+      description: |
+        ADMIN only. Allowed transitions: OPEN to IN_REVIEW or REJECTED, IN_REVIEW to
+        RESOLVED or REJECTED. Any other transition or any change on a closed ticket is
+        409 BIZ-004. `note` is required for RESOLVED and REJECTED and is stored as an
+        administrator message; for IN_REVIEW it is optional. The requester is notified.
+      operationId: updateAdminTicketStatus
+      parameters:
+      - name: id
+        in: path
+        description: Ticket id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTicketStatusRequest"
+      responses:
+        "200":
+          description: The updated ticket detail.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTicketDetailResponse"
+        "400":
+          description: '`VAL-001` malformed request body.'
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not an ADMIN.'
+        "404":
+          description: '`RES-001` ticket not found.'
+        "409":
+          description: '`BIZ-004` transition not allowed.'
+        "422":
+          description: '`VAL-010` invalid status or missing note.'
+      security:
+      - bearerAuth: []
+  /admin/tickets/{id}/priority:
+    patch:
+      tags:
+      - Admin Tickets
+      summary: Change ticket priority
+      description: ADMIN only. Allowed on OPEN or IN_REVIEW tickets; a closed ticket is 409 BIZ-004. Send null to clear the priority.
+      operationId: updateAdminTicketPriority
+      parameters:
+      - name: id
+        in: path
+        description: Ticket id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTicketPriorityRequest"
+      responses:
+        "200":
+          description: The updated ticket detail.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTicketDetailResponse"
+        "400":
+          description: '`VAL-001` malformed request body.'
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not an ADMIN.'
+        "404":
+          description: '`RES-001` ticket not found.'
+        "409":
+          description: '`BIZ-004` closed ticket.'
+      security:
+      - bearerAuth: []
+  /admin/tickets/{id}/messages:
+    post:
+      tags:
+      - Admin Tickets
+      summary: Reply to a ticket as administrator
+      description: |
+        ADMIN only. Allowed only on OPEN or IN_REVIEW tickets; a closed ticket is 409
+        BIZ-004. An OPEN ticket becomes IN_REVIEW and the current administrator becomes
+        the assignee; replying to a ticket assigned to another administrator transfers
+        it to the caller. The requester is notified.
+      operationId: replyAdminTicket
+      parameters:
+      - name: id
+        in: path
+        description: Ticket id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplyTicketRequest"
+      responses:
+        "201":
+          description: The created administrator message.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTicketMessageResponse"
+        "400":
+          description: '`VAL-001` malformed request body.'
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not an ADMIN.'
+        "404":
+          description: '`RES-001` ticket not found.'
+        "409":
+          description: '`BIZ-004` ticket is closed.'
+        "422":
+          description: '`VAL-010` invalid message.'
+      security:
+      - bearerAuth: []
 
 components:
   schemas:
@@ -20922,11 +21205,12 @@ components:
           type: integer
           format: int64
           nullable: true
+          description: Optional wallet transaction; PATIENT only and WALLET_TRANSACTION only.
         doctorFinancialTransactionId:
           type: integer
           format: int64
           nullable: true
-          description: Optional doctor financial transaction; DOCTOR only and WALLET_TRANSACTION only.
+          description: Optional doctor financial transaction; DOCTOR only and WALLET_TRANSACTION only. Must be null for PATIENT requests.
         appointmentId:
           type: integer
           format: int64
@@ -21124,6 +21408,218 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TicketCategoryMetaResponse"
+    TicketRequesterSummaryResponse:
+      type: object
+      description: Summary of the patient or doctor who opened a ticket.
+      properties:
+        id:
+          type: integer
+          format: int64
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [PATIENT, DOCTOR]
+    TicketAssigneeSummaryResponse:
+      type: object
+      description: Summary of the administrator currently handling a ticket.
+      properties:
+        id:
+          type: integer
+          format: int64
+        displayName:
+          type: string
+    AdminTicketSummaryResponse:
+      type: object
+      description: One ticket row of the administrator ticket list.
+      properties:
+        id:
+          type: integer
+          format: int64
+        category:
+          type: string
+        issueType:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, IN_REVIEW, RESOLVED, REJECTED]
+        priority:
+          type: string
+          nullable: true
+          enum: [LOW, MEDIUM, HIGH]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messageCount:
+          type: integer
+          format: int64
+        requester:
+          $ref: "#/components/schemas/TicketRequesterSummaryResponse"
+        assignedTo:
+          allOf:
+          - $ref: "#/components/schemas/TicketAssigneeSummaryResponse"
+          nullable: true
+    AdminTicketPageResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminTicketSummaryResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    AdminTicketMessageResponse:
+      type: object
+      description: One ticket message as seen by an administrator, including sender identity.
+      properties:
+        id:
+          type: integer
+          format: int64
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        senderType:
+          type: string
+          enum: [USER, SUPPORT]
+        senderId:
+          type: integer
+          format: int64
+        senderName:
+          type: string
+        senderRole:
+          type: string
+          enum: [PATIENT, DOCTOR, ADMIN]
+    AdminTicketDetailResponse:
+      type: object
+      description: Full ticket view for an administrator, including requester contact and message thread.
+      properties:
+        id:
+          type: integer
+          format: int64
+        category:
+          type: string
+        issueType:
+          type: string
+        subject:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, IN_REVIEW, RESOLVED, REJECTED]
+        priority:
+          type: string
+          nullable: true
+          enum: [LOW, MEDIUM, HIGH]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messageCount:
+          type: integer
+          format: int64
+        requester:
+          $ref: "#/components/schemas/TicketRequesterSummaryResponse"
+        requesterEmail:
+          type: string
+        requesterPhone:
+          type: string
+          nullable: true
+        assignedTo:
+          allOf:
+          - $ref: "#/components/schemas/TicketAssigneeSummaryResponse"
+          nullable: true
+        walletTransaction:
+          allOf:
+          - $ref: "#/components/schemas/TicketWalletTransactionSummaryResponse"
+          nullable: true
+        doctorFinancialTransaction:
+          allOf:
+          - $ref: "#/components/schemas/TicketDoctorFinancialTransactionSummaryResponse"
+          nullable: true
+        appointment:
+          allOf:
+          - $ref: "#/components/schemas/TicketAppointmentSummaryResponse"
+          nullable: true
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminTicketMessageResponse"
+    AdminTicketStatsResponse:
+      type: object
+      description: Ticket counts by status and number of tickets without an assignee.
+      properties:
+        total:
+          type: integer
+          format: int64
+        open:
+          type: integer
+          format: int64
+        inReview:
+          type: integer
+          format: int64
+        resolved:
+          type: integer
+          format: int64
+        rejected:
+          type: integer
+          format: int64
+        unassigned:
+          type: integer
+          format: int64
+    ReplyTicketRequest:
+      type: object
+      description: Body of `POST /admin/tickets/{id}/messages`.
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    UpdateTicketStatusRequest:
+      type: object
+      description: Body of `PATCH /admin/tickets/{id}/status`.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [OPEN, IN_REVIEW, RESOLVED, REJECTED]
+        note:
+          type: string
+          maxLength: 2000
+          nullable: true
+          description: Required for RESOLVED and REJECTED; optional for IN_REVIEW.
+    UpdateTicketPriorityRequest:
+      type: object
+      description: Body of `PATCH /admin/tickets/{id}/priority`; null clears the priority.
+      properties:
+        priority:
+          type: string
+          nullable: true
+          enum: [LOW, MEDIUM, HIGH]
     UpdateBookingProposalRequest:
       type: object
       description: "Body of `PUT /voice-assistant/appointments/{proposalId}`. Every\
