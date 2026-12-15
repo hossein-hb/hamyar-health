@@ -1,0 +1,73 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import NotificationsPage from './NotificationsPage';
+import { notificationService } from '../../services/notificationService';
+
+vi.mock('../../services/notificationService', () => ({
+  notificationService: {
+    list: vi.fn(),
+    markRead: vi.fn(),
+    markAllRead: vi.fn()
+  }
+}));
+
+const mockedService = vi.mocked(notificationService);
+
+const ticketNotification = {
+  id: 301,
+  type: 'TICKET_UPDATED' as const,
+  title: 'به‌روزرسانی وضعیت تیکت',
+  body: 'وضعیت تیکت #71 به «حل‌شده» تغییر کرد.',
+  entityType: 'TICKET' as const,
+  entityId: 71,
+  isRead: false,
+  createdAt: '2026-12-15T09:00:00Z'
+};
+
+describe('NotificationsPage', () => {
+  afterEach(cleanup);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows ticket notifications with the right label and opens the ticket on click', async () => {
+    mockedService.list.mockResolvedValue({
+      content: [ticketNotification],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1
+    });
+    mockedService.markRead.mockResolvedValue({ ...ticketNotification, isRead: true });
+    const onNavigate = vi.fn();
+
+    render(<NotificationsPage onNavigate={onNavigate} />);
+
+    expect(await screen.findByText('به‌روزرسانی وضعیت تیکت')).toBeDefined();
+    expect(screen.getByText('به‌روزرسانی تیکت')).toBeDefined();
+    expect(screen.getByText('وضعیت تیکت #71 به «حل‌شده» تغییر کرد.')).toBeDefined();
+    expect(screen.getByText('خوانده‌نشده')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /اعلان به‌روزرسانی وضعیت تیکت/ }));
+
+    await waitFor(() => {
+      expect(mockedService.markRead).toHaveBeenCalledWith(301);
+      expect(onNavigate).toHaveBeenCalledWith('ticket-detail', { id: 71 });
+    });
+  });
+
+  it('shows the empty state when there are no notifications', async () => {
+    mockedService.list.mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0
+    });
+
+    render(<NotificationsPage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText('اعلانی وجود ندارد')).toBeDefined();
+  });
+});
