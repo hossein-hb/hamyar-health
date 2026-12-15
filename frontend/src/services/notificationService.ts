@@ -1,14 +1,28 @@
 import { apiRequest } from './apiClient';
-import type { PageResponse } from './appointmentService';
+import type { PageEnvelope } from './pagination';
+
+export type NotificationType =
+  | 'REMINDER_DUE'
+  | 'APPOINTMENT_BOOKED'
+  | 'APPOINTMENT_RESCHEDULED'
+  | 'APPOINTMENT_CANCELLED'
+  | 'APPOINTMENT_COMPLETED'
+  | 'DOCTOR_VERIFIED'
+  | 'DOCTOR_REJECTED'
+  | 'TEST'
+  | 'OTP'
+  | 'TICKET_UPDATED';
+
+export type NotificationEntityType = 'REMINDER' | 'APPOINTMENT' | 'DOCTOR' | 'TICKET';
 
 export interface NotificationItem {
   id: number;
+  type: NotificationType;
   title: string;
   body: string;
-  type: string;
-  read: boolean;
-  referenceId?: number | null;
-  referenceType?: string | null;
+  entityType?: NotificationEntityType | null;
+  entityId?: number | null;
+  isRead: boolean;
   createdAt: string;
 }
 
@@ -19,7 +33,7 @@ export const notificationService = {
     if (params.page !== undefined) query.set('page', String(params.page));
     if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();
-    return apiRequest<PageResponse<NotificationItem>>(`/notifications${qs ? `?${qs}` : ''}`);
+    return apiRequest<PageEnvelope<NotificationItem>>(`/notifications${qs ? `?${qs}` : ''}`);
   },
 
   markRead: (id: number) =>
