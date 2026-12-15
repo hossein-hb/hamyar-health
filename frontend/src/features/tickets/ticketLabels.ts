@@ -1,7 +1,8 @@
 import type {
   TicketCategory,
   TicketIssueType,
-  TicketMetaResponse
+  TicketMetaResponse,
+  TicketPriority
 } from '../../services/ticketService';
 
 export const TICKET_CATEGORY_TITLES: Record<TicketCategory, string> = {
@@ -27,7 +28,79 @@ export function issueTypeLabel(
   const option = meta?.categories
     ?.flatMap((category) => category.issueTypes || [])
     .find((item) => item.issueType === issueType);
-  return option?.label || String(issueType);
+  return option?.label || issueTypeTitle(issueType);
+}
+
+/** Persian labels of all ticket issue types, matching the backend enum labels. */
+export const TICKET_ISSUE_TYPE_LABELS: Record<TicketIssueType, string> = {
+  FAILED_WITHDRAWAL: 'برداشت ناموفق',
+  MONEY_DEDUCTED: 'کسر وجه از حساب',
+  FAILED_DEPOSIT: 'واریز ناموفق',
+  FAILED_REFUND: 'استرداد ناموفق',
+  EARNINGS_NOT_CREDITED: 'واریز نشدن درآمد جلسه به کیف پول',
+  DOCTOR_NO_SHOW: 'حضور نداشتن پزشک در جلسه',
+  POOR_INTERNET_QUALITY: 'کیفیت نامناسب اینترنت',
+  REFUND_REQUEST: 'درخواست استرداد وجه',
+  PATIENT_NO_SHOW: 'حضور نداشتن بیمار در جلسه',
+  PATIENT_POOR_INTERNET_QUALITY: 'کیفیت نامناسب اینترنت بیمار',
+  SESSION_TECHNICAL_ISSUE: 'مشکل فنی جلسه',
+  OTHER: 'سایر'
+};
+
+/** Issue types that can appear in each category (union of patient and doctor policies). */
+export const TICKET_CATEGORY_ISSUES: Record<TicketCategory, TicketIssueType[]> = {
+  WALLET_TRANSACTION: [
+    'FAILED_WITHDRAWAL',
+    'MONEY_DEDUCTED',
+    'FAILED_DEPOSIT',
+    'FAILED_REFUND',
+    'EARNINGS_NOT_CREDITED'
+  ],
+  APPOINTMENT_SESSION: [
+    'DOCTOR_NO_SHOW',
+    'POOR_INTERNET_QUALITY',
+    'REFUND_REQUEST',
+    'PATIENT_NO_SHOW',
+    'PATIENT_POOR_INTERNET_QUALITY',
+    'SESSION_TECHNICAL_ISSUE',
+    'OTHER'
+  ],
+  OTHER: ['OTHER']
+};
+
+export const ALL_TICKET_ISSUE_TYPES: TicketIssueType[] = Object.values(
+  TICKET_ISSUE_TYPE_LABELS
+);
+
+/** Safe Persian label for an issue type; unknown values are returned as they are. */
+export function issueTypeTitle(issueType?: TicketIssueType | string | null): string {
+  if (!issueType) return '—';
+  return TICKET_ISSUE_TYPE_LABELS[issueType as TicketIssueType] ?? String(issueType);
+}
+
+export const TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = {
+  LOW: 'کم',
+  MEDIUM: 'متوسط',
+  HIGH: 'زیاد'
+};
+
+/** Safe Persian label for a priority; null or empty means no priority is set. */
+export function ticketPriorityLabel(priority?: TicketPriority | string | null): string {
+  if (!priority) return 'بدون اولویت';
+  return TICKET_PRIORITY_LABELS[priority as TicketPriority] ?? String(priority);
+}
+
+const TICKET_ROLE_LABELS: Record<string, string> = {
+  PATIENT: 'بیمار',
+  DOCTOR: 'پزشک',
+  ADMIN: 'ادمین',
+  ELDERLY: 'سالمند'
+};
+
+/** Safe Persian label for a user role; unknown values are returned as they are. */
+export function ticketRoleLabel(role?: string | null): string {
+  if (!role) return '—';
+  return TICKET_ROLE_LABELS[role] ?? String(role);
 }
 
 export function sessionTypeLabel(sessionType?: string | null): string {
