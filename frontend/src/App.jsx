@@ -19,6 +19,7 @@ import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
 import AssessmentPage from './features/assessment/AssessmentPage';
+import AssistantPage from './features/assistant/AssistantPage';
 import SettingsPage from './features/settings/SettingsPage';
 import AccessibilityPage from './features/accessibility/AccessibilityPage';
 
@@ -34,6 +35,7 @@ const protectedScreens = new Set([
   'admin-dashboard',
   'initial-assessment',
   'assessment-result',
+  'assistant',
   'settings',
   'accessibility-guidelines',
   'api-explorer'
@@ -54,6 +56,7 @@ const paths = {
   'admin-dashboard': '/admin',
   'initial-assessment': '/assessment',
   'assessment-result': '/assessment/result',
+  'assistant': '/assistant',
   settings: '/settings',
   'accessibility-guidelines': '/accessibility',
   'api-explorer': '/api-explorer'
@@ -68,6 +71,7 @@ const patientAllowedScreens = new Set([
   'appointment-summary',
   'initial-assessment',
   'assessment-result',
+  'assistant',
   'settings',
   'accessibility-guidelines',
   'api-explorer'
@@ -330,6 +334,8 @@ export default function App() {
       case 'initial-assessment':
       case 'assessment-result':
         return <AssessmentPage onNavigate={navigate} />;
+      case 'assistant':
+        return <AssistantPage onNavigate={navigate} />;
       case 'settings':
         return (
           <SettingsPage

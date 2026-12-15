@@ -1,54 +1,69 @@
 import { apiRequest } from './apiClient';
-import { PageResponse } from './appointmentService';
+
+export interface PageResponse<T> {
+  content: T[];
+  totalElements: number;
+  totalPages: number;
+  page: number;
+  size: number;
+}
 
 export interface AssessmentRequestPayload {
-  symptomsText: string;
-  durationDays?: number;
-  severity?: 'MILD' | 'MODERATE' | 'SEVERE';
-  additionalNotes?: string;
+  text: string;
 }
+
+export interface SuggestedSpecialty {
+  specialtyId: number;
+  name: string;
+}
+
+export type NextStep = 'BOOK_APPOINTMENT' | 'EMERGENCY_CARE' | 'NONE';
 
 export interface AssessmentResponse {
   id: number;
-  symptomsText: string;
-  recommendedSpecialtyId?: number;
-  recommendedSpecialtyName?: string;
-  urgencyLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'EMERGENCY';
-  guidanceText?: string;
+  text: string;
+  suggestedSpecialty?: SuggestedSpecialty | null;
+  isEmergency: boolean;
+  emergencyMessage?: string | null;
   disclaimer?: string;
+  nextStepSuggestion?: NextStep | null;
+  usefulnessRating?: number | null;
   createdAt: string;
-  feedbackRating?: number;
+}
+
+export interface VoiceAssessmentResponse {
+  transcript: string;
+  assessment: AssessmentResponse;
 }
 
 export const assessmentService = {
   createAssessment: (payload: AssessmentRequestPayload) =>
     apiRequest<AssessmentResponse>('/assessments', { method: 'POST', body: payload }),
 
-  getHistory: (page = 0, size = 10) =>
+  getHistory: (page = 0, size = 20) =>
     apiRequest<PageResponse<AssessmentResponse>>(`/assessments?page=${page}&size=${size}`),
 
   getById: (id: number) => apiRequest<AssessmentResponse>(`/assessments/${id}`),
 
-  submitFeedback: (id: number, rating: number, comment?: string) =>
+  submitFeedback: (id: number, rating: number) =>
     apiRequest<AssessmentResponse>(`/assessments/${id}/feedback`, {
       method: 'POST',
-      body: { rating, comment }
+      body: { rating }
     }),
 
   createFromAudio: (audioFile: File | Blob) => {
     const formData = new FormData();
     formData.append('audio', audioFile);
-    return apiRequest<AssessmentResponse>('/assessments/voice', {
+    return apiRequest<VoiceAssessmentResponse>('/assessments/voice', {
       method: 'POST',
       body: formData
     });
   },
 
-  bookFromAssessment: (id: number, payload: { slotId: number; visitType?: string; notes?: string }) =>
-    apiRequest<unknown>(`/assessments/${id}/book`, {
-      method: 'POST',
-      body: payload
-    }),
+  bookFromAssessment: (id: number, sessionType?: 'VIRTUAL' | 'IN_PERSON') => {
+    const qs = sessionType ? `?sessionType=${encodeURIComponent(sessionType)}` : '';
+    return apiRequest<unknown>(`/assessments/${id}/book${qs}`, { method: 'POST' });
+  },
 
   deleteAssessment: (id: number) =>
     apiRequest<void>(`/assessments/${id}`, { method: 'DELETE' })

@@ -10,7 +10,7 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 /** One assistant turn: what to show and speak, plus real booking options when it has found some. */
 @Schema(description = "One assistant turn. `message` is shown and spoken; `proposal` and `options` are "
         + "present only when `state` is `PROPOSAL`. Nothing is booked until the proposal is confirmed.")
-public record AssistantReply(
+public record AssistantChatResponse(
         @Schema(allowableValues = {"ASK", "PROPOSAL", "NO_AVAILABILITY", "EMERGENCY"})
         State state,
         String message,
@@ -19,14 +19,14 @@ public record AssistantReply(
         @Schema(description = "Draft proposal pre-filled with the first option.")
         BookingProposalResponse proposal,
         @Schema(description = "Up to three real doctor/slot options, earliest first.")
-        List<Option> options) {
+        List<AssistantOptionResponse> options) {
 
     /** Kind of turn. */
     public enum State { ASK, PROPOSAL, NO_AVAILABILITY, EMERGENCY }
 
     /** A doctor and a free slot read from the database. */
-    public record Option(Long doctorId, String doctorName, String specialtyName, Long slotId,
-                         Instant startAt, Instant endAt, ConsultationType sessionType,
-                         String whenText) {
+    public record AssistantOptionResponse(Long doctorId, String doctorName, String specialtyName,
+                                          Long slotId, Instant startAt, Instant endAt,
+                                          ConsultationType sessionType, String whenText) {
     }
 }

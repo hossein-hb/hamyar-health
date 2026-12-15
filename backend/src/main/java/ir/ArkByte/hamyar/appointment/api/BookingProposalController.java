@@ -39,8 +39,9 @@ import jakarta.validation.Valid;
 /**
  * Voice and text booking proposals (Sprint 3: 3.6.1-3.6.5).
  *
- * <p>The audio variant currently answers {@code 503 SRV-002} because the speech-to-text client is
- * a documented stub; the text variant works end to end.</p>
+ * <p>The audio variant is transcribed by the configured speech-to-text client; it answers
+ * {@code 503 SRV-002} when the provider is not configured, while the text variant works end to
+ * end.</p>
  */
 @Tag(name = "Booking Proposals", description = "The voice and text assistant that turns a request "
         + "into a confirmable booking proposal. A proposal books nothing until it is confirmed.")

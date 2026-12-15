@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -6,10 +6,7 @@ import {
   Card,
   CardContent,
   Chip,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
+  Rating,
   Stack,
   TextField,
   Typography
@@ -17,17 +14,97 @@ import {
 import { MedicalServices as AssessmentIcon } from '@mui/icons-material';
 import { assessmentService, AssessmentResponse } from '../../services/assessmentService';
 import { ErrorState } from '../../components/common/StateFeedback';
+import { extractErrorMessage } from '../../utils/errorUtils';
 
 interface AssessmentPageProps {
   onNavigate: (screenId: string) => void;
 }
 
+const NEXT_STEP_LABEL: Record<string, string> = {
+  BOOK_APPOINTMENT: 'برای دریافت نوبت، یک پزشک انتخاب کنید.',
+  EMERGENCY_CARE: 'این علائم ممکن است اورژانسی باشد؛ همین حالا با اورژانس (۱۱۵) تماس بگیرید.',
+  NONE: 'با این حال، مراجعه به پزشک برای تشخیص قطعی توصیه می‌شود.'
+};
+
 export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
   const [symptomsText, setSymptomsText] = useState('');
-  const [severity, setSeverity] = useState<'MILD' | 'MODERATE' | 'SEVERE'>('MILD');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [history, setHistory] = useState<AssessmentResponse[]>([]);
+  const [selected, setSelected] = useState<AssessmentResponse | null>(null);
   const [result, setResult] = useState<AssessmentResponse | null>(null);
+  const [feedbackRating, setFeedbackRating] = useState(0);
+
+  useEffect(() => {
+    loadHistory();
+  }, []);
+
+  const loadHistory = async () => {
+    try {
+      const page = await assessmentService.getHistory(0, 20);
+      setHistory(page.content);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در بارگذاری تاریخچه.'));
+    }
+  };
+
+  const handleFeedback = async (id: number) => {
+    if (!feedbackRating) {
+      setError('برای ثبت بازخورد، یک امتیاز ۱ تا ۵ انتخاب کنید.');
+      return;
+    }
+    try {
+      await assessmentService.submitFeedback(id, feedbackRating);
+      setFeedbackRating(0);
+      await loadHistory();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در ثبت بازخورد. ممکن است ارزیابی قبلاً امتیازدهی شده باشد.'));
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    try {
+      await assessmentService.deleteAssessment(id);
+      if (selected?.id === id) setSelected(null);
+      await loadHistory();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در حذف ارزیابی.'));
+    }
+  };
+
+  const handleVoice = async (file: File) => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await assessmentService.createFromAudio(file);
+      setSymptomsText(res.assessment.text);
+      setResult(res.assessment);
+      await loadHistory();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در ارزیابی صوتی. سرویس تبدیل گفتار به نوشتار ممکن است در دسترس نباشد.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelect = async (id: number) => {
+    try {
+      const res = await assessmentService.getById(id);
+      setSelected(res);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در بارگذاری جزئیات.'));
+    }
+  };
+
+  const handleBook = async (id: number) => {
+    setError('');
+    try {
+      await assessmentService.bookFromAssessment(id, 'VIRTUAL');
+      onNavigate('assistant');
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در شروع رزرو. ارزیابی باید تخصص پیشنهادی داشته باشد.'));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,17 +112,57 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
     setLoading(true);
     setError('');
     try {
-      const res = await assessmentService.createAssessment({
-        symptomsText: symptomsText.trim(),
-        severity
-      });
+      const res = await assessmentService.createAssessment({ text: symptomsText.trim() });
       setResult(res);
+      await loadHistory();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'خطا در تحلیل علائم.');
+      setError(extractErrorMessage(err, 'خطا در تحلیل علائم.'));
     } finally {
       setLoading(false);
     }
   };
+
+  const renderResult = (assessment: AssessmentResponse) => (
+    <Card sx={{ borderColor: 'primary.main' }}>
+      <CardContent>
+        <Stack spacing={2}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              نتیجه ارزیابی اولیه
+            </Typography>
+            {assessment.isEmergency && (
+              <Chip label="احتمال اورژانسی" color="error" />
+            )}
+          </Box>
+          {assessment.emergencyMessage && (
+            <Alert severity="error">{assessment.emergencyMessage}</Alert>
+          )}
+          {assessment.suggestedSpecialty?.name && (
+            <Typography variant="subtitle1" color="primary.main" sx={{ fontWeight: 700 }}>
+              تخصص پیشنهادی: {assessment.suggestedSpecialty.name}
+            </Typography>
+          )}
+          {assessment.text && (
+            <Typography variant="body2" color="text.secondary">{assessment.text}</Typography>
+          )}
+          {assessment.nextStepSuggestion && NEXT_STEP_LABEL[assessment.nextStepSuggestion] && (
+            <Typography variant="body1">{NEXT_STEP_LABEL[assessment.nextStepSuggestion]}</Typography>
+          )}
+          {assessment.disclaimer && (
+            <Alert severity="info">{assessment.disclaimer}</Alert>
+          )}
+          <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1 }}>
+            <Button variant="contained" onClick={() => onNavigate('doctors-list')}>
+              جستجو و رزرو نوبت پزشک
+            </Button>
+            <Button variant="outlined" onClick={() => onNavigate('assistant')}>
+              ادامه با دستیار صوتی
+            </Button>
+          </Stack>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
 
   return (
     <Stack spacing={3}>
@@ -57,10 +174,6 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
           پیشنهاد تخصص پزشکی مناسب بر اساس شرح حال شما
         </Typography>
       </Box>
-
-      <Alert severity="warning">
-        <strong>سلب مسئولیت پزشکی:</strong> همیار سلامت جایگزین تشخیص پزشک یا خدمات اورژانس نیست. در موارد اورژانسی فوراً با ۱۱۵ تماس بگیرید.
-      </Alert>
 
       {error && <ErrorState message={error} />}
 
@@ -74,21 +187,9 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
                 onChange={(e) => setSymptomsText(e.target.value)}
                 multiline
                 rows={4}
-                placeholder="مثلاً: از دو روز پیش سردرد خفیف و سرگیجه دارم..."
+                placeholder="مثلا: از دو روز پیش سردرد خفیف و سرگیجه دارم..."
                 required
               />
-              <FormControl fullWidth size="small">
-                <InputLabel>شدت علائم</InputLabel>
-                <Select
-                  value={severity}
-                  label="شدت علائم"
-                  onChange={(e) => setSeverity(e.target.value as 'MILD' | 'MODERATE' | 'SEVERE')}
-                >
-                  <MenuItem value="MILD">خفیف</MenuItem>
-                  <MenuItem value="MODERATE">متوسط</MenuItem>
-                  <MenuItem value="SEVERE">شدید</MenuItem>
-                </Select>
-              </FormControl>
               <Button
                 type="submit"
                 variant="contained"
@@ -98,41 +199,75 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
               >
                 {loading ? 'در حال بررسی...' : 'دریافت پیشنهاد تخصص'}
               </Button>
+              <Button
+                component="label"
+                variant="outlined"
+                disabled={loading}
+              >
+                ارزیابی صوتی
+                <input
+                  type="file"
+                  accept="audio/*"
+                  hidden
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) handleVoice(f); }}
+                />
+              </Button>
+              {selected && (
+                <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    جزئیات ارزیابی {selected.id}
+                  </Typography>
+                  <Typography variant="body2" sx={{ my: 0.5 }}>{selected.text}</Typography>
+                  {selected.suggestedSpecialty?.name && (
+                    <Typography variant="body2" color="primary.main">
+                      تخصص: {selected.suggestedSpecialty.name}
+                    </Typography>
+                  )}
+                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1 }}>
+                    <Rating
+                      value={feedbackRating}
+                      onChange={(_, value) => setFeedbackRating(value ?? 0)}
+                      size="small"
+                      aria-label="امتیاز مفید بودن ارزیابی"
+                    />
+                    <Button size="small" variant="outlined" onClick={() => handleFeedback(selected.id)}>
+                      ثبت بازخورد
+                    </Button>
+                  </Stack>
+                </Box>
+              )}
             </Stack>
           </Box>
         </CardContent>
       </Card>
 
-      {result && (
-        <Card sx={{ borderColor: 'primary.main' }}>
-          <CardContent>
-            <Stack spacing={2}>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                  نتیجه ارزیابی اولیه
-                </Typography>
-                {result.urgencyLevel && (
-                  <Chip
-                    label={`اولویت: ${result.urgencyLevel}`}
-                    color={result.urgencyLevel === 'EMERGENCY' || result.urgencyLevel === 'HIGH' ? 'error' : 'info'}
-                  />
-                )}
-              </Box>
-              {result.recommendedSpecialtyName && (
-                <Typography variant="subtitle1" color="primary.main" sx={{ fontWeight: 700 }}>
-                  تخصص پیشنهادی: {result.recommendedSpecialtyName}
-                </Typography>
-              )}
-              {result.guidanceText && (
-                <Typography variant="body1">{result.guidanceText}</Typography>
-              )}
-              <Button variant="contained" onClick={() => onNavigate('doctors-list')}>
-                جستجو و رزرو نوبت پزشک
-              </Button>
+      {result && renderResult(result)}
+
+      <Card>
+        <CardContent>
+          <Typography variant="h6" gutterBottom>تاریخچه ارزیابی‌ها</Typography>
+          {history.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">موردی یافت نشد.</Typography>
+          ) : (
+            <Stack spacing={1}>
+              {history.map((a) => (
+                <Box key={a.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+                  <Typography variant="subtitle2">
+                    {a.suggestedSpecialty?.name || 'بدون تخصص'}
+                    {a.isEmergency ? ' — احتمالا اورژانسی' : ''}
+                  </Typography>
+                  <Typography variant="body2">{a.text}</Typography>
+                  <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                    <Button size="small" onClick={() => handleSelect(a.id)}>جزئیات</Button>
+                    <Button size="small" onClick={() => handleBook(a.id)}>رزرو</Button>
+                    <Button size="small" color="error" onClick={() => handleDelete(a.id)}>حذف</Button>
+                  </Stack>
+                </Box>
+              ))}
             </Stack>
-          </CardContent>
-        </Card>
-      )}
+          )}
+        </CardContent>
+      </Card>
     </Stack>
   );
 }

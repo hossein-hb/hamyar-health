@@ -23,8 +23,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Payment Administration", description = "Admin payment review and immutable event logs. Monetary values are Toman (IRT).")
-@SecurityRequirement(name = "bearerAuth")
+@Tag(name = "Payments & Mock Gateway", description = "Administrator payment records and event logs. Monetary values are Toman (IRT).")
+@io.swagger.v3.oas.annotations.security.SecurityRequirements({
+        @SecurityRequirement(name = "bearerAuth"),
+        @SecurityRequirement(name = "cookieAuth")
+})
 @RestController
 @RequestMapping("/admin/payments")
 @PreAuthorize("hasRole('ADMIN')")
@@ -37,7 +40,7 @@ public class AdminPaymentController {
     }
 
     @Operation(operationId = "listPaymentsForAdmin", summary = "List payments for administrators",
-            description = "Optionally filters by payment status. Amounts are Toman (IRT). Requires ROLE_ADMIN.")
+            description = "ADMIN only. Optionally filter by one `PaymentStatus`; results use the shared page envelope and default to newest first. Payment and financial amounts are Toman (IRT).")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "A page of payments."))
     @GetMapping
     public PageResponse<PaymentResponse> list(
@@ -48,7 +51,7 @@ public class AdminPaymentController {
     }
 
     @Operation(operationId = "listPaymentLogs", summary = "List payment event logs",
-            description = "Returns immutable payment events, oldest first. Requires ROLE_ADMIN.")
+            description = "ADMIN only. Returns paginated payment events oldest first. Internal event metadata is for administrative diagnosis and is not a patient-facing payment contract.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "A page of payment log events."),
             @ApiResponse(responseCode = "404", description = "Payment does not exist.")

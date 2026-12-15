@@ -120,6 +120,12 @@ public class BookingProposalService {
         return propose(userId, transcript);
     }
 
+    /** Sprint 4: Backend STT fallback - transcribe audio using configured STT provider. */
+    @Transactional
+    public String transcribeAudio(MultipartFile audio) {
+        return speechToTextClient.transcribe(audio);
+    }
+
     /** Sprint 3: GET /voice-assistant/appointments/{proposalId} - lazily expires stale drafts. */
     @Transactional
     public BookingProposalResponse get(Long userId, Long proposalId) {

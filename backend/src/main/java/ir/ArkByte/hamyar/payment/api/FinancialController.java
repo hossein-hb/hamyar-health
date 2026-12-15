@@ -27,8 +27,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Financial Accounts", description = "Read-only simulated doctor and Hamyar accounting records. All amounts are Toman (IRT); none imply a bank transfer or settlement.")
-@SecurityRequirement(name = "bearerAuth")
+@Tag(name = "Doctor Financials & Withdrawals", description = "Doctor's own simulated financial summary and ledger. Amounts are Toman (IRT); no bank transfer or settlement is implied.")
+@io.swagger.v3.oas.annotations.security.SecurityRequirements({
+        @SecurityRequirement(name = "bearerAuth"),
+        @SecurityRequirement(name = "cookieAuth")
+})
 @RestController
 @RequestMapping("/financial")
 public class FinancialController {
@@ -42,16 +45,22 @@ public class FinancialController {
         this.financialQueries = financialQueries;
     }
 
-    @Operation(summary = "Read the active appointment commission policy", description = "ADMIN only. A missing policy means appointment payments remain disabled.")
-    @ApiResponse(responseCode = "200", description = "Current immutable policy version.")
+    @Operation(tags = {"Financial Policies & Administration"}, summary = "Read the active appointment commission policy", description = "ADMIN only. Returns the active immutable version. A missing policy means appointment payments remain disabled; the rate is a percentage, not a currency amount.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Current immutable policy version."),
+            @ApiResponse(responseCode = "404", description = "No active commission policy is configured.")
+    })
     @GetMapping("/admin/commission-policy")
     @PreAuthorize("hasRole('ADMIN')")
     public CommissionPolicyResponse currentCommissionPolicy(@AuthenticationPrincipal HamyarPrincipal principal) {
         return commissionPolicies.current(principal.id());
     }
 
-    @Operation(summary = "Create and activate a commission policy", description = "ADMIN only. Creates a new version; prior payments retain their stored snapshots. Rate is a percentage from 0.00 to less than 100.00.")
-    @ApiResponse(responseCode = "201", description = "New policy version activated.")
+    @Operation(tags = {"Financial Policies & Administration"}, summary = "Create and activate a commission policy", description = "ADMIN only. Creates a new immutable version; prior payments retain their stored snapshots. Rate is a percentage from 0.00 to less than 100.00, not a currency amount.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponses({
+            @ApiResponse(responseCode = "201", description = "New policy version activated."),
+            @ApiResponse(responseCode = "422", description = "Rate must be from 0.00 inclusive to less than 100.00, with at most two decimals.")
+    })
     @PostMapping("/admin/commission-policy")
     @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
@@ -61,14 +70,16 @@ public class FinancialController {
         return commissionPolicies.createAndActivate(principal.id(), request);
     }
 
-    @Operation(summary = "Read own doctor financial summary", description = "DOCTOR only. Shows internal simulated available earnings and tracked debt, not an actual bank balance.")
+    @Operation(tags = {"Doctor Financials & Withdrawals"}, summary = "Read own doctor financial summary", description = "DOCTOR only; the account is selected from the authenticated doctor and cannot be queried for another doctor. Shows internal simulated available earnings and outstanding debt, not an actual bank balance or withdrawable balance.")
+    @ApiResponse(responseCode = "200", description = "Doctor's own account summary.")
     @GetMapping("/doctor/me/summary")
     @PreAuthorize("hasRole('DOCTOR')")
     public DoctorFinancialSummaryResponse doctorSummary(@AuthenticationPrincipal HamyarPrincipal principal) {
         return financialQueries.doctorSummary(principal.id());
     }
 
-    @Operation(summary = "Read own doctor financial ledger", description = "DOCTOR only. Paginated immutable simulated entries in Toman (IRT). Supports standard page, size, and sort parameters.")
+    @Operation(tags = {"Doctor Financials & Withdrawals"}, summary = "Read own doctor financial ledger", description = "DOCTOR only; returns only the authenticated doctor's paginated immutable simulated entries in Toman (IRT). Supports page, size, and sort parameters; default is 20 newest entries.")
+    @ApiResponse(responseCode = "200", description = "Page of the doctor's own ledger entries.")
     @GetMapping("/doctor/me/ledger")
     @PreAuthorize("hasRole('DOCTOR')")
     public PageResponse<FinancialLedgerEntryResponse> doctorLedger(
@@ -78,14 +89,14 @@ public class FinancialController {
         return financialQueries.doctorLedger(principal.id(), pageable);
     }
 
-    @Operation(summary = "Read Hamyar platform financial summary", description = "ADMIN only. This dedicated simulated accounting balance is not an ordinary admin wallet or a bank balance.")
+    @Operation(tags = {"Platform Financials"}, summary = "Read Hamyar platform financial summary", description = "ADMIN only. This dedicated simulated accounting balance is separate from patient wallets and doctor accounts; it is not a bank balance.")
     @GetMapping("/admin/platform/summary")
     @PreAuthorize("hasRole('ADMIN')")
     public PlatformFinancialSummaryResponse platformSummary(@AuthenticationPrincipal HamyarPrincipal principal) {
         return financialQueries.platformSummary(principal.id());
     }
 
-    @Operation(summary = "Read Hamyar platform ledger", description = "ADMIN only. Paginated immutable simulated ledger entries in Toman (IRT). Supports standard page, size, and sort parameters.")
+    @Operation(tags = {"Platform Financials"}, summary = "Read Hamyar platform ledger", description = "ADMIN only. Returns paginated immutable simulated ledger entries in Toman (IRT), newest first by default. Supports page, size, and sort parameters.")
     @GetMapping("/admin/platform/ledger")
     @PreAuthorize("hasRole('ADMIN')")
     public PageResponse<FinancialLedgerEntryResponse> platformLedger(

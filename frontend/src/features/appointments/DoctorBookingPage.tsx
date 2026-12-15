@@ -93,7 +93,6 @@ export default function DoctorBookingPage() {
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON'>('VIRTUAL');
-  const [notes, setNotes] = useState('');
   const [booking, setBooking] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState('');
   const [dialogError, setDialogError] = useState('');
@@ -158,7 +157,6 @@ export default function DoctorBookingPage() {
     setSelectedDate('');
     setSlots([]);
     setSelectedSlotId(null);
-    setNotes('');
     setBookingSuccess('');
     setDialogError('');
     setLoadingSlots(true);
@@ -202,8 +200,7 @@ export default function DoctorBookingPage() {
       await appointmentService.bookAppointment({
         doctorId: activeDoctor.id,
         slotId: selectedSlotId,
-        sessionType,
-        notes: notes.trim() || undefined
+        sessionType
       });
       setBookingSuccess('نوبت شما با موفقیت ثبت شد.');
       setActiveDoctor(null);
@@ -418,14 +415,6 @@ export default function DoctorBookingPage() {
                 </Stack>
               )}
             </Box>
-
-            <TextField
-              label="توضیحات برای پزشک (اختیاری)"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              multiline
-              rows={2}
-            />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

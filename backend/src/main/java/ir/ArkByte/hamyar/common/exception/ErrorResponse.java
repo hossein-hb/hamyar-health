@@ -23,7 +23,8 @@ public record ErrorResponse(
                 example = "Request validation failed.",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         String message,
-        @Schema(description = "Per-field validation errors; null when the failure is not a field "
-                + "validation.", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Schema(description = "Per-field validation errors; an empty array when the failure is not "
+                + "a field validation.", requiredMode = Schema.RequiredMode.REQUIRED,
+                example = "[]")
         List<FieldErrorResponse> fieldErrors) {
 }

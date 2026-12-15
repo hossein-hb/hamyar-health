@@ -66,6 +66,7 @@ describe('Font size preference scaling across UI', () => {
 
       await waitFor(() => {
         expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
+        expect(document.querySelector(`.hamyar-font-${size.toLowerCase()}`)).not.toBeNull();
       });
 
       const dashHeading = screen.getByRole('heading', { name: 'داشبورد سلامت من' });
@@ -119,10 +120,10 @@ describe('Font size preference scaling across UI', () => {
       getComputedStyle(screen.getByRole('heading', { name: 'تنظیمات حساب کاربری' })).fontSize
     );
 
-    // Change MUI Select for fontSize to LARGE
-    const fontSelect = screen.getByRole('combobox');
+    // Change MUI Select for fontSize to LARGE (wait for the profile/preferences load to finish)
+    const fontSelect = await screen.findByRole('combobox');
     fireEvent.mouseDown(fontSelect);
-    const largeOption = await screen.findByRole('option', { name: 'بزرگ (مناسب سالمندان)' });
+    const largeOption = await screen.findByRole('option', { name: 'بزرگ' });
     fireEvent.click(largeOption);
 
     fireEvent.click(screen.getByRole('button', { name: 'ذخیره تنظیمات دسترسی‌پذیری' }));

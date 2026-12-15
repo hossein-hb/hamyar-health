@@ -29,8 +29,11 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
-@Tag(name = "Wallet", description = "Wallet balance and immutable transaction ledger. Amounts are Toman (IRT).")
-@SecurityRequirement(name = "bearerAuth")
+@Tag(name = "Patient Wallet", description = "Patient wallet balance, top-up, and immutable transaction history. Amounts are Toman (IRT).")
+@io.swagger.v3.oas.annotations.security.SecurityRequirements({
+        @SecurityRequirement(name = "bearerAuth"),
+        @SecurityRequirement(name = "cookieAuth")
+})
 @RestController
 @RequestMapping("/wallet")
 @PreAuthorize("hasRole('PATIENT')")
@@ -45,7 +48,7 @@ public class WalletController {
     }
 
     @Operation(operationId = "getCurrentWallet", summary = "Get the current user's wallet",
-            description = "Creates a wallet with a zero Toman balance on first access. PATIENT only.")
+            description = "PATIENT only; returns only the authenticated patient's wallet. Creates a wallet with a zero Toman balance on first access. Balance is Toman (IRT); the wallet is separate from doctor and platform financial accounts.")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "Wallet balance in Toman (IRT)."))
     @GetMapping
     public WalletResponse getWallet(@AuthenticationPrincipal HamyarPrincipal principal) {
@@ -65,10 +68,11 @@ public class WalletController {
     }
 
     @Operation(operationId = "topUpWallet", summary = "Start a wallet top-up",
-            description = "PATIENT only. Creates a PENDING payment and returns its simulated gateway URL. Amount is Toman (IRT); 50000.00 means 50,000 Toman.")
+            description = "PATIENT only. Creates a PENDING WALLET_TOP_UP payment and returns a simulated Mock Gateway URL. Submit an amount in Toman (IRT), not card, CVV, OTP, or banking credentials. The wallet is credited only after a verified successful callback; 50000.00 means 50,000 Toman.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Pending payment and simulated gateway URL."),
-            @ApiResponse(responseCode = "422", description = "Amount must be positive and have at most two decimal places.")
+            @ApiResponse(responseCode = "422", description = "Amount must be positive and have at most two decimal places."),
+            @ApiResponse(responseCode = "503", description = "The simulated gateway could not initialize the payment (`SRV-002`).")
     })
     @PostMapping("/topup")
     @ResponseStatus(HttpStatus.CREATED)

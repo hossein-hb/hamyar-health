@@ -21,6 +21,7 @@ import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -107,6 +108,13 @@ public class GlobalExceptionHandler {
             MissingServletRequestParameterException exception) {
         return build(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION,
                 "پارامتر «" + exception.getParameterName() + "» لازم است", List.of());
+    }
+
+    /** A required HTTP header is missing (400 VAL-001). */
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ErrorResponse> handleMissingHeader(MissingRequestHeaderException exception) {
+        return build(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION,
+                "هدر «" + exception.getHeaderName() + "» لازم است", List.of());
     }
 
     /** A query parameter or path variable of the wrong type (400 VAL-001). */

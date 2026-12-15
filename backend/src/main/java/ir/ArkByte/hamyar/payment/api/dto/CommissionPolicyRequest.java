@@ -10,6 +10,6 @@ import jakarta.validation.constraints.NotNull;
 @Schema(description = "A new version of the configurable appointment commission policy. Rate is percent, not a currency amount.")
 public record CommissionPolicyRequest(
         @NotNull @DecimalMin("0.00") @Digits(integer = 3, fraction = 2)
-        @Schema(description = "Platform commission percentage, from 0.00 up to but not including 100.00.", example = "10.00")
+        @Schema(description = "Required platform commission percentage from 0.00 inclusive to 100.00 exclusive, with at most two decimals. This is a rate, not a Toman amount.", example = "10.00", requiredMode = Schema.RequiredMode.REQUIRED)
         BigDecimal rate) {
 }

@@ -38,7 +38,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Payments", description = "Payment initiation and status. All monetary amounts are Toman (IRT).")
+@Tag(name = "Payments & Mock Gateway", description = "Patient payment initiation, simulated gateway callbacks, payment status, and payment administration. All monetary amounts are Toman (IRT).")
 @RestController
 @RequestMapping("/payments")
 public class PaymentController {
@@ -51,13 +51,17 @@ public class PaymentController {
         this.refundQueryService = refundQueryService;
     }
 
-    @Operation(operationId = "initiatePayment", summary = "Initiate a payment",
-            description = "PATIENT only. Creates a pending wallet top-up payment and returns a simulated gateway URL. Amount is Toman (IRT); 50000.00 means 50,000 Toman.")
+    @Operation(operationId = "initiatePayment", tags = {"Payments & Mock Gateway"}, summary = "Initiate a wallet top-up payment",
+            description = "PATIENT only. Creates a PENDING WALLET_TOP_UP payment and returns a simulated Mock Gateway URL. Amount is Toman (IRT). No card number, CVV, OTP, or banking credentials are requested. The wallet is credited only after a verified successful callback.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Payment initiated."),
-            @ApiResponse(responseCode = "422", description = "Invalid Toman amount.")
+            @ApiResponse(responseCode = "422", description = "Invalid Toman amount."),
+            @ApiResponse(responseCode = "503", description = "The simulated gateway could not initialize the payment (`SRV-002`).")
     })
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @PostMapping("/initiate")
     @PreAuthorize("hasRole('PATIENT')")
     @ResponseStatus(HttpStatus.CREATED)
@@ -67,15 +71,19 @@ public class PaymentController {
     }
 
     @Operation(operationId = "initiateAppointmentPayment", summary = "Initiate an appointment payment",
-            description = "Creates a separate simulated appointment payment using the immutable price snapshot recorded at booking. The client cannot supply or override the amount. A configured commission policy is required. On verified success, internal doctor/platform allocations are recorded; no wallet credit, real transfer, or settlement occurs.")
+            description = "PATIENT only and only for the authenticated patient's appointment. Creates a separate APPOINTMENT payment using the immutable booking-time price snapshot; this endpoint has no request body and the client cannot set the amount or commission. Requires an active commission policy. A verified successful callback records internal doctor/platform allocations; no patient wallet credit, real transfer, or settlement occurs.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Appointment payment initiated."),
             @ApiResponse(responseCode = "403", description = "Requires ROLE_PATIENT and appointment ownership."),
             @ApiResponse(responseCode = "404", description = "Appointment does not exist or is not owned by the patient."),
             @ApiResponse(responseCode = "409", description = "A pending or approved appointment payment already exists."),
-            @ApiResponse(responseCode = "422", description = "The appointment has no valid booking-time price or no active commission policy is configured.")
+            @ApiResponse(responseCode = "422", description = "The appointment has no valid booking-time price or no active commission policy is configured."),
+            @ApiResponse(responseCode = "503", description = "The simulated gateway could not initialize the payment (`SRV-002`).")
     })
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @PostMapping("/appointments/{appointmentId}/initiate")
     @PreAuthorize("hasRole('PATIENT')")
     @ResponseStatus(HttpStatus.CREATED)
@@ -87,8 +95,17 @@ public class PaymentController {
     }
 
     @Operation(operationId = "payAppointmentFromWallet", summary = "Pay an appointment from the patient's wallet",
-            description = "PATIENT only. The amount is taken from the appointment's immutable booking-time price snapshot; the endpoint accepts no amount or commission from the client. The wallet debit and doctor/platform allocation are atomic internal accounting entries; no gateway is called.")
-    @SecurityRequirement(name = "bearerAuth")
+            description = "PATIENT only and appointment owner only. No request body is accepted: amount and commission come from the immutable booking-time snapshot and active policy. The wallet debit and doctor/platform allocation are atomic internal accounting entries; the Mock Gateway is not called.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Payment approved from the patient wallet and internal allocation recorded."),
+            @ApiResponse(responseCode = "404", description = "Appointment does not exist or is not owned by the patient."),
+            @ApiResponse(responseCode = "409", description = "Appointment is ineligible or already has a payment attempt."),
+            @ApiResponse(responseCode = "422", description = "Invalid booking-time price, missing active commission policy, or insufficient wallet balance.")
+    })
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @PostMapping("/appointments/{appointmentId}/wallet")
     @PreAuthorize("hasRole('PATIENT')")
     public PaymentResponse payAppointmentFromWallet(
@@ -98,14 +115,17 @@ public class PaymentController {
         return paymentService.payAppointmentFromWallet(principal.id(), appointmentId);
     }
 
-    @Operation(operationId = "paymentGatewayCallback", summary = "Receive a gateway callback",
-            description = "Public simulated gateway callback. The server validates the unpredictable authority using the gateway adapter; the success parameter alone is never trusted. It returns no payment details.")
-    @ApiResponses(@ApiResponse(responseCode = "200", description = "Generic callback acknowledgement; unknown and invalid references are indistinguishable."))
+    @Operation(operationId = "paymentGatewayCallback", tags = {"Payments & Mock Gateway"}, summary = "Receive a simulated gateway callback",
+            description = "Public GET callback used by the Mock Gateway redirect; no JWT or CSRF token is required. The server validates the unpredictable authority using the gateway adapter; the success parameter alone is never trusted. The acknowledgement is not proof of payment success—fetch the payment with GET /payments/{id}. It returns no payment details.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Generic callback acknowledgement; unknown and invalid references are indistinguishable."),
+            @ApiResponse(responseCode = "503", description = "The simulated gateway could not verify the callback (`SRV-002`).")
+    })
     @GetMapping("/callback")
     public PaymentCallbackResponse callback(
             @Parameter(description = "Payment id supplied in the gateway redirect.", example = "501")
             @RequestParam @Positive Long paymentId,
-            @Parameter(description = "Simulated gateway outcome; not trusted without the authority.", example = "true")
+            @Parameter(description = "Simulated gateway outcome; not trusted without the authority.", example = "true", schema = @io.swagger.v3.oas.annotations.media.Schema(allowableValues = {"true", "false"}))
             @RequestParam String success,
             @Parameter(description = "Unpredictable authority returned at initiation.")
             @RequestParam String authority,
@@ -120,14 +140,16 @@ public class PaymentController {
         return paymentService.processCallback(paymentId, params);
     }
 
-    @Operation(operationId = "manuallyApprovePayment", summary = "Manually approve a payment",
-            description = "Admin-only for supported non-top-up payment purposes. WALLET_TOP_UP cannot be manually approved and is credited only after successful gateway verification. Amounts are Toman (IRT).")
+    @Operation(operationId = "manuallyApprovePayment", tags = {"Payments & Mock Gateway"}, summary = "Manual payment approval (unavailable for current purposes)",
+            description = "ADMIN-only route retained for compatibility. It currently cannot approve either supported purpose: WALLET_TOP_UP and APPOINTMENT both require successful Mock Gateway verification. Every existing payment therefore receives HTTP 409 (`BIZ-004`) from this operation; this is not a supported frontend payment workflow.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Approved payment."),
-            @ApiResponse(responseCode = "403", description = "Requires ROLE_ADMIN."),
-            @ApiResponse(responseCode = "409", description = "Payment is not pending.")
+            @ApiResponse(responseCode = "409", description = "Both supported purposes (`WALLET_TOP_UP` and `APPOINTMENT`) are not manually approvable; gateway verification is required (`BIZ-004`)."),
+            @ApiResponse(responseCode = "403", description = "Requires ROLE_ADMIN.")
     })
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasRole('ADMIN')")
     public PaymentResponse approve(@AuthenticationPrincipal HamyarPrincipal principal,
@@ -136,14 +158,17 @@ public class PaymentController {
         return paymentService.approveManually(id, principal.id());
     }
 
-    @Operation(operationId = "manuallyRejectPayment", summary = "Reject a payment",
-            description = "Admin-only. A pending payment can be rejected once; provide a reason.")
+    @Operation(operationId = "manuallyRejectPayment", tags = {"Payments & Mock Gateway"}, summary = "Reject a pending payment",
+            description = "ADMIN only. Rejects a pending payment once; provide a non-blank reason of at most 500 characters. Rejection does not approve a payment or trigger a transfer.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Rejected payment."),
             @ApiResponse(responseCode = "403", description = "Requires ROLE_ADMIN."),
             @ApiResponse(responseCode = "409", description = "Payment is not pending.")
     })
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasRole('ADMIN')")
     public PaymentResponse reject(@AuthenticationPrincipal HamyarPrincipal principal,
@@ -153,10 +178,13 @@ public class PaymentController {
         return paymentService.rejectManually(id, principal.id(), request.reason());
     }
 
-    @Operation(operationId = "listCurrentUserPayments", summary = "List current user's payments",
+    @Operation(operationId = "listCurrentUserPayments", tags = {"Payments & Mock Gateway"}, summary = "List current user's payments",
             description = "Returns only payments owned by the authenticated caller, newest first. Amounts are Toman (IRT).")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "A page of the caller's payments."))
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @GetMapping
     @PreAuthorize("isAuthenticated()")
     public PageResponse<PaymentResponse> listMine(
@@ -166,9 +194,12 @@ public class PaymentController {
         return paymentService.getUserPayments(principal.id(), pageable);
     }
 
-    @Operation(operationId = "listPaymentRefunds", summary = "List refunds for a payment",
+    @Operation(operationId = "listPaymentRefunds", tags = {"Refunds & Cancellations"}, summary = "List patient-safe refunds for a payment",
             description = "PATIENT may view only refunds for their own payment; ADMIN may view any payment's refund history. Provider responses and internal failure details are never exposed. Results are paginated and a successful status in the Mock environment is simulated, not a bank settlement.")
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @GetMapping("/{id}/refunds")
     @PreAuthorize("hasAnyRole('PATIENT', 'ADMIN')")
     public PageResponse<PatientRefundResponse> refunds(
@@ -179,13 +210,16 @@ public class PaymentController {
         return refundQueryService.forPayment(id, principal.id(), principal.role(), pageable);
     }
 
-    @Operation(operationId = "getPayment", summary = "Get payment details",
+    @Operation(operationId = "getPayment", tags = {"Payments & Mock Gateway"}, summary = "Get payment details",
             description = "Only the payment owner or an administrator can view details. Amounts are Toman (IRT).")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Payment details."),
             @ApiResponse(responseCode = "404", description = "Payment does not exist or is not visible to the caller.")
     })
-    @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
     public PaymentResponse get(@AuthenticationPrincipal HamyarPrincipal principal,

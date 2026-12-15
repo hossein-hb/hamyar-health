@@ -14,7 +14,7 @@ import ir.ArkByte.hamyar.appointment.service.BookingProposalService;
 import ir.ArkByte.hamyar.appointment.service.BookingProposalService.Candidate;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.assessment.service.AssessmentService;
-import ir.ArkByte.hamyar.assistant.api.dto.AssistantReply.Option;
+import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse.AssistantOptionResponse;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 
 /**
@@ -26,7 +26,7 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 public class AssistantProposalService {
 
     /** Real options plus the draft proposal created for the first one. */
-    public record Result(BookingProposalResponse proposal, List<Option> options) {
+    public record Result(BookingProposalResponse proposal, List<AssistantOptionResponse> options) {
     }
 
     private static final int MAX_OPTIONS = 3;
@@ -55,7 +55,7 @@ public class AssistantProposalService {
                 specialty.getName());
         BookingProposalResponse proposal = proposalService.createFromAssistant(userId, assessment,
                 originalRequest, type, found.get(0));
-        List<Option> options = found.stream().map(candidate -> new Option(
+        List<AssistantOptionResponse> options = found.stream().map(candidate -> new AssistantOptionResponse(
                 candidate.doctor().getId(), candidate.doctor().getUser().getFullName(),
                 specialty.getName(), candidate.slot().getId(), candidate.slot().getStartAt(),
                 candidate.slot().getEndAt(), type,

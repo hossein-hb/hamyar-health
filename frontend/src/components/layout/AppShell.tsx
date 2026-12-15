@@ -33,7 +33,8 @@ import {
   Person as PersonIcon,
   EventAvailable as AvailabilityIcon,
   NotificationsActive as ReminderIcon,
-  Api as ApiIcon
+  Api as ApiIcon,
+  SmartToy as AssistantIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 
@@ -77,6 +78,7 @@ export function AppShell({
     { id: 'my-schedule', label: 'برنامه روزانه من', icon: <ScheduleIcon /> },
     { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'doctors-list', label: 'جستجو و نوبت‌دهی پزشک', icon: <DoctorIcon /> },
+    { id: 'assistant', label: 'دستیار هوشمند نوبت‌دهی', icon: <AssistantIcon /> },
     { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> }
   ];
 

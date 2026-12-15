@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Box, Card, CardContent, Chip, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, Chip, Stack, TextField, Typography } from '@mui/material';
 import { appointmentService, AppointmentSummary } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
@@ -23,7 +23,25 @@ export default function MySchedulePage() {
     } catch (err: unknown) { setError(extractErrorMessage(err, 'خطا در دریافت برنامه روزانه.')); }
     finally { setLoading(false); }
   }, [date]);
-  useEffect(() => { fetchAppointments(); }, [fetchAppointments]);
+  const handleReschedule = async (id: number) => {
+    const newSlotId = window.prompt('شناسه اسلات جدید را وارد کنید:');
+    if (!newSlotId) return;
+    try {
+      await appointmentService.rescheduleAppointment(id, { slotId: Number(newSlotId) });
+      await fetchAppointments();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در تغییر زمان نوبت.'));
+    }
+  };
+
+  const handleCancel = async (id: number) => {
+    try {
+      await appointmentService.cancelAppointment(id);
+      await fetchAppointments();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در لغو نوبت.'));
+    }
+  };
 
   return <Stack spacing={3}>
     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
@@ -37,6 +55,10 @@ export default function MySchedulePage() {
         <Box><Typography variant="subtitle1" sx={{ fontWeight: 700 }}>نوبت پزشکی: {a.doctor?.name || a.doctorName || `#${a.id}`}</Typography>
           <Typography variant="body2" color="text.secondary">ساعت {new Date(a.startAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}</Typography></Box>
         <Chip label={a.status} color="secondary" size="small" />
+        <Button size="small" onClick={() => handleReschedule(a.id)}>تغییر زمان</Button>
+        {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
+          <Button size="small" color="error" onClick={() => handleCancel(a.id)}>لغو</Button>
+        )}
       </CardContent></Card>)}</Stack>}
   </Stack>;
 }
