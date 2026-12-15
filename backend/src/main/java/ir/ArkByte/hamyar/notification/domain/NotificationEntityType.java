@@ -6,5 +6,6 @@ package ir.ArkByte.hamyar.notification.domain;
 public enum NotificationEntityType {
     REMINDER,
     APPOINTMENT,
-    DOCTOR
+    DOCTOR,
+    TICKET
 }

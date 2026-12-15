@@ -13,5 +13,6 @@ public enum NotificationType {
     DOCTOR_VERIFIED,
     DOCTOR_REJECTED,
     TEST,
-    OTP
+    OTP,
+    TICKET_UPDATED
 }
