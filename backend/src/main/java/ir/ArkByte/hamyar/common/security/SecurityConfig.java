@@ -222,6 +222,9 @@ public class SecurityConfig {
                         // A gateway redirects/calls back without the user's JWT. GET is already
                         // CSRF-safe; only this exact callback route is public.
                         .requestMatchers(HttpMethod.GET, "/payments/callback").permitAll()
+                        // User-side support tickets: only patients and doctors; the admin ticket
+                        // surface will live under its own paths later.
+                        .requestMatchers("/api/tickets/**").hasAnyRole("PATIENT", "DOCTOR")
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, exception) ->
