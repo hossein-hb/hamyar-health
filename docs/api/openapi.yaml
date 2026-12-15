@@ -20708,8 +20708,379 @@ paths:
                           example: must be a future date
       security:
       - bearerAuth: []
+  /api/tickets:
+    post:
+      tags:
+      - Tickets
+      summary: Open a support ticket
+      description: |
+        PATIENT or DOCTOR. The issue type must match the category and the caller role,
+        and the optional wallet transaction or required appointment must belong to the
+        caller. The new ticket starts OPEN; another OPEN or IN_REVIEW ticket of the
+        same caller for the same transaction or appointment is 409 BIZ-004.
+      operationId: createTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTicketRequest"
+      responses:
+        "201":
+          description: The created ticket.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TicketDetailResponse"
+        "400":
+          description: '`VAL-001` invalid field or incompatible reference.'
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT or DOCTOR.'
+        "404":
+          description: '`RES-001` referenced transaction or appointment not found for the caller.'
+        "409":
+          description: '`BIZ-004` duplicate active ticket for the same resource.'
+      security:
+      - bearerAuth: []
+    get:
+      tags:
+      - Tickets
+      summary: List the caller's own tickets
+      description: |
+        PATIENT or DOCTOR. Newest first, optionally filtered by status and category.
+        Only the caller's own tickets are returned.
+      operationId: listTickets
+      parameters:
+      - name: status
+        in: query
+        description: Optional status filter.
+        required: false
+        schema:
+          type: string
+          enum:
+          - OPEN
+          - IN_REVIEW
+          - RESOLVED
+          - REJECTED
+      - name: category
+        in: query
+        description: Optional category filter.
+        required: false
+        schema:
+          type: string
+          enum:
+          - WALLET_TRANSACTION
+          - APPOINTMENT_SESSION
+          - OTHER
+      - name: page
+        in: query
+        description: Zero-based page index.
+        required: false
+        schema:
+          type: integer
+          default: 0
+      - name: size
+        in: query
+        description: Page size, 1 to 100.
+        required: false
+        schema:
+          type: integer
+          default: 20
+      responses:
+        "200":
+          description: One page of tickets.
+          content:
+            '*/*':
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TicketSummaryResponse"
+                  page:
+                    type: integer
+                    example: 0
+                  size:
+                    type: integer
+                    example: 20
+                  totalElements:
+                    type: integer
+                    format: int64
+                    example: 1
+                  totalPages:
+                    type: integer
+                    example: 1
+        "400":
+          description: '`VAL-001` invalid query parameter.'
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT or DOCTOR.'
+      security:
+      - bearerAuth: []
+  /api/tickets/meta:
+    get:
+      tags:
+      - Tickets
+      summary: List allowed categories and issue types
+      description: |
+        PATIENT or DOCTOR. Labels are Persian and only the issue types allowed for the
+        caller role are included.
+      operationId: getTicketMeta
+      responses:
+        "200":
+          description: Categories and their issue types.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TicketMetaResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT or DOCTOR.'
+      security:
+      - bearerAuth: []
+  /api/tickets/{id}:
+    get:
+      tags:
+      - Tickets
+      summary: Read one ticket of the caller
+      description: |
+        PATIENT or DOCTOR. Returns the ticket, summary of the linked transaction or
+        appointment and all admin replies. A ticket of another account is reported as
+        not found.
+      operationId: getTicket
+      parameters:
+      - name: id
+        in: path
+        description: Ticket id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: The ticket detail.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TicketDetailResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT or DOCTOR.'
+        "404":
+          description: '`RES-001` no such ticket belongs to the caller.'
+      security:
+      - bearerAuth: []
+
 components:
   schemas:
+    CreateTicketRequest:
+      type: object
+      description: Body of `POST /api/tickets`.
+      required:
+      - category
+      - issueType
+      - subject
+      - description
+      properties:
+        category:
+          type: string
+          enum:
+          - WALLET_TRANSACTION
+          - APPOINTMENT_SESSION
+          - OTHER
+        issueType:
+          type: string
+          enum:
+          - FAILED_WITHDRAWAL
+          - MONEY_DEDUCTED
+          - FAILED_DEPOSIT
+          - FAILED_REFUND
+          - EARNINGS_NOT_CREDITED
+          - DOCTOR_NO_SHOW
+          - POOR_INTERNET_QUALITY
+          - REFUND_REQUEST
+          - PATIENT_NO_SHOW
+          - PATIENT_POOR_INTERNET_QUALITY
+          - SESSION_TECHNICAL_ISSUE
+          - OTHER
+        subject:
+          type: string
+          maxLength: 150
+        description:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        walletTransactionId:
+          type: integer
+          format: int64
+          nullable: true
+        appointmentId:
+          type: integer
+          format: int64
+          nullable: true
+    TicketSummaryResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        category:
+          type: string
+        issueType:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+          enum:
+          - OPEN
+          - IN_REVIEW
+          - RESOLVED
+          - REJECTED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messageCount:
+          type: integer
+          format: int64
+    TicketMessageResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        senderType:
+          type: string
+          enum:
+          - USER
+          - SUPPORT
+        senderLabel:
+          type: string
+          example: پشتیبان همیار
+    TicketWalletTransactionSummaryResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum:
+          - CREDIT
+          - DEBIT
+        amount:
+          type: number
+        balanceAfter:
+          type: number
+        referenceType:
+          type: string
+        referenceId:
+          type: integer
+          format: int64
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    TicketAppointmentSummaryResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        sessionType:
+          type: string
+        status:
+          type: string
+        doctorName:
+          type: string
+        patientName:
+          type: string
+    TicketDetailResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        category:
+          type: string
+        issueType:
+          type: string
+        subject:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum:
+          - OPEN
+          - IN_REVIEW
+          - RESOLVED
+          - REJECTED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messageCount:
+          type: integer
+          format: int64
+        walletTransaction:
+          allOf:
+          - $ref: "#/components/schemas/TicketWalletTransactionSummaryResponse"
+        appointment:
+          allOf:
+          - $ref: "#/components/schemas/TicketAppointmentSummaryResponse"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketMessageResponse"
+    TicketIssueOptionResponse:
+      type: object
+      properties:
+        issueType:
+          type: string
+        label:
+          type: string
+    TicketCategoryMetaResponse:
+      type: object
+      properties:
+        category:
+          type: string
+        label:
+          type: string
+        issueTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketIssueOptionResponse"
+    TicketMetaResponse:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketCategoryMetaResponse"
     UpdateBookingProposalRequest:
       type: object
       description: "Body of `PUT /voice-assistant/appointments/{proposalId}`. Every\
