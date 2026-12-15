@@ -103,4 +103,142 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
     expect(screen.getByRole('button', { name: 'جستجوی پزشک' })).toBeDefined();
     expect(screen.queryByText(/سالمند/)).toBeNull();
   });
+
+  it('lets ADMIN open /admin/tickets with URL filters and shows the admin ticket menu item', async () => {
+    window.history.pushState({}, '', '/admin/tickets?status=OPEN');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 4,
+      email: 'admin@hamyar.ir',
+      fullName: 'مدیر پشتیبانی',
+      role: 'ADMIN'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (url === '/admin/tickets/stats') {
+        return { total: 1, open: 1, inReview: 0, resolved: 0, rejected: 0, unassigned: 1 } as never;
+      }
+      if (typeof url === 'string' && url.startsWith('/admin/tickets')) {
+        return {
+          content: [
+            {
+              id: 71,
+              category: 'WALLET_TRANSACTION',
+              issueType: 'FAILED_WITHDRAWAL',
+              subject: 'برداشت ناموفق',
+              status: 'OPEN',
+              priority: null,
+              createdAt: '2026-12-14T10:00:00Z',
+              updatedAt: '2026-12-15T09:00:00Z',
+              messageCount: 0,
+              requester: { id: 1, displayName: 'سارا محمدی', role: 'PATIENT' },
+              assignedTo: null
+            }
+          ],
+          page: 0,
+          size: 10,
+          totalElements: 1,
+          totalPages: 1
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('مدیریت تیکت‌های پشتیبانی')).toBeDefined();
+    await waitFor(() => {
+      expect(screen.getAllByText('برداشت ناموفق').length).toBeGreaterThan(0);
+    });
+    expect(screen.getAllByText('تیکت‌های پشتیبانی').length).toBeGreaterThan(0);
+    expect(apiSpy).toHaveBeenCalledWith(expect.stringContaining('/admin/tickets?status=OPEN'));
+  });
+
+  it('loads the admin ticket detail route directly on refresh', async () => {
+    window.history.pushState({}, '', '/admin/tickets/71');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 4,
+      email: 'admin@hamyar.ir',
+      fullName: 'مدیر پشتیبانی',
+      role: 'ADMIN'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (url === '/admin/tickets/71') {
+        return {
+          id: 71,
+          category: 'OTHER',
+          issueType: 'OTHER',
+          subject: 'مشکل ثبت نوبت',
+          description: 'مبلغ از حساب کم شد ولی نوبت ثبت نشد.',
+          status: 'OPEN',
+          priority: null,
+          createdAt: '2026-12-14T10:00:00Z',
+          updatedAt: '2026-12-15T09:00:00Z',
+          messageCount: 0,
+          requester: { id: 1, displayName: 'سارا محمدی', role: 'PATIENT' },
+          requesterEmail: 'sara@example.com',
+          requesterPhone: null,
+          assignedTo: null,
+          walletTransaction: null,
+          doctorFinancialTransaction: null,
+          appointment: null,
+          resolvedAt: null,
+          messages: []
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('مشکل ثبت نوبت')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'بازگشت به لیست تیکت‌ها' })).toBeDefined();
+  });
+
+  it('redirects a PATIENT away from /admin/tickets to the patient dashboard', async () => {
+    window.history.pushState({}, '', '/admin/tickets');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 10,
+      email: 'patient@hamyar.ir',
+      fullName: 'سارا محمدی',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
+    vi.spyOn(appointmentService, 'listMyAppointments').mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      number: 0,
+      size: 5
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
+    });
+    expect(screen.queryByText('مدیریت تیکت‌های پشتیبانی')).toBeNull();
+  });
 });
