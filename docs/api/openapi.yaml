@@ -20708,7 +20708,7 @@ paths:
                           example: must be a future date
       security:
       - bearerAuth: []
-  /api/tickets:
+  /tickets:
     post:
       tags:
       - Tickets
@@ -20821,7 +20821,7 @@ paths:
           description: '`AUTH-011` caller is not a PATIENT or DOCTOR.'
       security:
       - bearerAuth: []
-  /api/tickets/meta:
+  /tickets/meta:
     get:
       tags:
       - Tickets
@@ -20843,7 +20843,7 @@ paths:
           description: '`AUTH-011` caller is not a PATIENT or DOCTOR.'
       security:
       - bearerAuth: []
-  /api/tickets/{id}:
+  /tickets/{id}:
     get:
       tags:
       - Tickets
@@ -20881,7 +20881,7 @@ components:
   schemas:
     CreateTicketRequest:
       type: object
-      description: Body of `POST /api/tickets`.
+      description: Body of `POST /tickets`.
       required:
       - category
       - issueType

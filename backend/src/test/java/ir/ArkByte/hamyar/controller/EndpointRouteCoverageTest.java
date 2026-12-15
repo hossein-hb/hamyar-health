@@ -138,10 +138,10 @@ class EndpointRouteCoverageTest {
             {"PAYMENT-6", "GET", "/payments/{id}"},
             {"PAYMENT-7", "GET", "/admin/payments"},
             {"PAYMENT-8", "GET", "/admin/payments/{id}/logs"},
-            {"TICKET-1", "POST", "/api/tickets"},
-            {"TICKET-2", "GET", "/api/tickets"},
-            {"TICKET-3", "GET", "/api/tickets/{id}"},
-            {"TICKET-4", "GET", "/api/tickets/meta"}
+            {"TICKET-1", "POST", "/tickets"},
+            {"TICKET-2", "GET", "/tickets"},
+            {"TICKET-3", "GET", "/tickets/{id}"},
+            {"TICKET-4", "GET", "/tickets/meta"}
     };
 
     @Test

@@ -32,7 +32,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @Tag(name = "Tickets", description = "Support tickets opened by a patient or a doctor, and their replies.")
 @SecurityRequirement(name = "bearerAuth")
 @RestController
-@RequestMapping("/api/tickets")
+@RequestMapping("/tickets")
 @PreAuthorize("hasAnyRole('PATIENT','DOCTOR')")
 public class TicketController {
 

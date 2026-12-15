@@ -69,7 +69,7 @@ class TicketControllerTest extends WebMvcTestSupport {
         when(ticketService.create(eq(USER_ID), eq(RoleName.PATIENT), any(CreateTicketRequest.class)))
                 .thenReturn(createdTicket());
 
-        mockMvc.perform(post("/api/tickets").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/tickets").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"category":"WALLET_TRANSACTION","issueType":"FAILED_WITHDRAWAL",
@@ -98,7 +98,7 @@ class TicketControllerTest extends WebMvcTestSupport {
                                 "دکتر تست", "بیمار تست"),
                         List.of()));
 
-        mockMvc.perform(post("/api/tickets").with(as(RoleName.DOCTOR))
+        mockMvc.perform(post("/tickets").with(as(RoleName.DOCTOR))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"category":"APPOINTMENT_SESSION","issueType":"PATIENT_NO_SHOW",
@@ -120,7 +120,7 @@ class TicketControllerTest extends WebMvcTestSupport {
         when(ticketService.create(eq(USER_ID), eq(RoleName.PATIENT), any(CreateTicketRequest.class)))
                 .thenThrow(new BadRequestException("نوع مشکل با دسته و نقش کاربر سازگار نیست"));
 
-        mockMvc.perform(post("/api/tickets").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/tickets").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"category":"APPOINTMENT_SESSION","issueType":"PATIENT_NO_SHOW",
@@ -133,7 +133,7 @@ class TicketControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("an unknown enum value or malformed JSON is 400 VAL-001")
     void malformedBodyIsBadRequest() throws Exception {
-        mockMvc.perform(post("/api/tickets").with(as(RoleName.PATIENT))
+        mockMvc.perform(post("/tickets").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"category\":\"NOT_A_CATEGORY\",\"issueType\":\"OTHER\"}"))
                 .andExpect(status().isBadRequest())
@@ -144,10 +144,10 @@ class TicketControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("an anonymous ticket request is 401 AUTH-002")
     void anonymousIsUnauthorized() throws Exception {
-        mockMvc.perform(get("/api/tickets").with(csrfToken()))
+        mockMvc.perform(get("/tickets").with(csrfToken()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH-002"));
-        mockMvc.perform(post("/api/tickets").with(csrfToken())
+        mockMvc.perform(post("/tickets").with(csrfToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(ticketService);
@@ -156,14 +156,14 @@ class TicketControllerTest extends WebMvcTestSupport {
     @Test
     @DisplayName("ADMIN cannot use the user ticket endpoints")
     void adminIsForbidden() throws Exception {
-        mockMvc.perform(get("/api/tickets").with(as(RoleName.ADMIN)))
+        mockMvc.perform(get("/tickets").with(as(RoleName.ADMIN)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH-011"));
-        mockMvc.perform(get("/api/tickets/900").with(as(RoleName.ADMIN)))
+        mockMvc.perform(get("/tickets/900").with(as(RoleName.ADMIN)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/tickets/meta").with(as(RoleName.ADMIN)))
+        mockMvc.perform(get("/tickets/meta").with(as(RoleName.ADMIN)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/tickets").with(as(RoleName.ADMIN))
+        mockMvc.perform(post("/tickets").with(as(RoleName.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(ticketService);
@@ -177,7 +177,7 @@ class TicketControllerTest extends WebMvcTestSupport {
                         TicketCategory.WALLET_TRANSACTION, TicketIssueType.FAILED_WITHDRAWAL,
                         "برداشت ناموفق", TicketStatus.OPEN, NOW, NOW, 2)), 1, 5, 6, 2));
 
-        mockMvc.perform(get("/api/tickets").with(as(RoleName.PATIENT))
+        mockMvc.perform(get("/tickets").with(as(RoleName.PATIENT))
                         .param("page", "1")
                         .param("size", "5")
                         .param("status", "OPEN")
@@ -199,7 +199,7 @@ class TicketControllerTest extends WebMvcTestSupport {
         when(ticketService.detail(USER_ID, 900L))
                 .thenThrow(new ResourceNotFoundException("تیکت یافت نشد"));
 
-        mockMvc.perform(get("/api/tickets/900").with(as(RoleName.PATIENT)))
+        mockMvc.perform(get("/tickets/900").with(as(RoleName.PATIENT)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RES-001"));
     }
@@ -216,7 +216,7 @@ class TicketControllerTest extends WebMvcTestSupport {
                                 TicketSenderType.SUPPORT, "پشتیبان همیار")));
         when(ticketService.detail(USER_ID, 900L)).thenReturn(detail);
 
-        mockMvc.perform(get("/api/tickets/900").with(as(RoleName.PATIENT)))
+        mockMvc.perform(get("/tickets/900").with(as(RoleName.PATIENT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_REVIEW"))
                 .andExpect(jsonPath("$.messages.length()").value(2))
@@ -231,14 +231,14 @@ class TicketControllerTest extends WebMvcTestSupport {
         when(ticketService.meta(RoleName.PATIENT)).thenReturn(mapper.toMeta(RoleName.PATIENT));
         when(ticketService.meta(RoleName.DOCTOR)).thenReturn(mapper.toMeta(RoleName.DOCTOR));
 
-        mockMvc.perform(get("/api/tickets/meta").with(as(RoleName.PATIENT)))
+        mockMvc.perform(get("/tickets/meta").with(as(RoleName.PATIENT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories[?(@.category=='APPOINTMENT_SESSION')].issueTypes[*].issueType",
                         org.hamcrest.Matchers.hasItem("DOCTOR_NO_SHOW")))
                 .andExpect(jsonPath("$.categories[?(@.category=='APPOINTMENT_SESSION')].issueTypes[*].issueType",
                         org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("PATIENT_NO_SHOW"))));
 
-        mockMvc.perform(get("/api/tickets/meta").with(as(RoleName.DOCTOR)))
+        mockMvc.perform(get("/tickets/meta").with(as(RoleName.DOCTOR)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories[?(@.category=='APPOINTMENT_SESSION')].issueTypes[*].issueType",
                         org.hamcrest.Matchers.hasItem("PATIENT_NO_SHOW")))

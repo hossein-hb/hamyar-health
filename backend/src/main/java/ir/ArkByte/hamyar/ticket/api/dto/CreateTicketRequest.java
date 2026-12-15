@@ -4,7 +4,7 @@ import ir.ArkByte.hamyar.ticket.domain.TicketCategory;
 import ir.ArkByte.hamyar.ticket.domain.TicketIssueType;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-@Schema(description = "Body of `POST /api/tickets`: a new support ticket of a patient or a doctor.")
+@Schema(description = "Body of `POST /tickets`: a new support ticket of a patient or a doctor.")
 public record CreateTicketRequest(
         @Schema(description = "Ticket category.", example = "WALLET_TRANSACTION")
         TicketCategory category,

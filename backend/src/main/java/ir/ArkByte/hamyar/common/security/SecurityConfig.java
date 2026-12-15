@@ -224,7 +224,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/payments/callback").permitAll()
                         // User-side support tickets: only patients and doctors; the admin ticket
                         // surface will live under its own paths later.
-                        .requestMatchers("/api/tickets/**").hasAnyRole("PATIENT", "DOCTOR")
+                        .requestMatchers("/tickets", "/tickets/**").hasAnyRole("PATIENT", "DOCTOR")
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, exception) ->
