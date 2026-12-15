@@ -18,6 +18,8 @@ import DoctorBookingPage from './features/appointments/DoctorBookingPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
+import AdminTicketListPage from './features/admin/AdminTicketListPage';
+import AdminTicketDetailPage from './features/admin/AdminTicketDetailPage';
 import AssessmentPage from './features/assessment/AssessmentPage';
 import AssistantPage from './features/assistant/AssistantPage';
 import SettingsPage from './features/settings/SettingsPage';
@@ -41,6 +43,8 @@ const protectedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
   'admin-dashboard',
+  'admin-tickets',
+  'admin-ticket-detail',
   'initial-assessment',
   'assessment-result',
   'assistant',
@@ -65,6 +69,7 @@ const paths = {
   'doctor-dashboard': '/doctor',
   'doctor-availability': '/doctor/availability',
   'admin-dashboard': '/admin',
+  'admin-tickets': '/admin/tickets',
   'initial-assessment': '/assessment',
   'assessment-result': '/assessment/result',
   'assistant': '/assistant',
@@ -107,6 +112,8 @@ const doctorAllowedScreens = new Set([
 
 const adminAllowedScreens = new Set([
   'admin-dashboard',
+  'admin-tickets',
+  'admin-ticket-detail',
   'settings',
   'accessibility-guidelines',
   'api-explorer'
@@ -117,6 +124,19 @@ const TICKET_NEW_QUERY_KEYS = [
   'appointmentId',
   'walletTransactionId',
   'doctorFinancialTransactionId'
+];
+
+const ADMIN_TICKET_QUERY_KEYS = [
+  'status',
+  'category',
+  'issueType',
+  'userRole',
+  'priority',
+  'assignedToMe',
+  'unassigned',
+  'q',
+  'sort',
+  'page'
 ];
 
 const resolveRoute = (pathname, search = '', state = null) => {
@@ -136,7 +156,27 @@ const resolveRoute = (pathname, search = '', state = null) => {
       });
       return { screen: 'ticket-new', params };
     }
+    if (exact[0] === 'admin-tickets') {
+      const params = {};
+      const query = new URLSearchParams(search || '');
+      ADMIN_TICKET_QUERY_KEYS.forEach((key) => {
+        const value = query.get(key);
+        if (value !== null) params[key] = value;
+      });
+      return { screen: 'admin-tickets', params };
+    }
     return { screen: exact[0], params: {} };
+  }
+  const adminDetailMatch = pathname.match(/^\/admin\/tickets\/(\d+)$/);
+  if (adminDetailMatch) {
+    const id = Number(adminDetailMatch[1]);
+    if (Number.isSafeInteger(id) && id > 0) {
+      const params = { id };
+      if (state && typeof state === 'object' && typeof state.returnQuery === 'string') {
+        params.returnQuery = state.returnQuery;
+      }
+      return { screen: 'admin-ticket-detail', params };
+    }
   }
   const detailMatch = pathname.match(/^\/tickets\/(\d+)$/);
   if (detailMatch) {
@@ -147,6 +187,21 @@ const resolveRoute = (pathname, search = '', state = null) => {
 };
 
 const buildPath = (screenId, params = {}) => {
+  if (screenId === 'admin-ticket-detail') {
+    return params.id !== undefined && params.id !== null
+      ? `/admin/tickets/${params.id}`
+      : '/admin/tickets';
+  }
+  if (screenId === 'admin-tickets') {
+    const query = new URLSearchParams();
+    ADMIN_TICKET_QUERY_KEYS.forEach((key) => {
+      if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
+        query.set(key, String(params[key]));
+      }
+    });
+    const qs = query.toString();
+    return `/admin/tickets${qs ? `?${qs}` : ''}`;
+  }
   if (screenId === 'ticket-detail') {
     return params.id !== undefined && params.id !== null ? `/tickets/${params.id}` : '/tickets';
   }
@@ -418,6 +473,16 @@ export default function App() {
         return <DoctorDashboardPage initialSection="availability" />;
       case 'admin-dashboard':
         return <AdminDashboardPage />;
+      case 'admin-tickets':
+        return <AdminTicketListPage initialParams={routeParams} onNavigate={navigate} />;
+      case 'admin-ticket-detail':
+        return (
+          <AdminTicketDetailPage
+            ticketId={Number(routeParams.id)}
+            initialParams={routeParams}
+            onNavigate={navigate}
+          />
+        );
       case 'initial-assessment':
       case 'assessment-result':
         return <AssessmentPage onNavigate={navigate} />;

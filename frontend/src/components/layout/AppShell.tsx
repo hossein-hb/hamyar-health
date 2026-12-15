@@ -95,7 +95,8 @@ export function AppShell({
   ];
 
   const adminNavItems: NavItem[] = [
-    { id: 'admin-dashboard', label: 'مدیریت سامانه', icon: <DashboardIcon /> }
+    { id: 'admin-dashboard', label: 'مدیریت سامانه', icon: <DashboardIcon /> },
+    { id: 'admin-tickets', label: 'تیکت‌های پشتیبانی', icon: <TicketIcon /> }
   ];
 
   const generalNavItems: NavItem[] = [
@@ -137,6 +138,8 @@ export function AppShell({
           const selected =
             item.id === 'tickets-list'
               ? ['tickets-list', 'ticket-new', 'ticket-detail'].includes(activeScreen)
+              : item.id === 'admin-tickets'
+              ? ['admin-tickets', 'admin-ticket-detail'].includes(activeScreen)
               : activeScreen === item.id;
           return (
             <ListItem key={item.id} disablePadding sx={{ mb: 0.5 }}>
