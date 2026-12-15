@@ -21,11 +21,13 @@ import ir.ArkByte.hamyar.ticket.domain.Ticket;
 import ir.ArkByte.hamyar.ticket.domain.TicketCategory;
 import ir.ArkByte.hamyar.ticket.domain.TicketIssueType;
 import ir.ArkByte.hamyar.ticket.domain.TicketMessage;
+import ir.ArkByte.hamyar.ticket.domain.TicketPriority;
 import ir.ArkByte.hamyar.ticket.domain.TicketStatus;
 import ir.ArkByte.hamyar.ticket.repository.TicketMessageRepository;
 import ir.ArkByte.hamyar.ticket.repository.TicketRepository;
-import ir.ArkByte.hamyar.user.domain.Role;
+import ir.ArkByte.hamyar.ticket.repository.TicketSpecifications;
 import ir.ArkByte.hamyar.user.domain.RoleName;
+import ir.ArkByte.hamyar.user.domain.Role;
 import ir.ArkByte.hamyar.user.domain.User;
 import jakarta.persistence.EntityManager;
 
@@ -158,6 +160,51 @@ class TicketRepositoryTest {
                 doctorUser.getId(), financial.getId(), List.of(TicketStatus.OPEN)));
         assertEquals(false, tickets.existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
                 doctorUser.getId(), financial.getId(), List.of(TicketStatus.IN_REVIEW)));
+    }
+
+    @Test
+    @DisplayName("admin search filters by priority, requester role, unassigned, subject and id")
+    void adminSearchFiltersAndSearchText() {
+        Ticket open = new Ticket(patient, TicketCategory.OTHER, "مشکل پرداخت",
+                "توضیح کامل مشکل پرداخت", TicketIssueType.OTHER);
+        open.setPriority(TicketPriority.HIGH);
+        tickets.saveAndFlush(open);
+
+        Ticket review = new Ticket(patient, TicketCategory.WALLET_TRANSACTION,
+                "برداشت ناموفق", "مبلغ از حساب کم شد ولی برداشت انجام نشد.",
+                TicketIssueType.FAILED_WITHDRAWAL);
+        review.setStatus(TicketStatus.IN_REVIEW);
+        review.setAssignedTo(admin);
+        tickets.saveAndFlush(review);
+
+        var high = tickets.findAll(TicketSpecifications.adminSearch(null, false, null, null,
+                null, RoleName.PATIENT, TicketPriority.HIGH, null));
+        assertEquals(1, high.size());
+        assertEquals(open.getId(), high.get(0).getId());
+
+        var unassigned = tickets.findAll(TicketSpecifications.adminSearch(null, true, null, null,
+                null, null, null, null));
+        assertEquals(1, unassigned.size());
+        assertEquals(open.getId(), unassigned.get(0).getId());
+
+        var mine = tickets.findAll(TicketSpecifications.adminSearch(admin.getId(), false, null,
+                null, null, null, null, null));
+        assertEquals(1, mine.size());
+        assertEquals(review.getId(), mine.get(0).getId());
+
+        var bySubject = tickets.findAll(TicketSpecifications.adminSearch(null, false, null, null,
+                null, null, null, "برداشت"));
+        assertEquals(1, bySubject.size());
+        assertEquals(review.getId(), bySubject.get(0).getId());
+
+        var byId = tickets.findAll(TicketSpecifications.adminSearch(null, false, null, null,
+                null, null, null, String.valueOf(open.getId())));
+        assertEquals(1, byId.size());
+        assertEquals(open.getId(), byId.get(0).getId());
+
+        var adminRole = tickets.findAll(TicketSpecifications.adminSearch(null, false, null, null,
+                null, RoleName.ADMIN, null, null));
+        assertTrue(adminRole.isEmpty());
     }
 
     private User user(String email, String nationalId, Role role) {

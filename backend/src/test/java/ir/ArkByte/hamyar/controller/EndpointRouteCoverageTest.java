@@ -32,6 +32,7 @@ import ir.ArkByte.hamyar.payment.api.AdminPaymentController;
 import ir.ArkByte.hamyar.payment.api.PaymentController;
 import ir.ArkByte.hamyar.reminder.api.ReminderController;
 import ir.ArkByte.hamyar.reminder.api.ScheduleController;
+import ir.ArkByte.hamyar.ticket.api.AdminTicketController;
 import ir.ArkByte.hamyar.ticket.api.TicketController;
 import ir.ArkByte.hamyar.user.api.UserController;
 import ir.ArkByte.hamyar.wallet.api.WalletController;
@@ -51,7 +52,8 @@ class EndpointRouteCoverageTest {
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
             AssessmentController.class, AdminController.class, WalletController.class,
-            PaymentController.class, AdminPaymentController.class, TicketController.class
+            PaymentController.class, AdminPaymentController.class, TicketController.class,
+            AdminTicketController.class
     };
 
     /** Endpoint id | HTTP method | path. */
@@ -141,7 +143,13 @@ class EndpointRouteCoverageTest {
             {"TICKET-1", "POST", "/tickets"},
             {"TICKET-2", "GET", "/tickets"},
             {"TICKET-3", "GET", "/tickets/{id}"},
-            {"TICKET-4", "GET", "/tickets/meta"}
+            {"TICKET-4", "GET", "/tickets/meta"},
+            {"TICKET-5", "GET", "/admin/tickets"},
+            {"TICKET-6", "GET", "/admin/tickets/stats"},
+            {"TICKET-7", "GET", "/admin/tickets/{id}"},
+            {"TICKET-8", "PATCH", "/admin/tickets/{id}/status"},
+            {"TICKET-9", "PATCH", "/admin/tickets/{id}/priority"},
+            {"TICKET-10", "POST", "/admin/tickets/{id}/messages"}
     };
 
     @Test
