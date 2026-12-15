@@ -30,6 +30,10 @@ import org.springframework.data.domain.Pageable;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialAccount;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialTransaction;
+import ir.ArkByte.hamyar.payment.repository.DoctorFinancialTransactionRepository;
 import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
@@ -67,6 +71,7 @@ class TicketServiceTest {
     @Mock private TicketMessageRepository ticketMessageRepository;
     @Mock private UserRepository userRepository;
     @Mock private WalletTransactionRepository walletTransactionRepository;
+    @Mock private DoctorFinancialTransactionRepository doctorFinancialTransactionRepository;
     @Mock private AppointmentRepository appointmentRepository;
 
     private TicketService service;
@@ -77,26 +82,27 @@ class TicketServiceTest {
     private User admin;
     private Appointment appointment;
     private WalletTransaction patientTransaction;
-    private WalletTransaction doctorTransaction;
     private WalletTransaction otherTransaction;
+    private DoctorFinancialTransaction doctorFinancialTransaction;
 
     @BeforeEach
     void setUp() {
         service = new TicketService(ticketRepository, ticketMessageRepository, userRepository,
-                walletTransactionRepository, appointmentRepository, new TicketMapper());
+                walletTransactionRepository, doctorFinancialTransactionRepository,
+                appointmentRepository, new TicketMapper());
 
         patient = TestFixtures.user(1L, RoleName.PATIENT);
         otherPatient = TestFixtures.user(3L, RoleName.PATIENT);
         doctorUser = TestFixtures.user(2L, RoleName.DOCTOR);
         admin = TestFixtures.user(4L, RoleName.ADMIN);
 
-        var doctor = TestFixtures.doctor(11L, doctorUser, TestFixtures.specialty(1, "Cardiology"));
+        Doctor doctor = TestFixtures.doctor(11L, doctorUser, TestFixtures.specialty(1, "Cardiology"));
         var slot = TestFixtures.slot(21L, doctor);
         appointment = TestFixtures.appointment(501L, patient, doctor, slot, null);
 
         patientTransaction = transaction(41L, patient);
-        doctorTransaction = transaction(42L, doctorUser);
         otherTransaction = transaction(43L, otherPatient);
+        doctorFinancialTransaction = doctorFinancialTransaction(61L, doctor);
 
         lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(patient));
         lenient().when(userRepository.findById(2L)).thenReturn(Optional.of(doctorUser));
@@ -132,19 +138,76 @@ class TicketServiceTest {
     }
 
     @Test
-    @DisplayName("a doctor opens a wallet ticket with EARNINGS_NOT_CREDITED")
+    @DisplayName("a doctor opens a wallet ticket with EARNINGS_NOT_CREDITED linked to own financial transaction")
     void doctorCreatesEarningsTicket() {
-        when(walletTransactionRepository.findById(42L)).thenReturn(Optional.of(doctorTransaction));
-        when(ticketRepository.existsByUserIdAndWalletTransactionIdAndStatusIn(eq(2L), eq(42L), any()))
-                .thenReturn(false);
+        when(doctorFinancialTransactionRepository.findByIdAndDoctorUserId(61L, 2L))
+                .thenReturn(Optional.of(doctorFinancialTransaction));
+        when(ticketRepository.existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
+                eq(2L), eq(61L), any())).thenReturn(false);
         stubSave();
 
         TicketDetailResponse response = service.create(2L, RoleName.DOCTOR, new CreateTicketRequest(
                 TicketCategory.WALLET_TRANSACTION, TicketIssueType.EARNINGS_NOT_CREDITED,
-                "درآمد جلسه", "درآمد جلسه به کیف پول من واریز نشد.", 42L, null, null));
+                "درآمد جلسه", "درآمد جلسه به کیف پول من واریز نشد.", null, 61L, null));
 
         assertEquals(TicketIssueType.EARNINGS_NOT_CREDITED, response.issueType());
         assertEquals(TicketStatus.OPEN, response.status());
+        assertNotNull(response.doctorFinancialTransaction());
+        assertEquals(61L, response.doctorFinancialTransaction().id());
+        assertEquals("APPOINTMENT_EARNING", response.doctorFinancialTransaction().transactionType());
+        assertNull(response.walletTransaction());
+    }
+
+    @Test
+    @DisplayName("wallet transaction is patient-only and doctor financial transaction is doctor-only")
+    void financialReferenceMustMatchRole() {
+        assertThrows(FieldValidationException.class, () -> service.create(2L, RoleName.DOCTOR,
+                new CreateTicketRequest(TicketCategory.WALLET_TRANSACTION,
+                        TicketIssueType.FAILED_WITHDRAWAL, "عنوان تیکت",
+                        "توضیح کامل مشکل برای تیکت", 42L, null, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
+                new CreateTicketRequest(TicketCategory.WALLET_TRANSACTION,
+                        TicketIssueType.FAILED_WITHDRAWAL, "عنوان تیکت",
+                        "توضیح کامل مشکل برای تیکت", null, 61L, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(2L, RoleName.DOCTOR,
+                new CreateTicketRequest(TicketCategory.WALLET_TRANSACTION,
+                        TicketIssueType.FAILED_WITHDRAWAL, "عنوان تیکت",
+                        "توضیح کامل مشکل برای تیکت", 42L, 61L, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
+                new CreateTicketRequest(TicketCategory.APPOINTMENT_SESSION,
+                        TicketIssueType.DOCTOR_NO_SHOW, "عنوان تیکت",
+                        "توضیح کامل مشکل برای تیکت", null, 61L, 501L)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
+                new CreateTicketRequest(TicketCategory.OTHER, TicketIssueType.OTHER, "عنوان تیکت",
+                        "توضیح کامل مشکل برای تیکت", null, 61L, null)));
+    }
+
+    @Test
+    @DisplayName("a doctor financial transaction of another doctor is not visible")
+    void doctorFinancialTransactionOwnershipIsEnforced() {
+        when(doctorFinancialTransactionRepository.findByIdAndDoctorUserId(62L, 2L))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service.create(2L, RoleName.DOCTOR,
+                new CreateTicketRequest(TicketCategory.WALLET_TRANSACTION,
+                        TicketIssueType.EARNINGS_NOT_CREDITED, "عنوان تیکت",
+                        "توضیح کامل مشکل برای تیکت", null, 62L, null)));
+    }
+
+    @Test
+    @DisplayName("a duplicate active doctor financial ticket is 409 BIZ-004")
+    void duplicateDoctorFinancialTicketIsConflict() {
+        when(doctorFinancialTransactionRepository.findByIdAndDoctorUserId(61L, 2L))
+                .thenReturn(Optional.of(doctorFinancialTransaction));
+        when(ticketRepository.existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
+                eq(2L), eq(61L), any())).thenReturn(true);
+
+        ConflictException conflict = assertThrows(ConflictException.class,
+                () -> service.create(2L, RoleName.DOCTOR, new CreateTicketRequest(
+                        TicketCategory.WALLET_TRANSACTION, TicketIssueType.EARNINGS_NOT_CREDITED,
+                        "عنوان تیکت", "توضیح کامل مشکل برای تیکت", null, 61L, null)));
+        assertEquals(409, conflict.getStatus().value());
+        assertEquals("BIZ-004", conflict.getCode());
     }
 
     @Test
@@ -409,6 +472,17 @@ class TicketServiceTest {
                                                Long walletTransactionId, Long appointmentId) {
         return new CreateTicketRequest(category, issueType, "عنوان تیکت",
                 "توضیح کامل مشکل برای تیکت", walletTransactionId, null, appointmentId);
+    }
+
+    private static DoctorFinancialTransaction doctorFinancialTransaction(long id, Doctor doctor) {
+        DoctorFinancialAccount account = new DoctorFinancialAccount(doctor);
+        TestFixtures.setField(account, "id", 71L);
+        DoctorFinancialTransaction transaction = new DoctorFinancialTransaction(account, null, null,
+                DoctorFinancialTransaction.Type.APPOINTMENT_EARNING, new BigDecimal("100000.00"),
+                new BigDecimal("100000.00"), BigDecimal.ZERO, "PAYMENT", 99L);
+        TestFixtures.setField(transaction, "id", id);
+        TestFixtures.setField(transaction, "createdAt", TestFixtures.NOW);
+        return transaction;
     }
 
     private static WalletTransaction transaction(long id, User owner) {

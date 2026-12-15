@@ -3,7 +3,9 @@ package ir.ArkByte.hamyar.repository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.doctor.domain.Specialty;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialAccount;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialTransaction;
 import ir.ArkByte.hamyar.ticket.domain.Ticket;
 import ir.ArkByte.hamyar.ticket.domain.TicketCategory;
 import ir.ArkByte.hamyar.ticket.domain.TicketIssueType;
@@ -121,6 +127,37 @@ class TicketRepositoryTest {
         tickets.saveAndFlush(session);
         assertEquals(TicketIssueType.SESSION_TECHNICAL_ISSUE,
                 tickets.findById(session.getId()).orElseThrow().getIssueType());
+    }
+
+    @Test
+    @DisplayName("a doctor ticket links an owned doctor financial transaction and blocks a duplicate")
+    void linksDoctorFinancialTransaction() {
+        Role doctorRole = new Role((short) 3, RoleName.DOCTOR);
+        entityManager.persist(doctorRole);
+        User doctorUser = user("ticket-doctor@example.com", "0012345603", doctorRole);
+        Specialty specialty = new Specialty("Cardiology");
+        entityManager.persist(specialty);
+        Doctor doctor = new Doctor(doctorUser, specialty, "LIC-TICKET-01");
+        entityManager.persist(doctor);
+        DoctorFinancialAccount account = new DoctorFinancialAccount(doctor);
+        entityManager.persist(account);
+        DoctorFinancialTransaction financial = new DoctorFinancialTransaction(account, null, null,
+                DoctorFinancialTransaction.Type.APPOINTMENT_EARNING, new BigDecimal("100000.00"),
+                new BigDecimal("100000.00"), BigDecimal.ZERO, "PAYMENT", 99L);
+        entityManager.persist(financial);
+
+        Ticket ticket = new Ticket(doctorUser, TicketCategory.WALLET_TRANSACTION,
+                "درآمد جلسه", "درآمد جلسه به کیف پول من واریز نشد.",
+                TicketIssueType.EARNINGS_NOT_CREDITED);
+        ticket.setDoctorFinancialTransaction(financial);
+        tickets.saveAndFlush(ticket);
+
+        Ticket saved = tickets.findByIdAndUserId(ticket.getId(), doctorUser.getId()).orElseThrow();
+        assertTrue(saved.getDoctorFinancialTransaction().getId().equals(financial.getId()));
+        assertTrue(tickets.existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
+                doctorUser.getId(), financial.getId(), List.of(TicketStatus.OPEN)));
+        assertEquals(false, tickets.existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
+                doctorUser.getId(), financial.getId(), List.of(TicketStatus.IN_REVIEW)));
     }
 
     private User user(String email, String nationalId, Role role) {

@@ -20715,8 +20715,8 @@ paths:
       summary: Open a support ticket
       description: |
         PATIENT or DOCTOR. The issue type must match the category and the caller role,
-        and the optional wallet transaction or required appointment must belong to the
-        caller. The new ticket starts OPEN; another OPEN or IN_REVIEW ticket of the
+        and the optional wallet transaction (patient) or doctor financial transaction
+        (doctor) or required appointment must belong to the caller. The new ticket starts OPEN; another OPEN or IN_REVIEW ticket of the
         same caller for the same transaction or appointment is 409 BIZ-004.
       operationId: createTicket
       requestBody:
@@ -20922,6 +20922,11 @@ components:
           type: integer
           format: int64
           nullable: true
+        doctorFinancialTransactionId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional doctor financial transaction; DOCTOR only and WALLET_TRANSACTION only.
         appointmentId:
           type: integer
           format: int64
@@ -20998,6 +21003,39 @@ components:
         createdAt:
           type: string
           format: date-time
+    TicketDoctorFinancialTransactionSummaryResponse:
+      type: object
+      description: Summary of the doctor financial transaction linked to a ticket; amounts are Toman (IRT).
+      properties:
+        id:
+          type: integer
+          format: int64
+        transactionType:
+          type: string
+          example: APPOINTMENT_EARNING
+        amount:
+          type: number
+        availableBalanceAfter:
+          type: number
+        outstandingDebtAfter:
+          type: number
+        currency:
+          type: string
+          example: IRT
+        referenceType:
+          type: string
+        referenceId:
+          type: integer
+          format: int64
+        appointmentId:
+          type: integer
+          format: int64
+        paymentId:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
     TicketAppointmentSummaryResponse:
       type: object
       properties:
@@ -21051,6 +21089,9 @@ components:
         walletTransaction:
           allOf:
           - $ref: "#/components/schemas/TicketWalletTransactionSummaryResponse"
+        doctorFinancialTransaction:
+          allOf:
+          - $ref: "#/components/schemas/TicketDoctorFinancialTransactionSummaryResponse"
         appointment:
           allOf:
           - $ref: "#/components/schemas/TicketAppointmentSummaryResponse"

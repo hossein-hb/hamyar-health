@@ -14,12 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
-import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
 import ir.ArkByte.hamyar.common.web.PageResponse;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialTransaction;
+import ir.ArkByte.hamyar.payment.repository.DoctorFinancialTransactionRepository;
 import ir.ArkByte.hamyar.ticket.api.dto.CreateTicketRequest;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketDetailResponse;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketMetaResponse;
@@ -44,9 +46,10 @@ import ir.ArkByte.hamyar.wallet.repository.WalletTransactionRepository;
  * User-facing ticket operations of patients and doctors.
  *
  * <p>Every rule of the ticket creation contract lives here: role/category/issue-type compatibility,
- * trimmed text bounds, ownership of the referenced wallet transaction or appointment, the
- * category-specific reference rules and the anti-spam conflict on active tickets. The initial
- * status is always {@code OPEN}; the caller can never set status, priority or assignedTo.</p>
+ * trimmed text bounds, ownership of the referenced wallet transaction, doctor financial transaction
+ * or appointment, the category-specific reference rules and the anti-spam conflict on active
+ * tickets. The initial status is always {@code OPEN}; the caller can never set status, priority or
+ * assignedTo.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -63,6 +66,7 @@ public class TicketService {
     private final TicketMessageRepository ticketMessageRepository;
     private final UserRepository userRepository;
     private final WalletTransactionRepository walletTransactionRepository;
+    private final DoctorFinancialTransactionRepository doctorFinancialTransactionRepository;
     private final AppointmentRepository appointmentRepository;
     private final TicketMapper ticketMapper;
 
@@ -70,12 +74,14 @@ public class TicketService {
                          TicketMessageRepository ticketMessageRepository,
                          UserRepository userRepository,
                          WalletTransactionRepository walletTransactionRepository,
+                         DoctorFinancialTransactionRepository doctorFinancialTransactionRepository,
                          AppointmentRepository appointmentRepository,
                          TicketMapper ticketMapper) {
         this.ticketRepository = ticketRepository;
         this.ticketMessageRepository = ticketMessageRepository;
         this.userRepository = userRepository;
         this.walletTransactionRepository = walletTransactionRepository;
+        this.doctorFinancialTransactionRepository = doctorFinancialTransactionRepository;
         this.appointmentRepository = appointmentRepository;
         this.ticketMapper = ticketMapper;
     }
@@ -99,7 +105,8 @@ public class TicketService {
             throw new FieldValidationException("issueType", "نوع مشکل الزامی است");
         }
         if (!TicketIssuePolicy.isAllowed(role, category, issueType)) {
-            throw new FieldValidationException("issueType", "نوع مشکل با دسته و نقش کاربر سازگار نیست");
+            throw new FieldValidationException("issueType",
+                    "نوع مشکل با دسته و نقش کاربر سازگار نیست");
         }
 
         String subject = request.subject() == null ? "" : request.subject().trim();
@@ -114,33 +121,68 @@ public class TicketService {
             throw new FieldValidationException("description", "شرح مشکل الزامی است");
         }
         if (description.length() < DESCRIPTION_MIN) {
-            throw new FieldValidationException("description", "شرح مشکل باید حداقل ۱۰ کاراکتر باشد");
+            throw new FieldValidationException("description",
+                    "شرح مشکل باید حداقل ۱۰ کاراکتر باشد");
         }
         if (description.length() > DESCRIPTION_MAX) {
-            throw new FieldValidationException("description", "شرح مشکل حداکثر ۲۰۰۰ کاراکتر است");
+            throw new FieldValidationException("description",
+                    "شرح مشکل حداکثر ۲۰۰۰ کاراکتر است");
         }
 
-        WalletTransaction transaction = null;
+        WalletTransaction walletTransaction = null;
+        DoctorFinancialTransaction doctorFinancialTransaction = null;
         Appointment appointment = null;
         switch (category) {
             case WALLET_TRANSACTION -> {
                 if (request.appointmentId() != null) {
-                    throw new FieldValidationException("appointmentId", "ارجاع نوبت برای دسته تراکنش کیف پول مجاز نیست");
+                    throw new FieldValidationException("appointmentId",
+                            "ارجاع نوبت برای دسته تراکنش کیف پول مجاز نیست");
                 }
-                if (request.walletTransactionId() != null) {
-                    transaction = requireOwnedTransaction(userId, request.walletTransactionId());
-                    if (ticketRepository.existsByUserIdAndWalletTransactionIdAndStatusIn(
-                            userId, transaction.getId(), ACTIVE_STATUSES)) {
-                        throw ConflictException.invalidState("برای این تراکنش یک تیکت باز دارید");
+                if (request.walletTransactionId() != null
+                        && request.doctorFinancialTransactionId() != null) {
+                    throw new FieldValidationException("doctorFinancialTransactionId",
+                            "فقط یکی از ارجاع تراکنش کیف پول یا تراکنش مالی دکتر مجاز است");
+                }
+                if (role == RoleName.PATIENT) {
+                    if (request.doctorFinancialTransactionId() != null) {
+                        throw new FieldValidationException("doctorFinancialTransactionId",
+                                "ارجاع تراکنش مالی دکتر فقط برای پزشک مجاز است");
+                    }
+                    if (request.walletTransactionId() != null) {
+                        walletTransaction = requireOwnedTransaction(userId,
+                                request.walletTransactionId());
+                        if (ticketRepository.existsByUserIdAndWalletTransactionIdAndStatusIn(
+                                userId, walletTransaction.getId(), ACTIVE_STATUSES)) {
+                            throw ConflictException.invalidState("برای این تراکنش یک تیکت باز دارید");
+                        }
+                    }
+                } else {
+                    if (request.walletTransactionId() != null) {
+                        throw new FieldValidationException("walletTransactionId",
+                                "ارجاع تراکنش کیف پول فقط برای بیمار مجاز است");
+                    }
+                    if (request.doctorFinancialTransactionId() != null) {
+                        doctorFinancialTransaction = requireOwnedDoctorFinancialTransaction(userId,
+                                request.doctorFinancialTransactionId());
+                        if (ticketRepository.existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
+                                userId, doctorFinancialTransaction.getId(), ACTIVE_STATUSES)) {
+                            throw ConflictException.invalidState("برای این تراکنش یک تیکت باز دارید");
+                        }
                     }
                 }
             }
             case APPOINTMENT_SESSION -> {
                 if (request.walletTransactionId() != null) {
-                    throw new FieldValidationException("walletTransactionId", "ارجاع تراکنش برای دسته نوبت و جلسه مجاز نیست");
+                    throw new FieldValidationException("walletTransactionId",
+                            "ارجاع تراکنش برای دسته نوبت و جلسه مجاز نیست");
+                }
+                if (request.doctorFinancialTransactionId() != null) {
+                    throw new FieldValidationException("doctorFinancialTransactionId",
+                            "ارجاع تراکنش مالی دکتر برای دسته نوبت و جلسه مجاز نیست");
                 }
                 if (request.appointmentId() == null) {
-                    throw new FieldValidationException("appointmentId", "شناسه نوبت برای این دسته الزامی است");
+                    throw new FieldValidationException("appointmentId",
+                            "شناسه نوبت برای این دسته الزامی است");
                 }
                 appointment = requireOwnedAppointment(role, userId, request.appointmentId());
                 if (ticketRepository.existsByUserIdAndAppointmentIdAndStatusIn(
@@ -153,6 +195,10 @@ public class TicketService {
                     throw new FieldValidationException("walletTransactionId",
                             "برای دسته سایر ارجاع تراکنش مجاز نیست");
                 }
+                if (request.doctorFinancialTransactionId() != null) {
+                    throw new FieldValidationException("doctorFinancialTransactionId",
+                            "برای دسته سایر ارجاع تراکنش مالی دکتر مجاز نیست");
+                }
                 if (request.appointmentId() != null) {
                     throw new FieldValidationException("appointmentId",
                             "برای دسته سایر ارجاع نوبت مجاز نیست");
@@ -161,7 +207,8 @@ public class TicketService {
         }
 
         Ticket ticket = new Ticket(user, category, subject, description, issueType);
-        ticket.setWalletTransaction(transaction);
+        ticket.setWalletTransaction(walletTransaction);
+        ticket.setDoctorFinancialTransaction(doctorFinancialTransaction);
         ticket.setAppointment(appointment);
         Ticket saved = ticketRepository.save(ticket);
         return ticketMapper.toDetail(saved, List.of());
@@ -210,6 +257,13 @@ public class TicketService {
             throw new ResourceNotFoundException("تراکنش کیف پول یافت نشد");
         }
         return transaction;
+    }
+
+    private DoctorFinancialTransaction requireOwnedDoctorFinancialTransaction(
+            Long userId, Long transactionId) {
+        return doctorFinancialTransactionRepository
+                .findByIdAndDoctorUserId(transactionId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("تراکنش مالی دکتر یافت نشد"));
     }
 
     private Appointment requireOwnedAppointment(RoleName role, Long userId, Long appointmentId) {

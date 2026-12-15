@@ -7,9 +7,11 @@ import java.util.Objects;
 import org.springframework.stereotype.Component;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialTransaction;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketAppointmentSummaryResponse;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketCategoryMetaResponse;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketDetailResponse;
+import ir.ArkByte.hamyar.ticket.api.dto.TicketDoctorFinancialTransactionSummaryResponse;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketIssueOptionResponse;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketMessageResponse;
 import ir.ArkByte.hamyar.ticket.api.dto.TicketMetaResponse;
@@ -64,6 +66,7 @@ public class TicketMapper {
                 ticket.getUpdatedAt(),
                 mapped.size(),
                 toTransactionSummary(ticket.getWalletTransaction()),
+                toDoctorFinancialTransactionSummary(ticket.getDoctorFinancialTransaction()),
                 toAppointmentSummary(ticket.getAppointment()),
                 mapped);
     }
@@ -104,6 +107,25 @@ public class TicketMapper {
                 transaction.getReferenceType(),
                 transaction.getReferenceId(),
                 transaction.getDescription(),
+                transaction.getCreatedAt());
+    }
+
+    public TicketDoctorFinancialTransactionSummaryResponse toDoctorFinancialTransactionSummary(
+            DoctorFinancialTransaction transaction) {
+        if (transaction == null) {
+            return null;
+        }
+        return new TicketDoctorFinancialTransactionSummaryResponse(
+                transaction.getId(),
+                transaction.getTransactionType() == null ? null : transaction.getTransactionType().name(),
+                transaction.getAmount(),
+                transaction.getAvailableBalanceAfter(),
+                transaction.getOutstandingDebtAfter(),
+                transaction.getCurrency(),
+                transaction.getReferenceType(),
+                transaction.getReferenceId(),
+                transaction.getAppointment() == null ? null : transaction.getAppointment().getId(),
+                transaction.getPayment() == null ? null : transaction.getPayment().getId(),
                 transaction.getCreatedAt());
     }
 

@@ -13,6 +13,12 @@ import org.springframework.stereotype.Repository;
 public interface DoctorFinancialTransactionRepository extends JpaRepository<DoctorFinancialTransaction, Long> {
     Page<DoctorFinancialTransaction> findByAccountDoctorUserId(Long userId, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query("select t from DoctorFinancialTransaction t "
+            + "where t.id = :id and t.account.doctor.user.id = :userId")
+    java.util.Optional<DoctorFinancialTransaction> findByIdAndDoctorUserId(
+            @org.springframework.data.repository.query.Param("id") Long id,
+            @org.springframework.data.repository.query.Param("userId") Long userId);
+
     java.util.Optional<DoctorFinancialTransaction> findByReferenceTypeAndReferenceIdAndTransactionType(
             String referenceType, Long referenceId, DoctorFinancialTransaction.Type transactionType);
 

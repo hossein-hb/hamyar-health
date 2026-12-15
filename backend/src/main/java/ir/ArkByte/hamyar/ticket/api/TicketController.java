@@ -46,8 +46,8 @@ public class TicketController {
     @Operation(operationId = "createTicket", summary = "Open a support ticket",
             description = """
                     PATIENT or DOCTOR. The issue type must match the category and the caller role,
-                    and the optional wallet transaction or required appointment must belong to the
-                    caller. The new ticket starts OPEN; another OPEN or IN_REVIEW ticket of the
+                    and the optional wallet transaction (patient) or doctor financial transaction
+                    (doctor) or required appointment must belong to the caller. The new ticket starts OPEN; another OPEN or IN_REVIEW ticket of the
                     same caller for the same transaction or appointment is 409 BIZ-004.
                     """)
     @ApiResponses({

@@ -6,6 +6,7 @@ import lombok.Setter;
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
+import ir.ArkByte.hamyar.payment.domain.DoctorFinancialTransaction;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.wallet.domain.WalletTransaction;
 import jakarta.persistence.Column;
@@ -76,6 +77,10 @@ public class Ticket {
     @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE RESTRICT
     @JoinColumn(name = "wallet_transaction_id")
     private WalletTransaction walletTransaction;
+
+    @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE RESTRICT
+    @JoinColumn(name = "doctor_financial_transaction_id")
+    private DoctorFinancialTransaction doctorFinancialTransaction;
 
     @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE RESTRICT
     @JoinColumn(name = "appointment_id")

@@ -36,4 +36,8 @@ public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecif
     /** Anti-spam: the caller already has an active ticket for this wallet transaction. */
     boolean existsByUserIdAndWalletTransactionIdAndStatusIn(Long userId, Long walletTransactionId,
                                                            Collection<TicketStatus> statuses);
+
+    /** Anti-spam: the caller already has an active ticket for this doctor financial transaction. */
+    boolean existsByUserIdAndDoctorFinancialTransactionIdAndStatusIn(
+            Long userId, Long doctorFinancialTransactionId, Collection<TicketStatus> statuses);
 }

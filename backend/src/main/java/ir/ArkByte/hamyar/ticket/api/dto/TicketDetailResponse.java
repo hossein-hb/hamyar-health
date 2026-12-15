@@ -20,6 +20,7 @@ public record TicketDetailResponse(
         Instant updatedAt,
         long messageCount,
         TicketWalletTransactionSummaryResponse walletTransaction,
+        TicketDoctorFinancialTransactionSummaryResponse doctorFinancialTransaction,
         TicketAppointmentSummaryResponse appointment,
         List<TicketMessageResponse> messages) {
 }

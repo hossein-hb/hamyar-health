@@ -14,6 +14,7 @@ CREATE TABLE ticket (
     priority            VARCHAR(10),
     issue_type          VARCHAR(30)  NOT NULL,
     wallet_transaction_id BIGINT,
+    doctor_financial_transaction_id BIGINT,
     appointment_id      BIGINT,
     assigned_to         BIGINT,
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -24,6 +25,8 @@ CREATE TABLE ticket (
         REFERENCES users (id) ON DELETE RESTRICT,
     CONSTRAINT fk_ticket_wallet_transaction FOREIGN KEY (wallet_transaction_id)
         REFERENCES wallet_transactions (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_ticket_doctor_financial_transaction FOREIGN KEY (doctor_financial_transaction_id)
+        REFERENCES doctor_financial_transactions (id) ON DELETE RESTRICT,
     CONSTRAINT fk_ticket_appointment FOREIGN KEY (appointment_id)
         REFERENCES appointments (id) ON DELETE RESTRICT,
     CONSTRAINT fk_ticket_assigned_to FOREIGN KEY (assigned_to)
@@ -59,6 +62,12 @@ CREATE TABLE ticket (
     CONSTRAINT ck_ticket_wallet_link CHECK (
         wallet_transaction_id IS NULL OR category = 'WALLET_TRANSACTION'
     ),
+    CONSTRAINT ck_ticket_doctor_financial_link CHECK (
+        doctor_financial_transaction_id IS NULL OR category = 'WALLET_TRANSACTION'
+    ),
+    CONSTRAINT ck_ticket_single_financial_reference CHECK (
+        wallet_transaction_id IS NULL OR doctor_financial_transaction_id IS NULL
+    ),
     CONSTRAINT ck_ticket_appointment_link CHECK (
         appointment_id IS NULL OR category = 'APPOINTMENT_SESSION'
     ),
@@ -73,6 +82,8 @@ CREATE INDEX ix_ticket_category ON ticket (category);
 CREATE INDEX ix_ticket_assigned_to ON ticket (assigned_to) WHERE assigned_to IS NOT NULL;
 CREATE INDEX ix_ticket_wallet_transaction ON ticket (wallet_transaction_id)
     WHERE wallet_transaction_id IS NOT NULL;
+CREATE INDEX ix_ticket_doctor_financial_transaction ON ticket (doctor_financial_transaction_id)
+    WHERE doctor_financial_transaction_id IS NOT NULL;
 CREATE INDEX ix_ticket_appointment ON ticket (appointment_id)
     WHERE appointment_id IS NOT NULL;
 
