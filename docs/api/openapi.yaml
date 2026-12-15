@@ -21379,6 +21379,11 @@ components:
         appointment:
           allOf:
           - $ref: "#/components/schemas/TicketAppointmentSummaryResponse"
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time the ticket was resolved or rejected; null while open or in review.
         messages:
           type: array
           items:
