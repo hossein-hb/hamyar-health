@@ -725,8 +725,8 @@ class AuthService {
   public async logout(): Promise<void> {
     if (!this.useMockMode) {
       try { await csrfFetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch { /* Always clear local state on logout. */ }
-      // The server expires the XSRF-TOKEN cookie on logout, so the bootstrapped token no longer
-      // describes the browser's state.
+      // The stateless API keeps the XSRF-TOKEN cookie usable for the next login; drop the
+      // in-memory bootstrap so a later request reads the browser cookie again.
       resetCsrfToken();
     }
     this.accessToken = null;

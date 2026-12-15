@@ -35,8 +35,8 @@ const CSRF_ERROR_CODE = 'AUTH-011';
  * This cookie is the single source of truth of the double-submit pair: the server compares
  * `X-XSRF-TOKEN` against exactly this value, so reading it at send time is what keeps the two in
  * step. A value held in memory does not: the server issues a different token whenever a request
- * arrives without the cookie (the rejection of such a request carries a fresh one), and logout
- * expires the cookie, while page memory survives both.
+ * arrives without the cookie (the rejection of such a request carries a fresh one), and another
+ * tab can replace the cookie, while page memory survives both.
  */
 function readCsrfCookie(): string | null {
   if (typeof document === 'undefined' || typeof document.cookie !== 'string') return null;
@@ -72,7 +72,7 @@ function bootstrapCsrfToken(): Promise<string> {
   return csrfBootstrap;
 }
 
-/** Drops the bootstrapped token, for when the cookie it described is gone (logout). */
+/** Drops the bootstrapped token so a later request reads the cookie or bootstraps again. */
 export function resetCsrfToken(): void {
   csrfBootstrap = null;
 }

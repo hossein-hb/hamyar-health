@@ -78,6 +78,15 @@ endpointهای تمدید و خروج CSRF را بررسی می‌کنند؛ Sco
 همچنان `HttpOnly` هستند. React از `/api` و صفحهٔ auth از reverse proxy هم‌مبدأ استفاده می‌کنند، بنابراین
 `SameSite=Lax` با جریان login، refresh و logout سازگار است؛ اعتبارسنجی CSRF همچنان حفاظت اصلی است، نه فقط SameSite.
 
+چون API بی‌حالت است و Session نگه نمی‌دارد، `JwtAuthenticationFilter` در هر درخواست احراز هویت را دوباره
+در `SecurityContext` می‌گذارد. `CsrfConfigurer` به‌طور پیش‌فرض `CsrfAuthenticationStrategy` را به
+`SessionManagementFilter` می‌دهد که در هر درخواست احرازشده کوکی `XSRF-TOKEN` را پاک می‌کند؛ نتیجه این بود که
+پس از Login و Reload، Logout هدر `X-XSRF-TOKEN` بدون کوکی هم‌نام می‌فرستاد و `403 AUTH-011` می‌گرفت.
+`SecurityConfig` این استراتژی را با `NullAuthenticatedSessionStrategy` جایگزین کرده است تا جفت double-submit
+بین Login، Refresh/Reload و Logout پایدار بماند. این تغییر هیچ بررسی CSRF را حذف نمی‌کند: نبود جفت معتبر
+همچنان `403 AUTH-011` است و کوکی `XSRF-TOKEN` مثل قبل با `Path=/`، بدون `HttpOnly`، با `SameSite=Lax` و در
+production با `Secure` صادر می‌شود. در Logout فقط دو کوکی نشست منقضی می‌شوند و کوکی CSRF برای Login بعدی می‌ماند.
+
 **رجیستری Redis** (`AccessTokenStore`)، نگاه کنید به فصل ۸:
 `hamyar:auth:access:<jwt>` → `userId` (TTL ۹۰۰ ثانیه) و `hamyar:auth:access:user:<userId>` → مجموعهٔ
 توکن‌ها (TTL ۹۰۰ ثانیه).
