@@ -17,10 +17,9 @@ import io.swagger.v3.oas.models.servers.Server;
  * {@code /v3/api-docs} ({@code /v3/api-docs.yaml} for YAML); both are public, see
  * {@code SecurityConfig}.</p>
  *
- * <p>The {@code bearerAuth} scheme is the only authentication mechanism of the API: the access
- * token issued by {@code /auth/login} is sent as {@code Authorization: Bearer <access_token>}. The
- * auth endpoints set the same token as an HttpOnly cookie, which the filter also accepts, but a
- * token is never written into a response body.</p>
+ * <p>Protected operations accept either the {@code bearerAuth} scheme or the
+ * {@code cookieAuth} scheme. Browser clients must also send the CSRF cookie/header pair on every
+ * state-changing request, even when they also use a Bearer token.</p>
  */
 @Configuration
 public class OpenApiConfig {
@@ -41,17 +40,22 @@ public class OpenApiConfig {
                                 virtual sessions, in-app notifications, AI symptom assessment and
                                 the admin verification and moderation console, and simulated appointment financial accounting.
 
-                                **Authentication.** Protected endpoints expect the 15-minute access
-                                token as `Authorization: Bearer <access_token>`. The token is issued
-                                by `POST /auth/login` (or `/auth/register` and `/auth/refresh`) as an
-                                HttpOnly cookie named `hamyar_access_token`; it is never returned in
-                                a JSON body. To use *Authorize* here, sign in with the same browser,
-                                copy that cookie value from the browser's developer tools, paste it
-                                into *Authorize* and call the endpoint. Endpoints marked in this
-                                document without the lock icon are public and need no token.
+                                **Authentication.** Protected endpoints accept either the 15-minute
+                                JWT as `Authorization: Bearer <access_token>` or the HttpOnly
+                                `hamyar_access_token` cookie set by the authentication endpoints.
+                                The access token is never returned in a JSON body. Public operations,
+                                including `GET /payments/callback`, are explicitly marked.
+
+                                **CSRF.** Every state-changing request requires the `XSRF-TOKEN`
+                                cookie and the matching `X-XSRF-TOKEN` header. Obtain both by calling
+                                `GET /auth/csrf`; send the returned `token` as the header and preserve
+                                the response cookie. Using Bearer authentication does not remove this
+                                requirement for browser clients because the security filter chain
+                                enables CSRF protection globally.
 
                                 **Errors.** Every failure uses the same envelope:
                                 `{ "timestamp", "status", "code", "message", "fieldErrors": [] }`.
+                                `fieldErrors` is always an array; it is empty for non-field errors.
                                 `code` is the stable identifier (`AUTH-011`, `BIZ-004`, `VAL-010`,
                                 ...); `message` is a user-facing Persian sentence for the front end.
                                 The shared codes are documented once per operation by the response
@@ -83,10 +87,15 @@ public class OpenApiConfig {
                                 .bearerFormat("JWT")
                                 .description("""
                                         Access token of the API (HS256 JWT, 15 minutes). Send it as
-                                        `Authorization: Bearer <access_token>`. Obtain it from the
-                                        `hamyar_access_token` HttpOnly cookie set by
-                                        `POST /auth/login`.
-                                        """)))
+                                        `Authorization: Bearer <access_token>`. The same token is
+                                        set in the `hamyar_access_token` HttpOnly cookie.
+                                        """))
+                        .addSecuritySchemes("cookieAuth", new SecurityScheme()
+                                .type(SecurityScheme.Type.APIKEY)
+                                .in(SecurityScheme.In.COOKIE)
+                                .name("hamyar_access_token")
+                                .description("HttpOnly access-token cookie set by authentication endpoints. "
+                                        + "State-changing browser requests still require CSRF.")))
                 // Relative to the server that serves the document, so "Try it out" always calls
                 // this backend, whatever host and port it is reached on.
                 .addServersItem(new Server().url("/").description("This server"));

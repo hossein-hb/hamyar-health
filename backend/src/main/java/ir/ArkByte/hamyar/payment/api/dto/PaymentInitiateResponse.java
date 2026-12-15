@@ -7,10 +7,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Initiated payment and simulated gateway destination; amount is in Toman (IRT).")
 public record PaymentInitiateResponse(
-        Long paymentId,
-        PaymentStatus status,
+        @Schema(description = "Created payment id.", example = "501") Long paymentId,
+        @Schema(description = "Initial payment state; normally PENDING until callback verification.", example = "PENDING") PaymentStatus status,
         @Schema(description = "Payment amount in Toman (IRT).", example = "50000.00")
         BigDecimal amount,
-        String currency,
-        String gatewayUrl) {
+        @Schema(description = "Currency code.", example = "IRT") String currency,
+        @Schema(description = "Simulated Mock Gateway redirect/callback URL. Follow the returned URL; do not collect card, CVV, OTP, or banking data in Hamyar.") String gatewayUrl) {
 }

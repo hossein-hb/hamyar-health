@@ -45,10 +45,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /** Appointment lifecycle (Sprint 3: 3.5.1-3.5.8, 3.5.11). */
-@Tag(name = "Appointments", description = "Booking, rescheduling, cancelling and completing "
-        + "appointments. A booking creates the appointment reminders from the patient's lead-time "
-        + "preference and notifies both parties.")
-@SecurityRequirement(name = "bearerAuth")
+@Tag(name = "Appointments", description = "Appointment lifecycle operations. Financial cancellation and rescheduling operations are grouped under Refunds & Cancellations.")
+@io.swagger.v3.oas.annotations.security.SecurityRequirements({
+        @SecurityRequirement(name = "bearerAuth"),
+        @SecurityRequirement(name = "cookieAuth")
+})
 @RestController
 @RequestMapping("/appointments")
 public class AppointmentController {
@@ -169,12 +170,15 @@ public class AppointmentController {
     }
 
     /** 3.5.5 (S3) - reschedule to a new slot. */
-    @Operation(operationId = "rescheduleAppointment", summary = "Move an appointment",
+    @Operation(operationId = "rescheduleAppointment", tags = {"Refunds & Cancellations"}, summary = "Move an appointment",
             description = """
                     Moves the appointment to another slot: the old row becomes `CANCELLED` with the
                     reason `RESCHEDULED` and a new appointment is created with `rescheduledFromId`
                     pointing at it, the assessment link and flags inherited, and appointment
-                    reminders re-created for the new time.
+                    reminders re-created for the new time. The response is the new appointment and
+                    does not contain a financial refund calculation. If financial history is needed,
+                    inspect the related payment with the existing payment APIs and its refunds at
+                    `GET /payments/{paymentId}/refunds`.
 
                     Patient or doctor of the appointment; the same slot rules as booking apply.
                     """)
@@ -196,12 +200,16 @@ public class AppointmentController {
     }
 
     /** 3.5.6 (S3) - cancel while active and before the start. */
-    @Operation(operationId = "cancelAppointment", summary = "Cancel an appointment",
+    @Operation(operationId = "cancelAppointment", tags = {"Refunds & Cancellations"}, summary = "Cancel an appointment",
             description = """
                     Cancels an appointment that is still `PENDING` or `CONFIRMED` and starts in the
                     future: it records `cancelledAt`, the canceller and the optional reason, then
                     cancels the appointment's reminders and its virtual session and notifies both
-                    parties. The body is optional.
+                    parties. The body is optional. The response contains appointment state only; it
+                    does not include a financial refund calculation. After cancellation, read the
+                    appointment state, locate its payment through the existing payment API (for
+                    example `GET /payments` and the `appointmentId` field), then fetch patient-safe
+                    refund history using `GET /payments/{paymentId}/refunds`.
 
                     Patient or doctor of the appointment.
                     """)
@@ -220,9 +228,15 @@ public class AppointmentController {
         return appointmentService.cancel(principal.id(), id, request);
     }
 
-    @Operation(operationId = "adminApproveEmergencyCancellationExemption",
+    @Operation(operationId = "adminApproveEmergencyCancellationExemption", tags = {"Refunds & Cancellations"},
             summary = "Approve an emergency doctor cancellation exemption",
-            description = "ADMIN only. The doctor is derived from the locked appointment; the approval waives only the doctor cancellation penalty and is recorded with the administrator, reason, and timestamp. Any patient refund remains independent.")
+            description = "ADMIN only. The doctor is derived from the appointment; the approval waives only the doctor cancellation penalty and is recorded with the administrator, reason, and timestamp. Returns appointment state only, not a financial calculation. Any patient refund remains independent; inspect the related payment and its refund history through the existing payment APIs.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Updated appointment state."),
+            @ApiResponse(responseCode = "404", description = "Appointment does not exist."),
+            @ApiResponse(responseCode = "409", description = "Appointment is not eligible for an emergency exemption."),
+            @ApiResponse(responseCode = "422", description = "Reason is blank or exceeds 255 characters.")
+    })
     @PatchMapping("/admin/{id}/emergency-exemption")
     @PreAuthorize("hasRole('ADMIN')")
     public AppointmentResponse emergencyExemption(
@@ -232,8 +246,8 @@ public class AppointmentController {
         return appointmentService.cancelWithEmergencyExemption(principal.id(), id, request.reason());
     }
 
-    @Operation(operationId = "adminCancelAppointment", summary = "Cancel an appointment as Hamyar",
-            description = "ADMIN only. Records a platform cancellation with no patient or doctor penalty; any collected appointment payment is queued for a full simulated refund.")
+    @Operation(operationId = "adminCancelAppointment", tags = {"Refunds & Cancellations"}, summary = "Cancel an appointment as Hamyar",
+            description = "ADMIN only. Records a platform cancellation with no patient or doctor penalty; any collected appointment payment is queued for a full simulated refund. The response contains appointment state only, not the refund calculation. Inspect the related payment using the existing payment API, then retrieve patient-safe refund status with `GET /payments/{paymentId}/refunds`.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The cancelled appointment."),
             @ApiResponse(responseCode = "403", description = "ADMIN role required."),
