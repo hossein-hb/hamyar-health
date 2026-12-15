@@ -37,16 +37,16 @@ class TicketRepositoryTest {
     private TicketMessageRepository messages;
 
     private User patient;
-    private User support;
+    private User admin;
 
     @BeforeEach
     void seed() {
         Role patientRole = new Role((short) 1, RoleName.PATIENT);
-        Role supportRole = new Role((short) 5, RoleName.SUPPORT);
+        Role adminRole = new Role((short) 4, RoleName.ADMIN);
         entityManager.persist(patientRole);
-        entityManager.persist(supportRole);
+        entityManager.persist(adminRole);
         patient = user("ticket-patient@example.com", "0012345601", patientRole);
-        support = user("ticket-support@example.com", "0012345602", supportRole);
+        admin = user("ticket-admin@example.com", "0012345602", adminRole);
         entityManager.flush();
     }
 
@@ -72,7 +72,7 @@ class TicketRepositoryTest {
                 "مشکل دیگر", "توضیح مشکل", TicketIssueType.OTHER);
         tickets.saveAndFlush(ticket);
         messages.saveAndFlush(new TicketMessage(ticket, patient, "پیام اول"));
-        messages.saveAndFlush(new TicketMessage(ticket, support, "پاسخ پشتیبان"));
+        messages.saveAndFlush(new TicketMessage(ticket, admin, "پاسخ پشتیبان"));
 
         var thread = messages.findByTicketIdOrderByCreatedAtAscIdAsc(ticket.getId());
         assertEquals(2, thread.size());
@@ -81,7 +81,7 @@ class TicketRepositoryTest {
     }
 
     @Test
-    @DisplayName("support filters tickets by status and category")
+    @DisplayName("admin filters tickets by status and category")
     void filtersByStatusAndCategory() {
         Ticket open = new Ticket(patient, TicketCategory.WALLET_TRANSACTION,
                 "تراکنش", "واریز ناموفق", TicketIssueType.FAILED_DEPOSIT);
@@ -89,7 +89,7 @@ class TicketRepositoryTest {
         Ticket review = new Ticket(patient, TicketCategory.APPOINTMENT_SESSION,
                 "جلسه", "دکتر حاضر نشد", TicketIssueType.DOCTOR_NO_SHOW);
         review.setStatus(TicketStatus.IN_REVIEW);
-        review.setAssignedTo(support);
+        review.setAssignedTo(admin);
         tickets.saveAndFlush(review);
 
         var byStatus = tickets.findByStatusAndCategoryOrderByCreatedAtDesc(
@@ -99,9 +99,28 @@ class TicketRepositoryTest {
         assertEquals(review.getId(), byStatus.getContent().get(0).getId());
 
         var assigned = tickets.findByAssignedToIdOrderByCreatedAtDesc(
-                support.getId(), org.springframework.data.domain.PageRequest.of(0, 10));
+                admin.getId(), org.springframework.data.domain.PageRequest.of(0, 10));
         assertEquals(1, assigned.getTotalElements());
         assertEquals(review.getId(), assigned.getContent().get(0).getId());
+    }
+
+    @Test
+    @DisplayName("doctor-specific issue types are accepted by the schema")
+    void savesDoctorIssueTypes() {
+        Ticket ticket = new Ticket(patient, TicketCategory.WALLET_TRANSACTION,
+                "درآمد جلسه", "درآمد جلسه به کیف پول من واریز نشد.",
+                TicketIssueType.EARNINGS_NOT_CREDITED);
+        tickets.saveAndFlush(ticket);
+
+        assertEquals(TicketIssueType.EARNINGS_NOT_CREDITED,
+                tickets.findById(ticket.getId()).orElseThrow().getIssueType());
+
+        Ticket session = new Ticket(patient, TicketCategory.APPOINTMENT_SESSION,
+                "مشکل فنی", "صدا در جلسه قطع و وصل می‌شد.",
+                TicketIssueType.SESSION_TECHNICAL_ISSUE);
+        tickets.saveAndFlush(session);
+        assertEquals(TicketIssueType.SESSION_TECHNICAL_ISSUE,
+                tickets.findById(session.getId()).orElseThrow().getIssueType());
     }
 
     private User user(String email, String nationalId, Role role) {

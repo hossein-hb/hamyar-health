@@ -50,11 +50,12 @@ public class Ticket {
     private TicketCategory category;
 
     @NotBlank
-    @Size(max = 200)
-    @Column(name = "subject", nullable = false, length = 200)
+    @Size(max = 150)
+    @Column(name = "subject", nullable = false, length = 150)
     private String subject;
 
     @NotBlank
+    @Size(min = 10, max = 2000)
     @Column(name = "description", nullable = false, columnDefinition = "TEXT")
     private String description;
 

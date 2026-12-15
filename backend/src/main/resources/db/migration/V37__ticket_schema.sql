@@ -1,16 +1,5 @@
--- Support tickets: patient tickets about wallet transactions, appointments/sessions or other
--- problems, with a message thread for support replies.
-
--- ---------------------------------------------------------------------------
--- SUPPORT role for support agents who handle tickets
--- ---------------------------------------------------------------------------
-ALTER TABLE roles DROP CONSTRAINT ck_roles_name;
-ALTER TABLE roles ADD CONSTRAINT ck_roles_name
-    CHECK (name IN ('PATIENT', 'DOCTOR', 'ADMIN', 'SUPPORT'));
-
-INSERT INTO roles (id, name)
-VALUES (5, 'SUPPORT')
-ON CONFLICT DO NOTHING;
+-- Support tickets: patient and doctor tickets about wallet transactions, appointments/sessions or
+-- other problems, with a message thread for admin replies.
 
 -- ---------------------------------------------------------------------------
 -- Tickets
@@ -19,7 +8,7 @@ CREATE TABLE ticket (
     id                  BIGINT       GENERATED ALWAYS AS IDENTITY,
     user_id             BIGINT       NOT NULL,
     category            VARCHAR(30)  NOT NULL,
-    subject             VARCHAR(200) NOT NULL,
+    subject             VARCHAR(150) NOT NULL,
     description         TEXT         NOT NULL,
     status              VARCHAR(15)  NOT NULL DEFAULT 'OPEN',
     priority            VARCHAR(10),
@@ -48,15 +37,23 @@ CREATE TABLE ticket (
     CONSTRAINT ck_ticket_issue_type
         CHECK (issue_type IN (
             'FAILED_WITHDRAWAL', 'MONEY_DEDUCTED', 'FAILED_DEPOSIT', 'FAILED_REFUND',
-            'DOCTOR_NO_SHOW', 'POOR_INTERNET_QUALITY', 'REFUND_REQUEST', 'OTHER'
+            'EARNINGS_NOT_CREDITED',
+            'DOCTOR_NO_SHOW', 'POOR_INTERNET_QUALITY', 'REFUND_REQUEST',
+            'PATIENT_NO_SHOW', 'PATIENT_POOR_INTERNET_QUALITY', 'SESSION_TECHNICAL_ISSUE',
+            'OTHER'
         )),
-    CONSTRAINT ck_ticket_subject CHECK (length(btrim(subject)) > 0),
-    CONSTRAINT ck_ticket_description CHECK (length(btrim(description)) > 0),
+    CONSTRAINT ck_ticket_subject
+        CHECK (length(btrim(subject)) BETWEEN 1 AND 150),
+    CONSTRAINT ck_ticket_description
+        CHECK (length(btrim(description)) BETWEEN 10 AND 2000),
     CONSTRAINT ck_ticket_issue_type_category CHECK (
         (category = 'WALLET_TRANSACTION'
-            AND issue_type IN ('FAILED_WITHDRAWAL', 'MONEY_DEDUCTED', 'FAILED_DEPOSIT', 'FAILED_REFUND'))
+            AND issue_type IN ('FAILED_WITHDRAWAL', 'MONEY_DEDUCTED', 'FAILED_DEPOSIT',
+                'FAILED_REFUND', 'EARNINGS_NOT_CREDITED'))
         OR (category = 'APPOINTMENT_SESSION'
-            AND issue_type IN ('DOCTOR_NO_SHOW', 'POOR_INTERNET_QUALITY', 'REFUND_REQUEST', 'OTHER'))
+            AND issue_type IN ('DOCTOR_NO_SHOW', 'POOR_INTERNET_QUALITY', 'REFUND_REQUEST',
+                'PATIENT_NO_SHOW', 'PATIENT_POOR_INTERNET_QUALITY', 'SESSION_TECHNICAL_ISSUE',
+                'OTHER'))
         OR (category = 'OTHER' AND issue_type = 'OTHER')
     ),
     CONSTRAINT ck_ticket_wallet_link CHECK (
@@ -80,7 +77,7 @@ CREATE INDEX ix_ticket_appointment ON ticket (appointment_id)
     WHERE appointment_id IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
--- Ticket messages (support replies and follow-ups)
+-- Ticket messages (admin replies and follow-ups)
 -- ---------------------------------------------------------------------------
 CREATE TABLE ticket_message (
     id         BIGINT      GENERATED ALWAYS AS IDENTITY,
