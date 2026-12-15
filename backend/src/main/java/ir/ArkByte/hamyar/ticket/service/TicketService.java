@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
-import ir.ArkByte.hamyar.common.exception.BadRequestException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
@@ -85,7 +85,7 @@ public class TicketService {
     public TicketDetailResponse create(Long userId, RoleName role, CreateTicketRequest request) {
         requireTicketRole(role);
         if (request == null) {
-            throw new BadRequestException("بدنه درخواست لازم است");
+            throw new FieldValidationException("request", "بدنه درخواست لازم است");
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
@@ -93,31 +93,31 @@ public class TicketService {
         TicketCategory category = request.category();
         TicketIssueType issueType = request.issueType();
         if (category == null) {
-            throw new BadRequestException("دسته تیکت الزامی است");
+            throw new FieldValidationException("category", "دسته تیکت الزامی است");
         }
         if (issueType == null) {
-            throw new BadRequestException("نوع مشکل الزامی است");
+            throw new FieldValidationException("issueType", "نوع مشکل الزامی است");
         }
         if (!TicketIssuePolicy.isAllowed(role, category, issueType)) {
-            throw new BadRequestException("نوع مشکل با دسته و نقش کاربر سازگار نیست");
+            throw new FieldValidationException("issueType", "نوع مشکل با دسته و نقش کاربر سازگار نیست");
         }
 
         String subject = request.subject() == null ? "" : request.subject().trim();
         if (subject.isEmpty()) {
-            throw new BadRequestException("عنوان تیکت الزامی است");
+            throw new FieldValidationException("subject", "عنوان تیکت الزامی است");
         }
         if (subject.length() > SUBJECT_MAX) {
-            throw new BadRequestException("عنوان تیکت حداکثر ۱۵۰ کاراکتر است");
+            throw new FieldValidationException("subject", "عنوان تیکت حداکثر ۱۵۰ کاراکتر است");
         }
         String description = request.description() == null ? "" : request.description().trim();
         if (description.isEmpty()) {
-            throw new BadRequestException("شرح مشکل الزامی است");
+            throw new FieldValidationException("description", "شرح مشکل الزامی است");
         }
         if (description.length() < DESCRIPTION_MIN) {
-            throw new BadRequestException("شرح مشکل باید حداقل ۱۰ کاراکتر باشد");
+            throw new FieldValidationException("description", "شرح مشکل باید حداقل ۱۰ کاراکتر باشد");
         }
         if (description.length() > DESCRIPTION_MAX) {
-            throw new BadRequestException("شرح مشکل حداکثر ۲۰۰۰ کاراکتر است");
+            throw new FieldValidationException("description", "شرح مشکل حداکثر ۲۰۰۰ کاراکتر است");
         }
 
         WalletTransaction transaction = null;
@@ -125,7 +125,7 @@ public class TicketService {
         switch (category) {
             case WALLET_TRANSACTION -> {
                 if (request.appointmentId() != null) {
-                    throw new BadRequestException("ارجاع نوبت برای دسته تراکنش کیف پول مجاز نیست");
+                    throw new FieldValidationException("appointmentId", "ارجاع نوبت برای دسته تراکنش کیف پول مجاز نیست");
                 }
                 if (request.walletTransactionId() != null) {
                     transaction = requireOwnedTransaction(userId, request.walletTransactionId());
@@ -137,10 +137,10 @@ public class TicketService {
             }
             case APPOINTMENT_SESSION -> {
                 if (request.walletTransactionId() != null) {
-                    throw new BadRequestException("ارجاع تراکنش برای دسته نوبت و جلسه مجاز نیست");
+                    throw new FieldValidationException("walletTransactionId", "ارجاع تراکنش برای دسته نوبت و جلسه مجاز نیست");
                 }
                 if (request.appointmentId() == null) {
-                    throw new BadRequestException("شناسه نوبت برای این دسته الزامی است");
+                    throw new FieldValidationException("appointmentId", "شناسه نوبت برای این دسته الزامی است");
                 }
                 appointment = requireOwnedAppointment(role, userId, request.appointmentId());
                 if (ticketRepository.existsByUserIdAndAppointmentIdAndStatusIn(
@@ -149,8 +149,13 @@ public class TicketService {
                 }
             }
             case OTHER -> {
-                if (request.walletTransactionId() != null || request.appointmentId() != null) {
-                    throw new BadRequestException("برای دسته سایر ارجاع تراکنش یا نوبت مجاز نیست");
+                if (request.walletTransactionId() != null) {
+                    throw new FieldValidationException("walletTransactionId",
+                            "برای دسته سایر ارجاع تراکنش مجاز نیست");
+                }
+                if (request.appointmentId() != null) {
+                    throw new FieldValidationException("appointmentId",
+                            "برای دسته سایر ارجاع نوبت مجاز نیست");
                 }
             }
         }

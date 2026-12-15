@@ -30,7 +30,7 @@ import org.springframework.data.domain.Pageable;
 
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
-import ir.ArkByte.hamyar.common.exception.BadRequestException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
@@ -113,7 +113,7 @@ class TicketServiceTest {
 
         TicketDetailResponse response = service.create(1L, RoleName.PATIENT, new CreateTicketRequest(
                 TicketCategory.WALLET_TRANSACTION, TicketIssueType.FAILED_WITHDRAWAL,
-                "  برداشت ناموفق  ", "  مبلغ از حساب کم شد ولی برداشت انجام نشد.  ", 41L, null));
+                "  برداشت ناموفق  ", "  مبلغ از حساب کم شد ولی برداشت انجام نشد.  ", 41L, null, null));
 
         assertEquals(900L, response.id());
         assertEquals(TicketStatus.OPEN, response.status());
@@ -141,7 +141,7 @@ class TicketServiceTest {
 
         TicketDetailResponse response = service.create(2L, RoleName.DOCTOR, new CreateTicketRequest(
                 TicketCategory.WALLET_TRANSACTION, TicketIssueType.EARNINGS_NOT_CREDITED,
-                "درآمد جلسه", "درآمد جلسه به کیف پول من واریز نشد.", 42L, null));
+                "درآمد جلسه", "درآمد جلسه به کیف پول من واریز نشد.", 42L, null, null));
 
         assertEquals(TicketIssueType.EARNINGS_NOT_CREDITED, response.issueType());
         assertEquals(TicketStatus.OPEN, response.status());
@@ -150,26 +150,26 @@ class TicketServiceTest {
     @Test
     @DisplayName("issue types of the other role are rejected")
     void issueTypeMustMatchRole() {
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.APPOINTMENT_SESSION, TicketIssueType.PATIENT_NO_SHOW, null, 501L)));
-        assertThrows(BadRequestException.class, () -> service.create(2L, RoleName.DOCTOR,
+        assertThrows(FieldValidationException.class, () -> service.create(2L, RoleName.DOCTOR,
                 request(TicketCategory.APPOINTMENT_SESSION, TicketIssueType.DOCTOR_NO_SHOW, null, 501L)));
-        assertThrows(BadRequestException.class, () -> service.create(2L, RoleName.DOCTOR,
+        assertThrows(FieldValidationException.class, () -> service.create(2L, RoleName.DOCTOR,
                 request(TicketCategory.APPOINTMENT_SESSION, TicketIssueType.REFUND_REQUEST, null, 501L)));
-        assertThrows(BadRequestException.class, () -> service.create(2L, RoleName.DOCTOR,
+        assertThrows(FieldValidationException.class, () -> service.create(2L, RoleName.DOCTOR,
                 request(TicketCategory.WALLET_TRANSACTION, TicketIssueType.FAILED_REFUND, null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.WALLET_TRANSACTION, TicketIssueType.EARNINGS_NOT_CREDITED, null, null)));
     }
 
     @Test
     @DisplayName("issue type must belong to its category")
     void issueTypeMustMatchCategory() {
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.WALLET_TRANSACTION, TicketIssueType.DOCTOR_NO_SHOW, null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.APPOINTMENT_SESSION, TicketIssueType.FAILED_WITHDRAWAL, null, 501L)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.OTHER, TicketIssueType.DOCTOR_NO_SHOW, null, null)));
     }
 
@@ -193,24 +193,24 @@ class TicketServiceTest {
     @Test
     @DisplayName("subject and description are required and bounded after trimming")
     void textBoundsAreEnforced() {
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 new CreateTicketRequest(TicketCategory.OTHER, TicketIssueType.OTHER, "   ",
-                        "توضیح معتبر برای تیکت", null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+                        "توضیح معتبر برای تیکت", null, null, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 new CreateTicketRequest(TicketCategory.OTHER, TicketIssueType.OTHER, "x".repeat(151),
-                        "توضیح معتبر برای تیکت", null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+                        "توضیح معتبر برای تیکت", null, null, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 new CreateTicketRequest(TicketCategory.OTHER, TicketIssueType.OTHER, "عنوان",
-                        "  کوتاه  ", null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+                        "  کوتاه  ", null, null, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 new CreateTicketRequest(TicketCategory.OTHER, TicketIssueType.OTHER, "عنوان",
-                        "x".repeat(2001), null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+                        "x".repeat(2001), null, null, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 new CreateTicketRequest(null, TicketIssueType.OTHER, "عنوان",
-                        "توضیح معتبر برای تیکت", null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+                        "توضیح معتبر برای تیکت", null, null, null)));
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 new CreateTicketRequest(TicketCategory.OTHER, null, "عنوان",
-                        "توضیح معتبر برای تیکت", null, null)));
+                        "توضیح معتبر برای تیکت", null, null, null)));
     }
 
     @Test
@@ -233,9 +233,9 @@ class TicketServiceTest {
     @Test
     @DisplayName("APPOINTMENT_SESSION requires an owned appointment and rejects a transaction link")
     void appointmentRulesForPatient() {
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.APPOINTMENT_SESSION, TicketIssueType.DOCTOR_NO_SHOW, null, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.APPOINTMENT_SESSION, TicketIssueType.DOCTOR_NO_SHOW, 41L, 501L)));
 
         when(appointmentRepository.findByIdAndPatientId(501L, 1L)).thenReturn(Optional.empty());
@@ -276,11 +276,11 @@ class TicketServiceTest {
     @Test
     @DisplayName("references not allowed by the category are rejected")
     void referenceRulesAreEnforced() {
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.WALLET_TRANSACTION, TicketIssueType.FAILED_DEPOSIT, 41L, 501L)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.OTHER, TicketIssueType.OTHER, 41L, null)));
-        assertThrows(BadRequestException.class, () -> service.create(1L, RoleName.PATIENT,
+        assertThrows(FieldValidationException.class, () -> service.create(1L, RoleName.PATIENT,
                 request(TicketCategory.OTHER, TicketIssueType.OTHER, null, 501L)));
     }
 
@@ -408,7 +408,7 @@ class TicketServiceTest {
     private static CreateTicketRequest request(TicketCategory category, TicketIssueType issueType,
                                                Long walletTransactionId, Long appointmentId) {
         return new CreateTicketRequest(category, issueType, "عنوان تیکت",
-                "توضیح کامل مشکل برای تیکت", walletTransactionId, appointmentId);
+                "توضیح کامل مشکل برای تیکت", walletTransactionId, null, appointmentId);
     }
 
     private static WalletTransaction transaction(long id, User owner) {

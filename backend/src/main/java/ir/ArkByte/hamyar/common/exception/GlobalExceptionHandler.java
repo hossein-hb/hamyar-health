@@ -42,7 +42,9 @@ public class GlobalExceptionHandler {
     /** 401, 403, 404, 409, 422 and 503 raised by the services. */
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApiException(ApiException exception) {
-        return build(exception.getStatus(), exception.getCode(), exception.getMessage(), List.of());
+        List<FieldErrorResponse> fieldErrors = exception instanceof FieldValidationException validation
+                ? validation.getFieldErrors() : List.of();
+        return build(exception.getStatus(), exception.getCode(), exception.getMessage(), fieldErrors);
     }
 
     /** Bean-validation failures on a request body (422 VAL-010). */

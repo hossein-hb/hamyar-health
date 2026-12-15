@@ -27,6 +27,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 
 /** User-side support tickets of patients and doctors. Admin ticket handling comes later. */
 @Tag(name = "Tickets", description = "Support tickets opened by a patient or a doctor, and their replies.")
@@ -51,14 +52,15 @@ public class TicketController {
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "The created ticket."),
-            @ApiResponse(responseCode = "400", description = "`VAL-001` invalid field or incompatible reference."),
+            @ApiResponse(responseCode = "400", description = "`VAL-001` malformed request body."),
+            @ApiResponse(responseCode = "422", description = "`VAL-010` invalid field or incompatible reference."),
             @ApiResponse(responseCode = "404", description = "`RES-001` referenced transaction or appointment not found for the caller."),
             @ApiResponse(responseCode = "409", description = "`BIZ-004` duplicate active ticket for the same resource.")
     })
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public TicketDetailResponse create(@AuthenticationPrincipal HamyarPrincipal principal,
-                                       @RequestBody CreateTicketRequest request) {
+                                       @Valid @RequestBody CreateTicketRequest request) {
         return ticketService.create(principal.id(), principal.role(), request);
     }
 

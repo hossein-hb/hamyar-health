@@ -20733,7 +20733,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/TicketDetailResponse"
         "400":
-          description: '`VAL-001` invalid field or incompatible reference.'
+          description: '`VAL-001` malformed request body.'
+        "422":
+          description: '`VAL-010` invalid field or incompatible reference.'
         "401":
           description: '`AUTH-002` missing or invalid access token.'
         "403":

@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
-import ir.ArkByte.hamyar.common.exception.BadRequestException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.ticket.api.TicketController;
@@ -115,10 +115,11 @@ class TicketControllerTest extends WebMvcTestSupport {
     }
 
     @Test
-    @DisplayName("an invalid ticket input is 400 VAL-001")
-    void invalidInputIsBadRequest() throws Exception {
+    @DisplayName("an invalid ticket input is 422 VAL-010")
+    void invalidInputIsUnprocessable() throws Exception {
         when(ticketService.create(eq(USER_ID), eq(RoleName.PATIENT), any(CreateTicketRequest.class)))
-                .thenThrow(new BadRequestException("نوع مشکل با دسته و نقش کاربر سازگار نیست"));
+                .thenThrow(new FieldValidationException("issueType",
+                        "نوع مشکل با دسته و نقش کاربر سازگار نیست"));
 
         mockMvc.perform(post("/tickets").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -126,8 +127,24 @@ class TicketControllerTest extends WebMvcTestSupport {
                                 {"category":"APPOINTMENT_SESSION","issueType":"PATIENT_NO_SHOW",
                                  "subject":"عنوان","description":"توضیح کامل مشکل","appointmentId":501}
                                 """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VAL-001"));
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("issueType"));
+    }
+
+    @Test
+    @DisplayName("DTO bean validation rejects invalid fields with 422 VAL-010")
+    void beanValidationRejectsInvalidFields() throws Exception {
+        mockMvc.perform(post("/tickets").with(as(RoleName.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"category":"OTHER","issueType":"OTHER","subject":"   ",
+                                 "description":"کوتاه"}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"))
+                .andExpect(jsonPath("$.fieldErrors").isArray());
+        verifyNoInteractions(ticketService);
     }
 
     @Test
