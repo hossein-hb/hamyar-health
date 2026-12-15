@@ -18,6 +18,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,7 +94,8 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  *
  * <p>The class runs without a wrapping test transaction, because the processor and the claim service
- * open their own. Every test truncates the video tables first, so no test depends on another.</p>
+ * open their own. Each test deletes only its own fixtures after execution, preserving immutable
+ * commission-policy history and audit actor references.</p>
  */
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",
@@ -109,10 +112,11 @@ import tools.jackson.databind.json.JsonMapper;
 @EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
 class JaasWebhookPostgresTransactionTest {
 
+    private static final AtomicLong FIXTURE_SEQUENCE = new AtomicLong();
+
     private static final Instant NOW = Instant.parse("2026-12-11T10:00:00Z");
     private static final String APP_ID = "vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe";
-    private static final String ROOM = "hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
-    private static final String OTHER_ROOM = "hamyar-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
     private static final String MEETING_SESSION = "bcf942bf-e274-4a2b-bd7d-b34c44106add";
     private static final String PARTICIPANT_ID = "c97cc007";
     private static final String PARTICIPANT_JID = "c97cc007-f4ed-4102-b84e-d2a6ff42e6c7@8x8.vc";
@@ -138,6 +142,9 @@ class JaasWebhookPostgresTransactionTest {
     private User doctorUser;
     private Doctor doctor;
     private Long sessionId;
+    private String fixtureKey;
+    private String room;
+    private String otherRoom;
     private int counter;
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -170,27 +177,64 @@ class JaasWebhookPostgresTransactionTest {
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
     }
 
-    /** Leaves no committed row behind: the other PostgreSQL test class expects a clean database. */
     @AfterEach
-    void emptyTheVideoTables() {
-        truncateVideoTables();
+    void cleanWebhookFixtures() {
+        if (doctor == null) {
+            return;
+        }
+        Long doctorId = doctor.getId();
+        Integer specialtyId = doctor.getSpecialty().getId();
+        String appointmentIds = "select id from appointments where doctor_id = ?";
+        String sessionIds = "select id from virtual_sessions where appointment_id in ("
+                + appointmentIds + ")";
+
+        jdbcTemplate.update("delete from jaas_participant_connections where virtual_session_id in ("
+                + sessionIds + ")", doctorId);
+        jdbcTemplate.update("delete from jaas_webhook_events where idempotency_key like ? "
+                + "or virtual_session_id in (" + sessionIds + ")", "key-pg-tx-" + fixtureKey + "%",
+                doctorId);
+        Boolean hasCancellation = jdbcTemplate.queryForObject("select exists (select 1 "
+                + "from appointment_cancellations where appointment_id in (" + appointmentIds + "))",
+                Boolean.class, doctorId);
+        if (Boolean.TRUE.equals(hasCancellation)) {
+            return;
+        }
+        jdbcTemplate.update("delete from reminders where appointment_id in (" + appointmentIds + ")",
+                doctorId);
+        jdbcTemplate.update("delete from notifications where entity_type = 'APPOINTMENT' "
+                + "and entity_id in (" + appointmentIds + ")", doctorId);
+        jdbcTemplate.update("delete from virtual_sessions where appointment_id in (" + appointmentIds + ")",
+                doctorId);
+        jdbcTemplate.update("delete from appointments where rescheduled_from_id in ("
+                + appointmentIds + ")", doctorId);
+        jdbcTemplate.update("delete from appointments where doctor_id = ?", doctorId);
+        jdbcTemplate.update("delete from availability_slots where doctor_id = ?", doctorId);
+        jdbcTemplate.update("delete from doctors where id = ?", doctorId);
+        jdbcTemplate.update("delete from specialties where id = ?", specialtyId);
     }
 
     @BeforeEach
-    void seedOneVisitAndEmptyTheVideoTables() {
+    void seedOneVisit() {
         counter = 0;
+        long fixtureNumber = FIXTURE_SEQUENCE.incrementAndGet();
+        fixtureKey = fixtureNumber + "-" + UUID.randomUUID();
+        room = meetingUrlGenerator.newRoom();
+        otherRoom = meetingUrlGenerator.newRoom();
         probe.reset();
-        truncateVideoTables();
 
         properties.setAppId(APP_ID);
 
         Role patientRole = roleRepository.findByName(RoleName.PATIENT).orElseThrow();
         Role doctorRole = roleRepository.findByName(RoleName.DOCTOR).orElseThrow();
-        patient = user("pg-tx-patient@example.com", "0012345678", "بیمار تست", patientRole);
-        doctorUser = user("pg-tx-doctor@example.com", "0098765432", "دکتر تست", doctorRole);
+        long nationalIdBase = 8_100_000_000L
+                + Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 100_000_000L) * 10;
+        patient = user("pg-tx-patient-" + fixtureKey + "@example.com",
+                Long.toString(nationalIdBase + 1), "بیمار تست", patientRole);
+        doctorUser = user("pg-tx-doctor-" + fixtureKey + "@example.com",
+                Long.toString(nationalIdBase + 2), "دکتر تست", doctorRole);
 
-        Specialty specialty = specialtyRepository.save(new Specialty("Probe Transactions"));
-        doctor = new Doctor(doctorUser, specialty, "PG-TX-1");
+        Specialty specialty = specialtyRepository.save(new Specialty("Probe Transactions " + fixtureKey));
+        doctor = new Doctor(doctorUser, specialty, "PG-TX-" + fixtureKey);
         doctor.setVerificationStatus(DoctorVerificationStatus.VERIFIED);
         doctor.setVerifiedAt(NOW);
         doctorRepository.save(doctor);
@@ -198,7 +242,7 @@ class JaasWebhookPostgresTransactionTest {
         Instant startAt = NOW.plusSeconds(3600);
         AvailabilitySlot slot = new AvailabilitySlot(doctor, startAt, startAt.plusSeconds(1800),
                 SlotSessionType.VIRTUAL);
-        slot.setMeetingUrl(meetingUrlGenerator.url(ROOM));
+        slot.setMeetingUrl(meetingUrlGenerator.url(room));
         slot.setOpen(false);
         slotRepository.save(slot);
 
@@ -217,7 +261,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("a JOIN commits the connection and the PROCESSED status together")
     void joinAndStatusCommitTogether() {
-        JaasWebhookEvent join = storedJoin("PARTICIPANT_JOINED", 1_000L, ROOM, String.valueOf(
+        JaasWebhookEvent join = storedJoin("PARTICIPANT_JOINED", 1_000L, room, String.valueOf(
                 patient.getId()));
 
         process(join);
@@ -236,7 +280,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("a connection of the probe is invisible and the event is PROCESSING until commit")
     void connectionIsInvisibleUntilTheAttemptCommits() throws Exception {
-        JaasWebhookEvent event = storedProbe(5_000L, ROOM);
+        JaasWebhookEvent event = storedProbe(5_000L, room);
         String token = claimService.claim(event.getId()).orElseThrow();
         probe.holdTheAttempt();
 
@@ -262,7 +306,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("a failing handler rolls the connection back and leaves the event PROCESSING")
     void failedHandlerRollsBackTheConnection() {
-        JaasWebhookEvent event = storedProbe(6_000L, ROOM);
+        JaasWebhookEvent event = storedProbe(6_000L, room);
         String token = claimService.claim(event.getId()).orElseThrow();
         probe.failAfterRecord = true;
 
@@ -277,7 +321,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("a failed attempt is retried and the second attempt commits both results")
     void failedAttemptCanBeRetried() {
-        JaasWebhookEvent event = storedProbe(7_000L, ROOM);
+        JaasWebhookEvent event = storedProbe(7_000L, room);
         String token = claimService.claim(event.getId()).orElseThrow();
         probe.failAfterRecord = true;
         assertThrows(IllegalStateException.class,
@@ -305,7 +349,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("a worker whose claim was recovered cannot change the event or write a connection")
     void staleClaimTokenCannotFinishTheEvent() {
-        JaasWebhookEvent event = storedProbe(8_000L, ROOM);
+        JaasWebhookEvent event = storedProbe(8_000L, room);
         String staleToken = claimService.claim(event.getId()).orElseThrow();
         jdbcTemplate.update("update jaas_webhook_events set claimed_at = ? where id = ?",
                 Timestamp.from(NOW.minusSeconds(3600)), event.getId());
@@ -328,7 +372,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("two workers that claim one row on PostgreSQL: exactly one wins")
     void twoWorkersClaimOneRow() throws Exception {
-        JaasWebhookEvent event = storedProbe(9_000L, ROOM);
+        JaasWebhookEvent event = storedProbe(9_000L, room);
 
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -362,7 +406,7 @@ class JaasWebhookPostgresTransactionTest {
     @Test
     @DisplayName("an event of another room writes no connection and stays out of this visit")
     void anotherRoomWritesNoConnection() {
-        JaasWebhookEvent event = storedProbe(10_000L, OTHER_ROOM);
+        JaasWebhookEvent event = storedProbe(10_000L, otherRoom);
 
         process(event);
 
@@ -375,14 +419,6 @@ class JaasWebhookPostgresTransactionTest {
     // helpers
     // ---------------------------------------------------------------------------------------------
 
-    private void truncateVideoTables() {
-        jdbcTemplate.execute("""
-                truncate table jaas_participant_connections, jaas_webhook_events,
-                    virtual_sessions, appointments, availability_slots, doctors,
-                    specialties, users
-                restart identity cascade
-                """);
-    }
 
     private void process(JaasWebhookEvent event) {
         String token = claimService.claim(event.getId()).orElseThrow();
@@ -407,7 +443,7 @@ class JaasWebhookPostgresTransactionTest {
 
     private JaasWebhookEvent storedProbe(long eventTs, String room) {
         counter++;
-        JaasWebhookEvent event = new JaasWebhookEvent("key-pg-tx-probe-" + counter,
+        JaasWebhookEvent event = new JaasWebhookEvent("key-pg-tx-" + fixtureKey + "-probe-" + counter,
                 PROBE_EVENT_TYPE, eventTs, "{}");
         event.setAppId(APP_ID);
         event.setRoomName(room);
@@ -424,8 +460,8 @@ class JaasWebhookPostgresTransactionTest {
                 + "\",\"data\":{\"id\":\"" + jaasUserId + "\",\"name\":\"Test User\","
                 + "\"participantId\":\"" + PARTICIPANT_ID + "\",\"participantJid\":\""
                 + PARTICIPANT_JID + "\"}}";
-        JaasWebhookEvent event = new JaasWebhookEvent("key-pg-tx-real-" + counter, eventType,
-                eventTs, body);
+        JaasWebhookEvent event = new JaasWebhookEvent("key-pg-tx-" + fixtureKey + "-real-" + counter,
+                eventType, eventTs, body);
         event.setAppId(APP_ID);
         event.setRoomName(room);
         event.setFqn(APP_ID + "/" + room);

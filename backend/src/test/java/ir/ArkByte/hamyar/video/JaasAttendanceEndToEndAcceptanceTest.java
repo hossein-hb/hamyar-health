@@ -28,6 +28,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -136,14 +138,14 @@ class JaasAttendanceEndToEndAcceptanceTest {
     private static final String OTHER_APP_ID =
             "vpaas-magic-cookie-0000000000000000000000000000ffff";
     private static final String SECRET = "whsec_p2_11_acceptance_only";
-    private static final String ROOM = "hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
-    private static final String OTHER_ROOM = "hamyar-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
     private static final String MEETING_SESSION = "bcf942bf-e274-4a2b-bd7d-b34c44106add";
     private static final String TOKEN_DOCTOR = "e2e-doctor-token";
     private static final String TOKEN_PATIENT = "e2e-patient-token";
     private static final String TOKEN_OTHER_DOCTOR = "e2e-other-doctor-token";
     private static final String TOKEN_OTHER_PATIENT = "e2e-other-patient-token";
     private static final String CSRF_TOKEN = "e2e-csrf-token";
+    private static final AtomicLong FIXTURE_SEQUENCE = new AtomicLong();
 
     private static final Instant NOW = Instant.parse("2026-12-11T09:55:00Z");
     private static final Instant START = Instant.parse("2026-12-11T10:00:00Z");
@@ -174,6 +176,8 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @MockitoBean private Clock clock;
 
     private Instant now;
+    private String room;
+    private String otherRoom;
 
     private User patient;
     private User doctorUser;
@@ -202,7 +206,6 @@ class JaasAttendanceEndToEndAcceptanceTest {
 
     @BeforeEach
     void seedAVisit() {
-        truncateVideoTables();
         now = NOW;
 
         lenient().when(clock.instant()).thenAnswer(invocation -> now);
@@ -212,22 +215,30 @@ class JaasAttendanceEndToEndAcceptanceTest {
 
         Role patientRole = roleRepository.findByName(RoleName.PATIENT).orElseThrow();
         Role doctorRole = roleRepository.findByName(RoleName.DOCTOR).orElseThrow();
+        long fixtureNumber = FIXTURE_SEQUENCE.incrementAndGet();
+        String suffix = fixtureNumber + "-" + UUID.randomUUID();
+        room = meetingUrlGenerator.newRoom();
+        otherRoom = meetingUrlGenerator.newRoom();
+        long nationalIdBase = 8_000_000_000L
+                + Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 100_000_000L) * 10;
 
-        patient = user("e2e-patient@example.com", "0012345678", "بیمار تست", patientRole);
-        doctorUser = user("e2e-doctor@example.com", "0098765432", "دکتر تست", doctorRole);
-        otherPatient = user("e2e-other-patient@example.com", "0011111111", "بیمار دیگر",
-                patientRole);
-        otherDoctorUser = user("e2e-other-doctor@example.com", "0022222222", "دکتر دیگر",
-                doctorRole);
+        patient = user("e2e-patient-" + suffix + "@example.com", Long.toString(nationalIdBase + 1),
+                "بیمار تست", patientRole);
+        doctorUser = user("e2e-doctor-" + suffix + "@example.com", Long.toString(nationalIdBase + 2),
+                "دکتر تست", doctorRole);
+        otherPatient = user("e2e-other-patient-" + suffix + "@example.com",
+                Long.toString(nationalIdBase + 3), "بیمار دیگر", patientRole);
+        otherDoctorUser = user("e2e-other-doctor-" + suffix + "@example.com",
+                Long.toString(nationalIdBase + 4), "دکتر دیگر", doctorRole);
 
-        Specialty specialty = specialtyRepository.save(new Specialty("E2E Cardiology " + APP_ID));
-        doctor = new Doctor(doctorUser, specialty, "E2E-LIC-1");
+        Specialty specialty = specialtyRepository.save(new Specialty("E2E Cardiology " + suffix));
+        doctor = new Doctor(doctorUser, specialty, "E2E-LIC-" + suffix);
         doctor.setVerificationStatus(DoctorVerificationStatus.VERIFIED);
         doctor.setVerifiedAt(NOW);
         doctorRepository.save(doctor);
 
         slot = new AvailabilitySlot(doctor, START, END, SlotSessionType.VIRTUAL);
-        slot.setMeetingUrl(meetingUrlGenerator.url(ROOM));
+        slot.setMeetingUrl(meetingUrlGenerator.url(room));
         slot.setOpen(false);
         slotRepository.save(slot);
 
@@ -246,8 +257,38 @@ class JaasAttendanceEndToEndAcceptanceTest {
     }
 
     @AfterEach
-    void emptyTheVideoTables() {
-        truncateVideoTables();
+    void cleanVideoFixtures() {
+        if (doctor == null) {
+            return;
+        }
+        Long doctorId = doctor.getId();
+        Integer specialtyId = doctor.getSpecialty().getId();
+        String appointmentIds = "select id from appointments where doctor_id = ?";
+        String sessionIds = "select id from virtual_sessions where appointment_id in ("
+                + appointmentIds + ")";
+
+        jdbcTemplate.update("delete from jaas_participant_connections where virtual_session_id in ("
+                + sessionIds + ")", doctorId);
+        jdbcTemplate.update("delete from jaas_webhook_events where idempotency_key like 'e2e-%' "
+                + "or virtual_session_id in (" + sessionIds + ")", doctorId);
+        Boolean hasCancellation = jdbcTemplate.queryForObject("select exists (select 1 "
+                + "from appointment_cancellations where appointment_id in (" + appointmentIds + "))",
+                Boolean.class, doctorId);
+        if (Boolean.TRUE.equals(hasCancellation)) {
+            return;
+        }
+        jdbcTemplate.update("delete from reminders where appointment_id in (" + appointmentIds + ")",
+                doctorId);
+        jdbcTemplate.update("delete from notifications where entity_type = 'APPOINTMENT' "
+                + "and entity_id in (" + appointmentIds + ")", doctorId);
+        jdbcTemplate.update("delete from virtual_sessions where appointment_id in (" + appointmentIds + ")",
+                doctorId);
+        jdbcTemplate.update("delete from appointments where rescheduled_from_id in ("
+                + appointmentIds + ")", doctorId);
+        jdbcTemplate.update("delete from appointments where doctor_id = ?", doctorId);
+        jdbcTemplate.update("delete from availability_slots where doctor_id = ?", doctorId);
+        jdbcTemplate.update("delete from doctors where id = ?", doctorId);
+        jdbcTemplate.update("delete from specialties where id = ?", specialtyId);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -262,7 +303,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
         String patientSession = sessionBody(appointment.getId(), TOKEN_PATIENT);
 
         String room = (String) json(doctorSession, "$.meeting.room");
-        assertEquals(ROOM, room, "the session endpoint reports the managed room");
+        assertEquals(this.room, room, "the session endpoint reports the managed room");
         assertEquals(room, json(patientSession, "$.meeting.room"),
                 "both parties of the visit enter the same room");
         assertEquals(APP_ID, json(doctorSession, "$.meeting.appId"));
@@ -387,15 +428,15 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @Test
     @DisplayName("a leave delivered and processed before its join still gives one valid connection")
     void deliveryOrderDoesNotChangeTheConnection() throws Exception {
-        String room = meetingUrlGenerator.url(ROOM);
-        assertTrue(room.endsWith("/" + ROOM));
+        String room = meetingUrlGenerator.url(this.room);
+        assertTrue(room.endsWith("/" + this.room));
 
         // The leave arrives first and is processed first, exactly as delivered.
         deliverAndExpectAccepted("e2e-order-left",
-                participantEvent("e2e-order-left", "PARTICIPANT_LEFT", ROOM, at(25),
+                participantEvent("e2e-order-left", "PARTICIPANT_LEFT", this.room, at(25),
                         String.valueOf(doctorUser.getId()), "doc-pid-1", "doc-1@8x8.vc"));
         deliverAndExpectAccepted("e2e-order-join",
-                participantEvent("e2e-order-join", "PARTICIPANT_JOINED", ROOM, at(2),
+                participantEvent("e2e-order-join", "PARTICIPANT_JOINED", this.room, at(2),
                         String.valueOf(doctorUser.getId()), "doc-pid-1", "doc-1@8x8.vc"));
 
         claimAndProcess(eventOf("e2e-order-left").getId());
@@ -418,7 +459,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @DisplayName("an open connection is visible and adds no duration")
     void openConnectionIsVisibleAndAddsNoDuration() throws Exception {
         deliverAndExpectAccepted("e2e-open-join",
-                participantEvent("e2e-open-join", "PARTICIPANT_JOINED", ROOM, at(2),
+                participantEvent("e2e-open-join", "PARTICIPANT_JOINED", room, at(2),
                         String.valueOf(patient.getId()), "pat-pid-1", "pat-1@8x8.vc"));
         scheduler.processPendingEvents();
 
@@ -433,7 +474,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @DisplayName("a user id that names no party is stored as an unresolved connection")
     void unknownParticipantIsNeverGuessed() throws Exception {
         deliverAndExpectAccepted("e2e-unknown-join",
-                participantEvent("e2e-unknown-join", "PARTICIPANT_JOINED", ROOM, at(2),
+                participantEvent("e2e-unknown-join", "PARTICIPANT_JOINED", room, at(2),
                         "999999999", "stranger-pid", "stranger@8x8.vc"));
         scheduler.processPendingEvents();
 
@@ -450,7 +491,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
     void oneAccountOnBothSidesIsAmbiguous() throws Exception {
         AvailabilitySlot ambiguousSlot = new AvailabilitySlot(doctor, START.plusSeconds(86400),
                 END.plusSeconds(86400), SlotSessionType.VIRTUAL);
-        ambiguousSlot.setMeetingUrl(meetingUrlGenerator.url(OTHER_ROOM));
+        ambiguousSlot.setMeetingUrl(meetingUrlGenerator.url(otherRoom));
         ambiguousSlot.setOpen(false);
         slotRepository.save(ambiguousSlot);
         Appointment ambiguous = new Appointment(doctorUser, doctor, ambiguousSlot,
@@ -460,7 +501,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
         sessionService.openIfVirtual(ambiguous);
 
         deliverAndExpectAccepted("e2e-ambiguous-identity",
-                participantEvent("e2e-ambiguous-identity", "PARTICIPANT_JOINED", OTHER_ROOM,
+                participantEvent("e2e-ambiguous-identity", "PARTICIPANT_JOINED", otherRoom,
                         at(2), String.valueOf(doctorUser.getId()), "doc-pid-1",
                         "doc-1@8x8.vc"));
         scheduler.processPendingEvents();
@@ -480,15 +521,15 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @DisplayName("pending, processing, retry-waiting and failed events all keep the report incomplete")
     void everyQueueStateKeepsTheReportIncomplete() throws Exception {
         deliverAndExpectAccepted("e2e-state-room",
-                roomEvent("e2e-state-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-state-room", "ROOM_CREATED", room, at(1)));
         deliverAndExpectAccepted("e2e-state-doc",
-                participantEvent("e2e-state-doc", "PARTICIPANT_JOINED", ROOM, at(2),
+                participantEvent("e2e-state-doc", "PARTICIPANT_JOINED", room, at(2),
                         String.valueOf(doctorUser.getId()), "doc-pid-1", "doc-1@8x8.vc"));
         deliverAndExpectAccepted("e2e-state-pat",
-                participantEvent("e2e-state-pat", "PARTICIPANT_JOINED", ROOM, at(3),
+                participantEvent("e2e-state-pat", "PARTICIPANT_JOINED", room, at(3),
                         String.valueOf(patient.getId()), "pat-pid-1", "pat-1@8x8.vc"));
         deliverAndExpectAccepted("e2e-state-destroyed",
-                roomEvent("e2e-state-destroyed", "ROOM_DESTROYED", ROOM, at(26)));
+                roomEvent("e2e-state-destroyed", "ROOM_DESTROYED", room, at(26)));
 
         String pending = report(appointment.getId(), TOKEN_PATIENT);
         assertEquals(4, number(pending, "$.webhookProcessing.pendingCount"));
@@ -547,7 +588,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @DisplayName("the webhook endpoint keeps its documented status codes and stores nothing on failure")
     void webhookSecurityContract() throws Exception {
         String body = objectMapper.writeValueAsString(
-                roomEvent("e2e-sec-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-sec-room", "ROOM_CREATED", room, at(1)));
 
         // Wrong signature.
         mockMvc.perform(post("/webhooks/jaas").contentType(MediaType.APPLICATION_JSON)
@@ -610,9 +651,9 @@ class JaasAttendanceEndToEndAcceptanceTest {
 
         // A correctly signed delivery is accepted once, and its repeat is idempotent.
         deliverAndExpectAccepted("e2e-sec-room",
-                roomEvent("e2e-sec-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-sec-room", "ROOM_CREATED", room, at(1)));
         deliverAndExpectAccepted("e2e-sec-room",
-                roomEvent("e2e-sec-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-sec-room", "ROOM_CREATED", room, at(1)));
         assertEquals(1, eventRepository.count());
 
         // CSRF still protects the other state-changing routes.
@@ -629,13 +670,13 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @DisplayName("another tenant, a mismatched fqn and an unknown room are never bound")
     void unrelatedRoomIdentitiesAreIgnored() throws Exception {
         deliverAndExpectAccepted("e2e-tenant",
-                roomEventForApp("e2e-tenant", "ROOM_CREATED", OTHER_APP_ID, ROOM, at(1)));
+                roomEventForApp("e2e-tenant", "ROOM_CREATED", OTHER_APP_ID, room, at(1)));
         deliverAndExpectAccepted("e2e-fqn",
-                envelope("e2e-fqn", "PARTICIPANT_JOINED", APP_ID, OTHER_APP_ID + "/" + ROOM,
+                envelope("e2e-fqn", "PARTICIPANT_JOINED", APP_ID, OTHER_APP_ID + "/" + room,
                         at(2), participantData(String.valueOf(doctorUser.getId()), "d-1",
                                 "d-1@8x8.vc")));
         deliverAndExpectAccepted("e2e-unknown-room",
-                participantEvent("e2e-unknown-room", "PARTICIPANT_JOINED", OTHER_ROOM, at(3),
+                participantEvent("e2e-unknown-room", "PARTICIPANT_JOINED", otherRoom, at(3),
                         String.valueOf(doctorUser.getId()), "d-2", "d-2@8x8.vc"));
 
         scheduler.processPendingEvents();
@@ -647,11 +688,11 @@ class JaasAttendanceEndToEndAcceptanceTest {
         assertEquals(0, connectionRepository.count());
 
         // A valid room of a second visit binds to that visit, not to the first one.
-        Appointment second = secondVisit(OTHER_ROOM, START.plusSeconds(86400));
+        Appointment second = secondVisit(otherRoom, START.plusSeconds(86400));
         VirtualSession secondSession = sessionRepository.findByAppointmentId(second.getId())
                 .orElseThrow();
         deliverAndExpectAccepted("e2e-second-room",
-                roomEvent("e2e-second-room", "ROOM_CREATED", OTHER_ROOM, at(1)));
+                roomEvent("e2e-second-room", "ROOM_CREATED", otherRoom, at(1)));
         scheduler.processPendingEvents();
 
         assertEquals(JaasWebhookEventStatus.PROCESSED, eventOf("e2e-second-room").getStatus());
@@ -664,7 +705,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
         // A second slot with the same stored URL makes the room ambiguous.
         AvailabilitySlot twin = new AvailabilitySlot(doctor, START.plusSeconds(86400),
                 END.plusSeconds(86400), SlotSessionType.VIRTUAL);
-        twin.setMeetingUrl(meetingUrlGenerator.url(ROOM));
+        twin.setMeetingUrl(meetingUrlGenerator.url(room));
         twin.setOpen(false);
         slotRepository.save(twin);
         Appointment twinVisit = new Appointment(patient, doctor, twin, twin.getStartAt(),
@@ -674,7 +715,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
         sessionService.openIfVirtual(twinVisit);
 
         deliverAndExpectAccepted("e2e-ambiguous-room",
-                roomEvent("e2e-ambiguous-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-ambiguous-room", "ROOM_CREATED", room, at(1)));
         scheduler.processPendingEvents();
 
         assertEquals(JaasWebhookEventStatus.IGNORED, eventOf("e2e-ambiguous-room").getStatus());
@@ -731,7 +772,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @Test
     @DisplayName("a cancelled visit releases its room and its old events change no other visit")
     void cancellationReleasesTheRoom() throws Exception {
-        Appointment second = secondVisit(OTHER_ROOM, START.plusSeconds(86400));
+        Appointment second = secondVisit(otherRoom, START.plusSeconds(86400));
 
         mockMvc.perform(patch("/appointments/{id}/cancel", appointment.getId())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -741,14 +782,14 @@ class JaasAttendanceEndToEndAcceptanceTest {
 
         assertEquals(AppointmentStatus.CANCELLED,
                 appointmentRepository.findById(appointment.getId()).orElseThrow().getStatus());
-        assertNotEquals(meetingUrlGenerator.url(ROOM),
+        assertNotEquals(meetingUrlGenerator.url(room),
                 slotRepository.findById(slot.getId()).orElseThrow().getMeetingUrl(),
                 "a cancelled visit rotates its room");
 
         deliverAndExpectAccepted("e2e-cancel-room",
-                roomEvent("e2e-cancel-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-cancel-room", "ROOM_CREATED", room, at(1)));
         deliverAndExpectAccepted("e2e-cancel-join",
-                participantEvent("e2e-cancel-join", "PARTICIPANT_JOINED", ROOM, at(2),
+                participantEvent("e2e-cancel-join", "PARTICIPANT_JOINED", room, at(2),
                         String.valueOf(doctorUser.getId()), "doc-pid-1", "doc-1@8x8.vc"));
         scheduler.processPendingEvents();
 
@@ -769,10 +810,10 @@ class JaasAttendanceEndToEndAcceptanceTest {
     void reschedulingRotatesTheRoomAndKeepsHistory() throws Exception {
         // A finished visit of the old room.
         deliverAndExpectAccepted("e2e-before-doc-join",
-                participantEvent("e2e-before-doc-join", "PARTICIPANT_JOINED", ROOM, at(2),
+                participantEvent("e2e-before-doc-join", "PARTICIPANT_JOINED", room, at(2),
                         String.valueOf(doctorUser.getId()), "doc-pid-1", "doc-1@8x8.vc"));
         deliverAndExpectAccepted("e2e-before-doc-left",
-                participantEvent("e2e-before-doc-left", "PARTICIPANT_LEFT", ROOM, at(25),
+                participantEvent("e2e-before-doc-left", "PARTICIPANT_LEFT", room, at(25),
                         String.valueOf(doctorUser.getId()), "doc-pid-1", "doc-1@8x8.vc"));
         scheduler.processPendingEvents();
         assertEquals(1380, number(report(appointment.getId(), TOKEN_DOCTOR),
@@ -796,11 +837,11 @@ class JaasAttendanceEndToEndAcceptanceTest {
         String newRoom = meetingUrlGenerator.roomOf(
                 slotRepository.findById(target.getId()).orElseThrow().getMeetingUrl());
         assertNotNull(newRoom);
-        assertNotEquals(ROOM, newRoom, "a reschedule rotates the room");
+        assertNotEquals(room, newRoom, "a reschedule rotates the room");
 
         // An event of the previous room binds nothing and writes no connection.
         deliverAndExpectAccepted("e2e-old-room",
-                roomEvent("e2e-old-room", "ROOM_CREATED", ROOM, at(1)));
+                roomEvent("e2e-old-room", "ROOM_CREATED", room, at(1)));
         scheduler.processPendingEvents();
         assertEquals(JaasWebhookEventStatus.IGNORED, eventOf("e2e-old-room").getStatus());
         assertNull(eventOf("e2e-old-room").getVirtualSessionId());
@@ -1051,14 +1092,6 @@ class JaasAttendanceEndToEndAcceptanceTest {
         return userRepository.save(user);
     }
 
-    private void truncateVideoTables() {
-        jdbcTemplate.execute("""
-                truncate table jaas_participant_connections, jaas_webhook_events,
-                    virtual_sessions, appointments, availability_slots, doctors,
-                    specialties, users
-                restart identity cascade
-                """);
-    }
 
     private static String envOrDefault(String name, String fallback) {
         String value = System.getenv(name);
