@@ -18,6 +18,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -176,6 +177,14 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // The API is stateless (JWT cookies, no HTTP session), so every request
+                        // authenticates again in the JWT filter. Spring Security's default
+                        // session strategy for CSRF (CsrfAuthenticationStrategy) would then treat
+                        // each authenticated request as a new login and expire XSRF-TOKEN; the
+                        // next mutation would carry an unmatched header and fail with 403
+                        // AUTH-011. A no-op strategy keeps the double-submit pair stable for
+                        // login, refresh/reload and logout without weakening CSRF validation.
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         // JaaS signs its webhook body and has no Hamyar session, so it cannot send
                         // a CSRF token. Only this one route is exempt: every other state-changing
                         // request still needs the double-submit cookie and header pair.
