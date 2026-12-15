@@ -141,8 +141,10 @@ class AuthControllerTest extends WebMvcTestSupport {
                 .andExpect(header().stringValues("Set-Cookie",
                         hasItem(containsString("hamyar_refresh_token=refresh"))))
                 .andExpect(header().stringValues("Set-Cookie", hasItem(containsString("HttpOnly"))))
-                .andExpect(header().stringValues("Set-Cookie",
-                        hasItem(containsString("Path=/auth"))));
+                .andExpect(header().stringValues("Set-Cookie", hasItem(
+                        org.hamcrest.Matchers.allOf(containsString("hamyar_refresh_token=refresh"),
+                                containsString("Path=/"), containsString("HttpOnly"),
+                                containsString("SameSite=Lax")))));
     }
 
     @Test
@@ -155,9 +157,25 @@ class AuthControllerTest extends WebMvcTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").doesNotExist())
                 .andExpect(header().stringValues("Set-Cookie",
-                        hasItem(containsString("hamyar_access_token=access"))));
+                        hasItem(containsString("hamyar_access_token=access"))))
+                .andExpect(header().stringValues("Set-Cookie", hasItem(
+                        org.hamcrest.Matchers.allOf(containsString("hamyar_refresh_token=refresh"),
+                                containsString("Path=/"), containsString("HttpOnly"),
+                                containsString("SameSite=Lax")))));
 
         verify(authService).refresh(new ir.ArkByte.hamyar.auth.api.dto.RefreshTokenRequest("refresh"));
+    }
+
+    @Test
+    @DisplayName("2.1.3 a rejected refresh token is 401 AUTH-002 and sets no new session")
+    void invalidRefreshTokenIsRejected() throws Exception {
+        when(authService.refresh(any())).thenThrow(new InvalidTokenException(
+                "توکن تازه‌سازی منقضی یا باطل شده است"));
+
+        mockMvc.perform(post("/auth/refresh").with(csrfToken())
+                        .cookie(new Cookie(AuthCookieService.REFRESH_COOKIE, "expired-or-revoked")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH-002"));
     }
 
     @Test
@@ -253,7 +271,7 @@ class AuthControllerTest extends WebMvcTestSupport {
                 .doesNotContain("Secure");
         assertThat(cookies.get(1))
                 .startsWith(AuthCookieService.REFRESH_COOKIE + "=;")
-                .contains("Path=/auth;", "Max-Age=0", "HttpOnly", "SameSite=Lax")
+                .contains("Path=/;", "Max-Age=0", "HttpOnly", "SameSite=Lax")
                 .doesNotContain("Secure");
     }
 
@@ -272,16 +290,20 @@ class AuthControllerTest extends WebMvcTestSupport {
     }
 
     @Test
-    @DisplayName("2.1.4 logout expires the cookies and revokes the cookie token")
+    @DisplayName("2.1.4 logout expires the cookies on the root path and revokes the cookie token")
     void logoutReadsTheCookieAndClearsIt() throws Exception {
-        mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT))
+        MvcResult result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT))
                         .cookie(new Cookie(AuthCookieService.ACCESS_COOKIE, "a"),
                                 new Cookie(AuthCookieService.REFRESH_COOKIE, "r")))
                 .andExpect(status().isNoContent())
                 .andExpect(header().stringValues("Set-Cookie",
                         hasItem(containsString("hamyar_access_token="))))
-                .andExpect(header().stringValues("Set-Cookie", hasItem(containsString("Max-Age=0"))));
+                .andExpect(header().stringValues("Set-Cookie", hasItem(containsString("Max-Age=0"))))
+                .andReturn();
 
+        assertThat(setCookies(result)).anySatisfy(cookie -> assertThat(cookie)
+                .startsWith(AuthCookieService.REFRESH_COOKIE + "=;")
+                .contains("Path=/;", "Max-Age=0", "HttpOnly", "SameSite=Lax"));
         verify(authService).logout(USER_ID, new LogoutRequest("r"), TOKEN);
     }
 

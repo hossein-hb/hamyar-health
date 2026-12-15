@@ -293,6 +293,19 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("an expired refresh token is rejected without minting a new pair")
+    void expiredRefreshTokenIsRejected() {
+        User user = TestFixtures.user(1L, RoleName.PATIENT);
+        String raw = refreshTokenIssuer.issue(user, NOW);
+        RefreshToken stored = new RefreshToken(user, sha256(raw), NOW.minusSeconds(1));
+        when(refreshTokenRepository.findByTokenHash(sha256(raw))).thenReturn(Optional.of(stored));
+
+        assertThrows(InvalidTokenException.class,
+                () -> authService.refresh(new RefreshTokenRequest(raw)));
+        verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("a revoked refresh token cannot be replayed")
     void revokedRefreshTokenIsRejected() {
         User user = TestFixtures.user(1L, RoleName.PATIENT);

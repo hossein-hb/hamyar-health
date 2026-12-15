@@ -116,7 +116,9 @@ class AuthLifecycleIntegrationTest {
                 new LoginRequest(email, "Secret1234"), AuthSessionResponse.class);
         assertThat(login.getStatusCode().value()).isEqualTo(200);
         String sessionCookie = cookieHeader(login.getHeaders());
-        assertThat(sessionCookie).contains("HttpOnly").contains("Path=/api/auth");
+        String refreshSetCookie = setCookie(login.getHeaders(), "hamyar_refresh_token");
+        assertThat(refreshSetCookie).contains("HttpOnly", "SameSite=Lax", "Path=/",
+                "Max-Age=604800").doesNotContain("Secure");
         // The same cookie rotates: the presented value must not come back.
         ResponseEntity<AuthSessionResponse> firstRefresh = exchangeWithCookies("/auth/refresh",
                 sessionCookie, AuthSessionResponse.class);
@@ -221,6 +223,14 @@ class AuthLifecycleIntegrationTest {
         HttpHeaders headers = jsonHeaders();
         headers.add(HttpHeaders.COOKIE, cookieHeader);
         return rest.exchange(base + path, HttpMethod.POST, new HttpEntity<>(null, headers), type);
+    }
+
+    /** The full Set-Cookie header of one named cookie, attributes included. */
+    private static String setCookie(HttpHeaders headers, String name) {
+        List<String> cookies = headers.get(HttpHeaders.SET_COOKIE);
+        assertThat(cookies).isNotNull().isNotEmpty();
+        return cookies.stream().filter(cookie -> cookie.startsWith(name + "="))
+                .findFirst().orElseThrow();
     }
 
     /** The combined hamyar_access_token / hamyar_refresh_token cookie header of a response. */

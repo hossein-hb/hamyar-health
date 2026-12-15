@@ -2,6 +2,7 @@ package ir.ArkByte.hamyar.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -18,6 +19,7 @@ import jakarta.servlet.http.Cookie;
 import ir.ArkByte.hamyar.auth.api.AuthController;
 import ir.ArkByte.hamyar.auth.service.AuthCookieService;
 import ir.ArkByte.hamyar.auth.service.AuthService;
+import ir.ArkByte.hamyar.user.domain.RoleName;
 
 @WebMvcTest(AuthController.class)
 @Import(AuthCookieService.class)
@@ -47,5 +49,20 @@ class SecurityProdCookieTest extends WebMvcTestSupport {
         assertThat(csrfCookie.getSecure()).isTrue();
         assertThat(csrfCookie.getAttribute("SameSite")).isEqualTo("Lax");
         assertThat(csrfCookie.isHttpOnly()).isFalse();
+    }
+
+    @Test
+    void logoutClearsTheRefreshCookieWithSecureHttpOnlyLaxAndRootPath() throws Exception {
+        var result = mockMvc.perform(post("/auth/logout").with(as(RoleName.PATIENT)))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        List<String> cookies = result.getResponse().getHeaders("Set-Cookie");
+        assertThat(cookies).hasSize(2).anySatisfy(cookie -> assertThat(cookie)
+                .startsWith(AuthCookieService.REFRESH_COOKIE + "=;")
+                .contains("Path=/;", "Max-Age=0", "HttpOnly", "Secure", "SameSite=Lax"));
+        assertThat(cookies).anySatisfy(cookie -> assertThat(cookie)
+                .startsWith(AuthCookieService.ACCESS_COOKIE + "=;")
+                .contains("Path=/;", "Max-Age=0", "HttpOnly", "Secure", "SameSite=Lax"));
     }
 }
