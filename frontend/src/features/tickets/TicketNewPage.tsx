@@ -64,6 +64,46 @@ const CATEGORY_ORDER: TicketCategory[] = [
   'OTHER'
 ];
 
+const REFS_PAGE_SIZE = 20;
+
+interface ReferencePagerProps {
+  page: number;
+  totalPages: number;
+  disabled: boolean;
+  onChange: (nextPage: number) => void;
+}
+
+function ReferencePager({ page, totalPages, disabled, onChange }: ReferencePagerProps) {
+  if (totalPages <= 1) return null;
+  return (
+    <Stack
+      direction="row"
+      spacing={1}
+      sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
+    >
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={disabled || page === 0}
+        onClick={() => onChange(Math.max(0, page - 1))}
+      >
+        صفحه قبلی
+      </Button>
+      <Typography variant="caption" color="text.secondary">
+        صفحه {(page + 1).toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
+      </Typography>
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={disabled || page >= totalPages - 1}
+        onClick={() => onChange(page + 1)}
+      >
+        صفحه بعدی
+      </Button>
+    </Stack>
+  );
+}
+
 const isCategory = (value: unknown): value is TicketCategory =>
   value === 'WALLET_TRANSACTION' || value === 'APPOINTMENT_SESSION' || value === 'OTHER';
 
@@ -149,6 +189,8 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [refsLoading, setRefsLoading] = useState(false);
   const [refsError, setRefsError] = useState('');
+  const [refsPage, setRefsPage] = useState(0);
+  const [refsTotalPages, setRefsTotalPages] = useState(0);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
@@ -185,6 +227,7 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
       setWalletTransactions([]);
       setLedgerEntries([]);
       setAppointments([]);
+      setRefsTotalPages(0);
       setRefsError('');
       return;
     }
@@ -193,27 +236,42 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
     try {
       if (category === 'WALLET_TRANSACTION') {
         if (role === 'PATIENT') {
-          const res = await walletService.listTransactions({ page: 0, size: 100 });
+          const res = await walletService.listTransactions({
+            page: refsPage,
+            size: REFS_PAGE_SIZE
+          });
           setWalletTransactions(res?.content || []);
           setLedgerEntries([]);
+          setRefsTotalPages(res?.totalPages || 0);
         } else {
-          const res = await financialService.listDoctorLedger({ page: 0, size: 100 });
+          const res = await financialService.listDoctorLedger({
+            page: refsPage,
+            size: REFS_PAGE_SIZE
+          });
           setLedgerEntries(res?.content || []);
           setWalletTransactions([]);
+          setRefsTotalPages(res?.totalPages || 0);
         }
       } else {
         const res =
           role === 'PATIENT'
-            ? await appointmentService.listMyAppointments({ page: 0, size: 100 })
-            : await appointmentService.getDoctorOwnAppointments({ page: 0, size: 100 });
+            ? await appointmentService.listMyAppointments({
+                page: refsPage,
+                size: REFS_PAGE_SIZE
+              })
+            : await appointmentService.getDoctorOwnAppointments({
+                page: refsPage,
+                size: REFS_PAGE_SIZE
+              });
         setAppointments(res?.content || []);
+        setRefsTotalPages(res?.totalPages || 0);
       }
     } catch (err: unknown) {
       setRefsError(toTicketError(err, 'خطا در دریافت اطلاعات مرتبط.').message);
     } finally {
       setRefsLoading(false);
     }
-  }, [category, role]);
+  }, [category, role, refsPage]);
 
   useEffect(() => {
     loadReferences();
@@ -233,6 +291,8 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
     setWalletTransactionId('');
     setDoctorFinancialTransactionId('');
     setAppointmentId('');
+    setRefsPage(0);
+    setRefsTotalPages(0);
     setFieldErrors({});
     setFormError('');
     setStep('form');
@@ -535,6 +595,14 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                           disabled={submitting || refsLoading}
                         >
                           <MenuItem value="">بدون ارجاع به تراکنش</MenuItem>
+                          {walletTransactionId &&
+                            !walletTransactions.some(
+                              (transaction) => String(transaction.id) === walletTransactionId
+                            ) && (
+                              <MenuItem value={walletTransactionId}>
+                                {`تراکنش انتخاب‌شده #${Number(walletTransactionId).toLocaleString('fa-IR')}`}
+                              </MenuItem>
+                            )}
                           {walletTransactions.map((transaction) => (
                             <MenuItem key={transaction.id} value={String(transaction.id)}>
                               {`تراکنش #${transaction.id.toLocaleString('fa-IR')} — ${walletTransactionTypeLabel(
@@ -553,6 +621,12 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                               ? 'تراکنشی برای انتخاب وجود ندارد؛ می‌توانید بدون ارجاع تیکت را ثبت کنید.'
                               : 'انتخاب تراکنش اختیاری است.')}
                         </FormHelperText>
+                        <ReferencePager
+                          page={refsPage}
+                          totalPages={refsTotalPages}
+                          disabled={refsLoading}
+                          onChange={setRefsPage}
+                        />
                       </FormControl>
                     ) : (
                       <FormControl fullWidth error={Boolean(fieldErrors.doctorFinancialTransactionId)}>
@@ -569,6 +643,16 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                           disabled={submitting || refsLoading}
                         >
                           <MenuItem value="">بدون ارجاع به تراکنش</MenuItem>
+                          {doctorFinancialTransactionId &&
+                            !ledgerEntries.some(
+                              (entry) => String(entry.id) === doctorFinancialTransactionId
+                            ) && (
+                              <MenuItem value={doctorFinancialTransactionId}>
+                                {`تراکنش مالی انتخاب‌شده #${Number(
+                                  doctorFinancialTransactionId
+                                ).toLocaleString('fa-IR')}`}
+                              </MenuItem>
+                            )}
                           {ledgerEntries.map((entry) => (
                             <MenuItem key={entry.id} value={String(entry.id)}>
                               {`تراکنش مالی #${entry.id.toLocaleString('fa-IR')} — ${doctorTransactionTypeLabel(
@@ -587,6 +671,12 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                               ? 'تراکنش مالی برای انتخاب وجود ندارد؛ می‌توانید بدون ارجاع تیکت را ثبت کنید.'
                               : 'انتخاب تراکنش اختیاری است.')}
                         </FormHelperText>
+                        <ReferencePager
+                          page={refsPage}
+                          totalPages={refsTotalPages}
+                          disabled={refsLoading}
+                          onChange={setRefsPage}
+                        />
                       </FormControl>
                     )}
                   </Stack>
@@ -633,6 +723,14 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                         }}
                         disabled={submitting || refsLoading}
                       >
+                        {appointmentId &&
+                          !appointments.some(
+                            (appointment) => String(appointment.id) === appointmentId
+                          ) && (
+                            <MenuItem value={appointmentId}>
+                              {`نوبت انتخاب‌شده #${Number(appointmentId).toLocaleString('fa-IR')}`}
+                            </MenuItem>
+                          )}
                         {appointments.map((appointment) => (
                           <MenuItem key={appointment.id} value={String(appointment.id)}>
                             {appointmentOptionLabel(appointment, role)}
@@ -647,6 +745,12 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                             ? 'نوبتی برای انتخاب وجود ندارد.'
                             : 'انتخاب نوبت برای این دسته الزامی است.')}
                       </FormHelperText>
+                      <ReferencePager
+                        page={refsPage}
+                        totalPages={refsTotalPages}
+                        disabled={refsLoading}
+                        onChange={setRefsPage}
+                      />
                     </FormControl>
                   </Stack>
                 </CardContent>
