@@ -61,7 +61,9 @@ class EntityModelTest {
             "appointment_cancellations",
             "refund_transactions",
             "jaas_participant_connections",
-            "jaas_webhook_events");
+            "jaas_webhook_events",
+            "ticket",
+            "ticket_message");
 
     @Test
     void entitiesMapExactlyTheExpectedTables() throws ClassNotFoundException {
@@ -81,8 +83,8 @@ class EntityModelTest {
         }
 
         // Existing entities plus appointment finance, doctor withdrawals, and JaaS persistence.
-        assertEquals(40, entityClasses.size(), "expected exactly 40 @Entity classes, found: " + entityClasses);
+        assertEquals(42, entityClasses.size(), "expected exactly 42 @Entity classes, found: " + entityClasses);
         assertEquals(new TreeSet<>(EXPECTED_TABLES), tables);
-        assertEquals(40, new HashSet<>(tables).size(), "duplicate @Table names found");
+        assertEquals(42, new HashSet<>(tables).size(), "duplicate @Table names found");
     }
 }
