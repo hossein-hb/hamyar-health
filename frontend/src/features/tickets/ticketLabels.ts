@@ -68,9 +68,9 @@ export const TICKET_CATEGORY_ISSUES: Record<TicketCategory, TicketIssueType[]> =
   OTHER: ['OTHER']
 };
 
-export const ALL_TICKET_ISSUE_TYPES: TicketIssueType[] = Object.values(
+export const ALL_TICKET_ISSUE_TYPES = Object.keys(
   TICKET_ISSUE_TYPE_LABELS
-);
+) as TicketIssueType[];
 
 /** Safe Persian label for an issue type; unknown values are returned as they are. */
 export function issueTypeTitle(issueType?: TicketIssueType | string | null): string {
