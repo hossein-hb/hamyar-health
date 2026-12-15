@@ -125,6 +125,10 @@ class DtoRulesTest {
                 // AdminUpdateUserStatusRequest.isActive is the documented admin control of API 3.7.4.
                 boolean documentedAdminFlag = record.getSimpleName().equals("AdminUpdateUserStatusRequest")
                         && name.equals("isActive");
+                // UpdateTicketStatusRequest.status is the documented target status of the admin transition.
+                boolean documentedTicketStatus = record.getSimpleName().equals("UpdateTicketStatusRequest")
+                        && name.equals("status");
+                documentedAdminFlag = documentedAdminFlag || documentedTicketStatus;
 
                 assertFalse(FORBIDDEN_REQUEST_COMPONENTS.contains(name) && !documentedAdminFlag,
                         record.getSimpleName() + " accepts " + name + " from the client");

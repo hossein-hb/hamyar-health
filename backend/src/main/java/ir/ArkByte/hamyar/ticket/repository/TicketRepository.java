@@ -29,6 +29,10 @@ public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecif
 
     Page<Ticket> findByAssignedToIdOrderByCreatedAtDesc(Long assignedToId, Pageable pageable);
 
+    long countByStatus(TicketStatus status);
+
+    long countByAssignedToIsNull();
+
     /** Anti-spam: the caller already has an active ticket for this appointment. */
     boolean existsByUserIdAndAppointmentIdAndStatusIn(Long userId, Long appointmentId,
                                                      Collection<TicketStatus> statuses);
