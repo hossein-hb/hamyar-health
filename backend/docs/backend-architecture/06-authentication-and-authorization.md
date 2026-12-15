@@ -57,12 +57,21 @@ Jackson 2 است). کلید از `hamyar.auth.jwt-secret` می‌آید: نبو�
 | کوکی | Path | HttpOnly | SameSite | `Secure` | Max-Age |
 |---|---|---|---|---|---|
 | `hamyar_access_token` | `/` | بله | `Lax` (`hamyar.auth.cookie-same-site`) | `false` در dev، `true` در prod | ۹۰۰ ثانیه |
-| `hamyar_refresh_token` | `/auth` | بله | `Lax` | `false` در dev، `true` در prod | ۷ روز |
+| `hamyar_refresh_token` | `/` | بله | `Lax` | `false` در dev، `true` در prod | ۷ روز |
 
 `cleared()` هر دو را با `Max-Age=0` می‌سازد. کنترلر این `ResponseCookie`ها را به‌صورت هدر `Set-Cookie`
 روی پاسخ می‌گذارد (helper `withCookies`)، و در مسیر خروج علاوه بر پاسخ ۲۰۴، همان دو کوکی به پاسخ
-`ErrorResponse` نیز افزوده می‌شود تا مرورگر حتی هنگام ۴۰۱ بیرون برود. کوکی تمدید به `/auth` محدود است تا
-به مسیرهای معمولی API فرستاده نشود.
+`ErrorResponse` نیز افزوده می‌شود تا مرورگر حتی هنگام ۴۰۱ بیرون برود.
+
+مرورگر `POST /api/auth/refresh` و `POST /api/auth/logout` را زیر پیشوند `/api` صدا می‌زند؛ Vite در توسعه
+و Nginx در production این پیشوند را حذف می‌کنند و Backend مسیر `/auth/refresh` و `/auth/logout` را می‌بیند.
+اگر Path کوکی تمدید `/auth` باشد، مرورگر آن را برای `/api/auth/refresh` نمی‌فرستد (بازنویسی
+`proxy_cookie_path` فقط در Nginx وجود داشت و در Vite نبود) و Refresh پس از Reload با ۴۰۱ شکست می‌خورد.
+به همین دلیل هر دو کوکی روی `/` تنظیم می‌شوند تا در Vite، Nginx و فراخوانی مستقیم Backend با مسیر `/auth`
+یکسان کار کنند. کوکی تمدید همچنان `HttpOnly`، با `SameSite=Lax` و در production با `Secure` است و
+endpointهای تمدید و خروج CSRF را بررسی می‌کنند؛ Scope گسترده‌تر فقط یعنی مرورگر آن را با درخواست‌های
+هم‌مبدأ دیگر هم می‌فرستد، ولی صفحه‌های دیگر نمی‌توانند مقدارش را بخوانند. `proxy_cookie_path` از Nginx حذف شد
+چون دیگر بازنویسی مسیری لازم نیست.
 
 `GET /auth/csrf` کوکی جداگانهٔ `XSRF-TOKEN` را مقداردهی و مقدار آن را برای bootstrap به کلاینت می‌دهد.
 هر درخواست تغییردهندهٔ وضعیت باید همان مقدار را در هدر `X-XSRF-TOKEN` بفرستد؛ access و refresh cookieها
