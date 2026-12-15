@@ -20725,6 +20725,12 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CreateTicketRequest"
+            example:
+              category: WALLET_TRANSACTION
+              issueType: FAILED_WITHDRAWAL
+              subject: برداشت ناموفق
+              description: مبلغ از کیف پول کم شد ولی تراکنش برداشت انجام نشد.
+              walletTransactionId: 41
       responses:
         "201":
           description: The created ticket.
@@ -20732,6 +20738,29 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/TicketDetailResponse"
+              example:
+                id: 120
+                category: WALLET_TRANSACTION
+                issueType: FAILED_WITHDRAWAL
+                subject: برداشت ناموفق
+                description: مبلغ از کیف پول کم شد ولی تراکنش برداشت انجام نشد.
+                status: OPEN
+                createdAt: '2026-12-15T09:00:00Z'
+                updatedAt: '2026-12-15T09:00:00Z'
+                messageCount: 0
+                walletTransaction:
+                  id: 41
+                  type: DEBIT
+                  amount: 50000
+                  balanceAfter: 10000
+                  referenceType: APPOINTMENT_PAYMENT
+                  referenceId: 501
+                  description: پرداخت نوبت
+                  createdAt: '2026-12-14T10:00:00Z'
+                doctorFinancialTransaction: null
+                appointment: null
+                resolvedAt: null
+                messages: []
         "400":
           description: '`VAL-001` malformed request body.'
         "422":
@@ -20910,6 +20939,9 @@ paths:
         required: false
         schema:
           type: string
+          enum: [FAILED_WITHDRAWAL, MONEY_DEDUCTED, FAILED_DEPOSIT, FAILED_REFUND,
+            EARNINGS_NOT_CREDITED, DOCTOR_NO_SHOW, POOR_INTERNET_QUALITY, REFUND_REQUEST,
+            PATIENT_NO_SHOW, PATIENT_POOR_INTERNET_QUALITY, SESSION_TECHNICAL_ISSUE, OTHER]
       - name: userRole
         in: query
         description: Optional requester role filter; PATIENT or DOCTOR only.
@@ -21054,6 +21086,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateTicketStatusRequest"
+            example:
+              status: RESOLVED
+              note: موضوع بررسی شد و مشکل برطرف شد.
       responses:
         "200":
           description: The updated ticket detail.
@@ -21096,6 +21131,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateTicketPriorityRequest"
+            example:
+              priority: HIGH
       responses:
         "200":
           description: The updated ticket detail.
@@ -21140,6 +21177,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ReplyTicketRequest"
+            example:
+              message: موضوع بررسی شد و مبلغ به حساب شما برگشت.
       responses:
         "201":
           description: The created administrator message.
@@ -21147,6 +21186,14 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AdminTicketMessageResponse"
+              example:
+                id: 900
+                message: موضوع بررسی شد و مبلغ به حساب شما برگشت.
+                createdAt: '2026-12-15T09:30:00Z'
+                senderType: SUPPORT
+                senderId: 3
+                senderName: مدیر پشتیبانی
+                senderRole: ADMIN
         "400":
           description: '`VAL-001` malformed request body.'
         "401":
@@ -21223,8 +21270,12 @@ components:
           format: int64
         category:
           type: string
+          enum: [WALLET_TRANSACTION, APPOINTMENT_SESSION, OTHER]
         issueType:
           type: string
+          enum: [FAILED_WITHDRAWAL, MONEY_DEDUCTED, FAILED_DEPOSIT, FAILED_REFUND,
+            EARNINGS_NOT_CREDITED, DOCTOR_NO_SHOW, POOR_INTERNET_QUALITY, REFUND_REQUEST,
+            PATIENT_NO_SHOW, PATIENT_POOR_INTERNET_QUALITY, SESSION_TECHNICAL_ISSUE, OTHER]
         subject:
           type: string
         status:
@@ -21334,8 +21385,10 @@ components:
           format: date-time
         sessionType:
           type: string
+          enum: [VIRTUAL, IN_PERSON]
         status:
           type: string
+          enum: [PENDING, CONFIRMED, CANCELLED, COMPLETED, NO_SHOW]
         doctorName:
           type: string
         patientName:
@@ -21348,8 +21401,12 @@ components:
           format: int64
         category:
           type: string
+          enum: [WALLET_TRANSACTION, APPOINTMENT_SESSION, OTHER]
         issueType:
           type: string
+          enum: [FAILED_WITHDRAWAL, MONEY_DEDUCTED, FAILED_DEPOSIT, FAILED_REFUND,
+            EARNINGS_NOT_CREDITED, DOCTOR_NO_SHOW, POOR_INTERNET_QUALITY, REFUND_REQUEST,
+            PATIENT_NO_SHOW, PATIENT_POOR_INTERNET_QUALITY, SESSION_TECHNICAL_ISSUE, OTHER]
         subject:
           type: string
         description:
@@ -21373,12 +21430,15 @@ components:
         walletTransaction:
           allOf:
           - $ref: "#/components/schemas/TicketWalletTransactionSummaryResponse"
+          nullable: true
         doctorFinancialTransaction:
           allOf:
           - $ref: "#/components/schemas/TicketDoctorFinancialTransactionSummaryResponse"
+          nullable: true
         appointment:
           allOf:
           - $ref: "#/components/schemas/TicketAppointmentSummaryResponse"
+          nullable: true
         resolvedAt:
           type: string
           format: date-time
@@ -21393,6 +21453,9 @@ components:
       properties:
         issueType:
           type: string
+          enum: [FAILED_WITHDRAWAL, MONEY_DEDUCTED, FAILED_DEPOSIT, FAILED_REFUND,
+            EARNINGS_NOT_CREDITED, DOCTOR_NO_SHOW, POOR_INTERNET_QUALITY, REFUND_REQUEST,
+            PATIENT_NO_SHOW, PATIENT_POOR_INTERNET_QUALITY, SESSION_TECHNICAL_ISSUE, OTHER]
         label:
           type: string
     TicketCategoryMetaResponse:
@@ -21400,6 +21463,7 @@ components:
       properties:
         category:
           type: string
+          enum: [WALLET_TRANSACTION, APPOINTMENT_SESSION, OTHER]
         label:
           type: string
         issueTypes:
@@ -21443,8 +21507,12 @@ components:
           format: int64
         category:
           type: string
+          enum: [WALLET_TRANSACTION, APPOINTMENT_SESSION, OTHER]
         issueType:
           type: string
+          enum: [FAILED_WITHDRAWAL, MONEY_DEDUCTED, FAILED_DEPOSIT, FAILED_REFUND,
+            EARNINGS_NOT_CREDITED, DOCTOR_NO_SHOW, POOR_INTERNET_QUALITY, REFUND_REQUEST,
+            PATIENT_NO_SHOW, PATIENT_POOR_INTERNET_QUALITY, SESSION_TECHNICAL_ISSUE, OTHER]
         subject:
           type: string
         status:
@@ -21520,8 +21588,12 @@ components:
           format: int64
         category:
           type: string
+          enum: [WALLET_TRANSACTION, APPOINTMENT_SESSION, OTHER]
         issueType:
           type: string
+          enum: [FAILED_WITHDRAWAL, MONEY_DEDUCTED, FAILED_DEPOSIT, FAILED_REFUND,
+            EARNINGS_NOT_CREDITED, DOCTOR_NO_SHOW, POOR_INTERNET_QUALITY, REFUND_REQUEST,
+            PATIENT_NO_SHOW, PATIENT_POOR_INTERNET_QUALITY, SESSION_TECHNICAL_ISSUE, OTHER]
         subject:
           type: string
         description:
