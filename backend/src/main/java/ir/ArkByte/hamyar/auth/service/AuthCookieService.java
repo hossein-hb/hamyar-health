@@ -18,8 +18,10 @@ import jakarta.servlet.http.HttpServletRequest;
  * <p>The tokens are never written into a response body, so page scripts cannot read them and a
  * cross-site scripting flaw cannot lift an access or refresh token out of the page. Both cookies
  * belong to this back end, {@code SameSite} (Lax by default) keeps a cross-site form post from
- * carrying them, and the refresh cookie is scoped to {@code /auth}, where it is rotated or
- * revoked.</p>
+ * carrying them, and both are scoped to {@code /} so the browser sends the refresh cookie to the
+ * refresh and logout endpoints through every supported path: the Vite development proxy and the
+ * production Nginx proxy expose them under {@code /api/auth}, while direct back-end calls use
+ * {@code /auth}.</p>
  *
  * <p>This class only decides the cookie policy; the controller puts the returned cookies on the
  * response as {@code Set-Cookie} headers, so the HTTP layer stays out of here.</p>
@@ -29,12 +31,15 @@ public class AuthCookieService {
 
     /** Access-token cookie; sent with every API call. */
     public static final String ACCESS_COOKIE = "hamyar_access_token";
-    /** Refresh-token cookie; sent only to the auth endpoints. */
+    /** Refresh-token cookie; HttpOnly, and read only by the refresh and logout endpoints. */
     public static final String REFRESH_COOKIE = "hamyar_refresh_token";
 
-    private static final String ACCESS_COOKIE_PATH = "/";
-    /** The refresh token is only needed by /auth/refresh and /auth/logout. */
-    private static final String REFRESH_COOKIE_PATH = "/auth";
+    /**
+     * Both cookies use the site root: the browser calls {@code /api/auth/refresh} through the
+     * development and production proxies, while direct clients call {@code /auth/refresh}. A
+     * path of {@code /auth} matches neither browser URL behind the {@code /api} prefix.
+     */
+    private static final String COOKIE_PATH = "/";
 
     private final boolean secure;
     private final String sameSite;
@@ -51,17 +56,17 @@ public class AuthCookieService {
     /** Both cookies of a fresh token pair; each one expires with its token. */
     public List<ResponseCookie> issue(AuthTokensResponse tokens) {
         return List.of(
-                cookie(ACCESS_COOKIE, tokens.accessToken(), ACCESS_COOKIE_PATH,
+                cookie(ACCESS_COOKIE, tokens.accessToken(), COOKIE_PATH,
                         tokens.expiresIn()),
-                cookie(REFRESH_COOKIE, tokens.refreshToken(), REFRESH_COOKIE_PATH,
+                cookie(REFRESH_COOKIE, tokens.refreshToken(), COOKIE_PATH,
                         refreshCookieMaxAgeSeconds));
     }
 
     /** Both cookies expired, which is the browser side of a logout. */
     public List<ResponseCookie> cleared() {
         return List.of(
-                cookie(ACCESS_COOKIE, "", ACCESS_COOKIE_PATH, 0),
-                cookie(REFRESH_COOKIE, "", REFRESH_COOKIE_PATH, 0));
+                cookie(ACCESS_COOKIE, "", COOKIE_PATH, 0),
+                cookie(REFRESH_COOKIE, "", COOKIE_PATH, 0));
     }
 
     /** The access token presented as a cookie, if any. */
