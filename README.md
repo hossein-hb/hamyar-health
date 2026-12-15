@@ -74,6 +74,19 @@ hamyar-health/
 └── README.md
 ```
 
+## Support Tickets (تیکت‌های پشتیبانی)
+
+Patients and doctors can open support tickets about wallet transactions, appointments/sessions or other problems. The ticket can link to the caller's own wallet transaction (patient), financial transaction (doctor) or appointment, and the backend validates ownership and the role/category/issue matrix.
+
+- **Allowed roles:** `PATIENT` and `DOCTOR` open and read only their own tickets (`/tickets`, `/tickets/new`, `/tickets/:id`). `ADMIN` reviews, filters, assigns, replies to, prioritizes and resolves/rejects tickets (`/admin/tickets`, `/admin/tickets/:id`). `SUPPORT` is only a message sender side, not a user role.
+- **Categories and issues:** `WALLET_TRANSACTION`, `APPOINTMENT_SESSION` and `OTHER`. `GET /tickets/meta` returns the Persian labels and issue types allowed for the caller role; the admin console uses static Persian labels.
+- **Flow:** the user creates a ticket (initial status `OPEN`), the admin moves it to `IN_REVIEW`, replies, optionally changes priority, and ends it as `RESOLVED` or `REJECTED` with a required note. Closed tickets cannot be changed or replied to.
+- **Statuses:** `OPEN`, `IN_REVIEW`, `RESOLVED`, `REJECTED`. Allowed transitions are `OPEN → IN_REVIEW`, `OPEN → REJECTED`, `IN_REVIEW → RESOLVED` and `IN_REVIEW → REJECTED`. `resolvedAt` is set when the ticket becomes closed.
+- **Replies and notifications:** users read admin replies on the ticket page and see `resolvedAt`. In-app notifications of type `TICKET_UPDATED` open the ticket; admin identity is never exposed in user responses.
+- **Limitations:** users cannot reply to a ticket yet; the ticket selector loads related wallet/doctor transactions and appointments with server-side pagination (20 per page). Quick "گزارش مشکل" buttons exist on the patient and doctor appointment lists; wallet and doctor financial pages do not exist in the frontend yet.
+- **API specification:** see [docs/api/openapi.yaml](docs/api/openapi.yaml) (`Tickets` and `Admin Tickets`).
+- **Full Persian guide:** see [docs/features/tickets.md](docs/features/tickets.md).
+
 ## Documentation
 
 - [Project proposal (English)](docs/proposal/Proposal_Hamyar_EN.pdf)

@@ -342,7 +342,49 @@
 4. `reminder.setStatus(COMPLETED)`، `setCompletedAt(now)`، `save`.
 5. `ReminderMapper.toResponse(reminder, now)` → `ReminderResponse`.
 
-## ۵.۱۵ نکات و اختلاف‌های سطح endpoint
+## ۵.۱۵ قابلیت تیکت پشتیبانی
+
+مسیرهای کاربر (`PATIENT`/`DOCTOR`) زیر `/tickets` و مسیرهای مدیریت زیر `/admin/tickets` هستند. جزئیات کامل قرارداد در `docs/api/openapi.yaml` (تگ‌های `Tickets` و `Admin Tickets`) و راهنمای فارسی در `docs/features/tickets.md` آمده است؛ خلاصهٔ معماری:
+
+| متد و مسیر | دسترسی | توضیح |
+|---|---|---|
+| `POST /tickets` | `PATIENT`, `DOCTOR` | ثبت تیکت با وضعیت اولیه `OPEN`؛ پاسخ 201 با `TicketDetailResponse` |
+| `GET /tickets` | `PATIENT`, `DOCTOR` | فهرست تیکت‌های خود کاربر با `status`, `category`, `page`, `size` (حداکثر 100) |
+| `GET /tickets/meta` | `PATIENT`, `DOCTOR` | دسته‌ها و انواع مشکل مجاز نقش کاربر با برچسب فارسی |
+| `GET /tickets/{id}` | `PATIENT`, `DOCTOR` | جزئیات تیکت خود کاربر همراه `resolvedAt` و پاسخ‌ها؛ تیکت دیگران 404 `RES-001` |
+| `GET /admin/tickets` | `ADMIN` | فهرست صفحه‌بندی‌شده با فیلترهای `status`, `category`, `issueType`, `userRole`, `priority`, `assignedToMe`, `unassigned`, `q`, `sort`, `page`, `size` |
+| `GET /admin/tickets/stats` | `ADMIN` | شمارش وضعیت‌ها و تیکت‌های بدون مسئول |
+| `GET /admin/tickets/{id}` | `ADMIN` | جزئیات کامل با اطلاعات تماس ثبت‌کننده و پیام‌ها با هویت فرستنده |
+| `PATCH /admin/tickets/{id}/status` | `ADMIN` | تغییر وضعیت با `status` و `note` (برای `RESOLVED`/`REJECTED` الزامی) |
+| `PATCH /admin/tickets/{id}/priority` | `ADMIN` | تغییر یا حذف اولویت (`priority: null`) فقط روی تیکت فعال |
+| `POST /admin/tickets/{id}/messages` | `ADMIN` | پاسخ ادمین؛ 201 با `AdminTicketMessageResponse` |
+
+**قوانین اعتبارسنجی و ارتباط‌ها**
+
+- `subject` پس از trim بین 1 تا 150 و `description` بین 10 تا 2000 کاراکتر است. `issueType` باید با `category` و نقش کاربر در `TicketIssuePolicy` سازگار باشد، وگرنه 422 `VAL-010`.
+- بیمار فقط می‌تواند تراکنش کیف پول خودش را در دستهٔ `WALLET_TRANSACTION` ارجاع دهد و پزشک فقط تراکنش مالی خودش را؛ هر دو اختیاری‌اند. در `APPOINTMENT_SESSION` ارجاع `appointmentId` الزامی است و نوبت باید متعلق به کاربر باشد (بیمار از `patientId`، پزشک از `doctorUserId`). در `OTHER` هیچ ارجاعی مجاز نیست. ارجاع متعلق به کاربر دیگر یا ناموجود 404 `RES-001` است.
+- تیکت فعال تکراری برای همان تراکنش یا نوبت 409 `BIZ-004` است.
+- تغییر وضعیت فقط در انتقال‌های `OPEN → IN_REVIEW/REJECTED` و `IN_REVIEW → RESOLVED/REJECTED` مجاز است؛ هر انتقال دیگر یا هر تغییر روی تیکت بسته 409 `BIZ-004` است. `OPEN → IN_REVIEW` در صورت نبود مسئول، ادمین فعلی را مسئول می‌کند. `RESOLVED`/`REJECTED` مقدار `resolvedAt` را تنظیم می‌کند.
+- پاسخ ادمین فقط روی تیکت فعال مجاز است؛ تیکت `OPEN` را `IN_REVIEW` می‌کند و ادمین پاسخ‌دهنده را مسئول می‌کند (از جمله انتقال از ادمین دیگر).
+- `note` وضعیت `RESOLVED`/`REJECTED` و متن پاسخ ادمین به‌صورت `TicketMessage` ذخیره می‌شوند.
+
+**اعلان‌ها و حریم خصوصی**
+
+- تغییر وضعیت و پاسخ ادمین برای ثبت‌کننده اعلان `TICKET_UPDATED` با `NotificationEntityType.TICKET` و `entityId=ticketId` می‌سازند؛ تغییر اولویت اعلان نمی‌سازد.
+- `TicketMapper` هویت فرستندهٔ غیر از مالک تیکت را هرگز برنمی‌گرداند و آن را با `senderType=SUPPORT` و برچسب「پشتیبان همیار」نمایش می‌دهد. پاسخ‌های ادمین در `AdminTicketMapper` شناسه، نام و نقش فرستنده را دارند.
+- این سرویس‌ها هیچ وضعیت مالی، پرداخت یا بازگشت وجهی را تغییر نمی‌دهند.
+
+**مجوزها**
+
+- `SecurityConfig` مسیرهای `/tickets` و `/tickets/**` را فقط برای `PATIENT` و `DOCTOR` مجاز می‌کند و کلاس `AdminTicketController` با `@PreAuthorize("hasRole('ADMIN')")` محافظت می‌شود. `TicketService` نقش فراخوان را دوباره بررسی می‌کند و `AdminTicketService.requireAdmin` نقش واقعی کاربر را کنترل می‌کند. نقش `SUPPORT` وجود ندارد؛ فقط مقدار `TicketSenderType.SUPPORT` برای سمت پیام‌ها استفاده می‌شود.
+
+**انتخاب تراکنش/نوبت و فرانت‌اند**
+
+- فرانت‌اند (`TicketNewPage`) فهرست تراکنش‌های کیف پول، تراکنش‌های مالی پزشک و نوبت‌ها را با پارامترهای `page` و `size=20` از APIهای موجود می‌گیرد و امکان صفحه‌بندی تا رکوردهای قدیمی‌تر از 100 مورد اول را می‌دهد.
+- صفحه‌های کاربر: `/tickets`, `/tickets/new`, `/tickets/:id`؛ صفحه‌های ادمین: `/admin/tickets`, `/admin/tickets/:id` با محافظ نقش در `App.jsx`.
+- فعلاً پاسخ کاربر به تیکت وجود ندارد و فقط ادمین پاسخ می‌دهد.
+
+## ۵.۱۶ نکات و اختلاف‌های سطح endpoint
 
 - **هم‌خوانی Swagger با این سند:** توصیف‌های `@Operation` در کد Java برای هر عملیات، همان مسیر، متد،
   DTO و کدهای وضعیت این جدول‌ها را ذکر می‌کنند؛ این هم‌خوانی به‌صورت نمونه‌ای بازبینی شده است. تنها
