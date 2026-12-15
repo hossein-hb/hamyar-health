@@ -34,7 +34,9 @@ import {
   EventAvailable as AvailabilityIcon,
   NotificationsActive as ReminderIcon,
   Api as ApiIcon,
-  SmartToy as AssistantIcon
+  SmartToy as AssistantIcon,
+  ConfirmationNumber as TicketIcon,
+  Notifications as NotificationsIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 
@@ -79,13 +81,17 @@ export function AppShell({
     { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'doctors-list', label: 'جستجو و نوبت‌دهی پزشک', icon: <DoctorIcon /> },
     { id: 'assistant', label: 'دستیار هوشمند نوبت‌دهی', icon: <AssistantIcon /> },
-    { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> }
+    { id: 'initial-assessment', label: 'ارزیابی اولیه علائم', icon: <AssessmentIcon /> },
+    { id: 'tickets-list', label: 'تیکت‌ها', icon: <TicketIcon /> },
+    { id: 'notifications', label: 'اعلان‌ها', icon: <NotificationsIcon /> }
   ];
 
   const doctorNavItems: NavItem[] = [
     { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
     { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
     { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
+    { id: 'tickets-list', label: 'تیکت‌ها', icon: <TicketIcon /> },
+    { id: 'notifications', label: 'اعلان‌ها', icon: <NotificationsIcon /> }
   ];
 
   const adminNavItems: NavItem[] = [
@@ -128,7 +134,10 @@ export function AppShell({
       <Divider />
       <List sx={{ px: 1.5, py: 1.5, flexGrow: 1 }}>
         {mainNavItems.map((item) => {
-          const selected = activeScreen === item.id;
+          const selected =
+            item.id === 'tickets-list'
+              ? ['tickets-list', 'ticket-new', 'ticket-detail'].includes(activeScreen)
+              : activeScreen === item.id;
           return (
             <ListItem key={item.id} disablePadding sx={{ mb: 0.5 }}>
               <ListItemButton

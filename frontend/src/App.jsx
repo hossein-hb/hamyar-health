@@ -22,11 +22,19 @@ import AssessmentPage from './features/assessment/AssessmentPage';
 import AssistantPage from './features/assistant/AssistantPage';
 import SettingsPage from './features/settings/SettingsPage';
 import AccessibilityPage from './features/accessibility/AccessibilityPage';
+import TicketListPage from './features/tickets/TicketListPage';
+import TicketNewPage from './features/tickets/TicketNewPage';
+import TicketDetailPage from './features/tickets/TicketDetailPage';
+import NotificationsPage from './features/notifications/NotificationsPage';
 
 const protectedScreens = new Set([
   'patient-dashboard',
   'my-schedule',
   'reminders-list',
+  'notifications',
+  'tickets-list',
+  'ticket-new',
+  'ticket-detail',
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
@@ -48,6 +56,9 @@ const paths = {
   'patient-dashboard': '/dashboard',
   'my-schedule': '/schedule',
   'reminders-list': '/reminders',
+  notifications: '/notifications',
+  'tickets-list': '/tickets',
+  'ticket-new': '/tickets/new',
   'doctors-list': '/doctors',
   'appointment-booking': '/appointments/book',
   'appointment-summary': '/appointments/summary',
@@ -66,6 +77,10 @@ const patientAllowedScreens = new Set([
   'patient-dashboard',
   'my-schedule',
   'reminders-list',
+  'notifications',
+  'tickets-list',
+  'ticket-new',
+  'ticket-detail',
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
@@ -81,6 +96,10 @@ const doctorAllowedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
   'reminders-list',
+  'notifications',
+  'tickets-list',
+  'ticket-new',
+  'ticket-detail',
   'settings',
   'accessibility-guidelines',
   'api-explorer'
@@ -93,9 +112,56 @@ const adminAllowedScreens = new Set([
   'api-explorer'
 ]);
 
-const screenForPath = (pathname) =>
-  Object.entries(paths).find(([, path]) => path === pathname)?.[0] ||
-  (pathname === '/' ? 'login' : 'not-found');
+const TICKET_NEW_QUERY_KEYS = [
+  'category',
+  'appointmentId',
+  'walletTransactionId',
+  'doctorFinancialTransactionId'
+];
+
+const resolveRoute = (pathname, search = '', state = null) => {
+  const exact = Object.entries(paths).find(([, path]) => path === pathname);
+  if (exact) {
+    if (exact[0] === 'ticket-new') {
+      const params = {};
+      if (state && typeof state === 'object') {
+        TICKET_NEW_QUERY_KEYS.forEach((key) => {
+          if (state[key] !== undefined && state[key] !== null) params[key] = state[key];
+        });
+      }
+      const query = new URLSearchParams(search || '');
+      TICKET_NEW_QUERY_KEYS.forEach((key) => {
+        const value = query.get(key);
+        if (value !== null) params[key] = value;
+      });
+      return { screen: 'ticket-new', params };
+    }
+    return { screen: exact[0], params: {} };
+  }
+  const detailMatch = pathname.match(/^\/tickets\/(\d+)$/);
+  if (detailMatch) {
+    const id = Number(detailMatch[1]);
+    if (Number.isSafeInteger(id) && id > 0) return { screen: 'ticket-detail', params: { id } };
+  }
+  return { screen: pathname === '/' ? 'login' : 'not-found', params: {} };
+};
+
+const buildPath = (screenId, params = {}) => {
+  if (screenId === 'ticket-detail') {
+    return params.id !== undefined && params.id !== null ? `/tickets/${params.id}` : '/tickets';
+  }
+  if (screenId === 'ticket-new') {
+    const query = new URLSearchParams();
+    TICKET_NEW_QUERY_KEYS.forEach((key) => {
+      if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
+        query.set(key, String(params[key]));
+      }
+    });
+    const qs = query.toString();
+    return `/tickets/new${qs ? `?${qs}` : ''}`;
+  }
+  return paths[screenId] || '/not-found';
+};
 
 const DEFAULT_PREFERENCES = {
   fontSize: 'MEDIUM',
@@ -106,7 +172,11 @@ const DEFAULT_PREFERENCES = {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser());
-  const [activeScreen, setActiveScreen] = useState(() => screenForPath(window.location.pathname));
+  const [route, setRoute] = useState(() =>
+    resolveRoute(window.location.pathname, window.location.search, window.history.state)
+  );
+  const activeScreen = route.screen;
+  const routeParams = route.params || {};
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [prefsLoadedForUserId, setPrefsLoadedForUserId] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -130,7 +200,10 @@ export default function App() {
     authService.restoreSession().finally(() => {
       if (alive) setAuthReady(true);
     });
-    const syncPath = () => setActiveScreen(screenForPath(window.location.pathname));
+    const syncPath = () =>
+      setRoute(
+        resolveRoute(window.location.pathname, window.location.search, window.history.state)
+      );
     window.addEventListener('popstate', syncPath);
     return () => {
       alive = false;
@@ -187,9 +260,9 @@ export default function App() {
   }, [authReady, currentUser?.id, currentUser?.role, loadDoctorStatus]);
 
   const navigate = useCallback((screenId, params = {}) => {
-    setActiveScreen(screenId);
-    const path = paths[screenId] || '/not-found';
-    if (window.location.pathname !== path) {
+    setRoute({ screen: screenId, params });
+    const path = buildPath(screenId, params);
+    if (`${window.location.pathname}${window.location.search}` !== path) {
       window.history.pushState({ ...params, screenId }, '', path);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -321,6 +394,20 @@ export default function App() {
         return <MySchedulePage />;
       case 'reminders-list':
         return <RemindersPage />;
+      case 'notifications':
+        return <NotificationsPage onNavigate={navigate} />;
+      case 'tickets-list':
+        return <TicketListPage onNavigate={navigate} />;
+      case 'ticket-new':
+        return (
+          <TicketNewPage
+            role={currentUser?.role === 'DOCTOR' ? 'DOCTOR' : 'PATIENT'}
+            initialParams={routeParams}
+            onNavigate={navigate}
+          />
+        );
+      case 'ticket-detail':
+        return <TicketDetailPage ticketId={Number(routeParams.id)} onNavigate={navigate} />;
       case 'doctors-list':
       case 'appointment-booking':
       case 'appointment-summary':
