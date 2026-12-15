@@ -3,6 +3,7 @@ import { Box, Button, Card, CardContent, Chip, Grid, Stack, Typography } from '@
 import { Add as AddIcon, CalendarMonth as ScheduleIcon, LocalHospital as DoctorIcon, MedicalServices as AssessmentIcon } from '@mui/icons-material';
 import { appointmentService, AppointmentSummary } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
 
 interface PatientDashboardPageProps {
@@ -63,7 +64,10 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
             {appointments.map((a) => <Box key={a.id} sx={{ p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
               <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{a.doctor?.name || a.doctorName || `نوبت #${a.id}`}</Typography>
                 <Typography variant="caption" color="text.secondary">{new Date(a.startAt).toLocaleString('fa-IR')} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}</Typography></Box>
-              <Chip size="small" label={a.status} color={a.status === 'CONFIRMED' ? 'success' : a.status === 'CANCELLED' ? 'error' : 'default'} />
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Chip size="small" label={a.status} color={a.status === 'CONFIRMED' ? 'success' : a.status === 'CANCELLED' ? 'error' : 'default'} />
+                <TicketReportButton onNavigate={onNavigate} appointmentId={a.id} />
+              </Stack>
             </Box>)}
           </Stack>}
         </Stack></CardContent></Card>

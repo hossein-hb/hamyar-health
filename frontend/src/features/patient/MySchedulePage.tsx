@@ -2,9 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Button, Card, CardContent, Chip, Stack, TextField, Typography } from '@mui/material';
 import { appointmentService, AppointmentSummary } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
 
-export default function MySchedulePage() {
+interface MySchedulePageProps {
+  onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
+}
+
+export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,7 +59,10 @@ export default function MySchedulePage() {
       <Stack spacing={2}>{appointments.map((a) => <Card key={a.id}><CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
         <Box><Typography variant="subtitle1" sx={{ fontWeight: 700 }}>نوبت پزشکی: {a.doctor?.name || a.doctorName || `#${a.id}`}</Typography>
           <Typography variant="body2" color="text.secondary">ساعت {new Date(a.startAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}</Typography></Box>
-        <Chip label={a.status} color="secondary" size="small" />
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Chip label={a.status} color="secondary" size="small" />
+          <TicketReportButton onNavigate={onNavigate} appointmentId={a.id} />
+        </Stack>
         <Button size="small" onClick={() => handleReschedule(a.id)}>تغییر زمان</Button>
         {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
           <Button size="small" color="error" onClick={() => handleCancel(a.id)}>لغو</Button>

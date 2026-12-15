@@ -446,7 +446,7 @@ export default function App() {
       case 'patient-dashboard':
         return <PatientDashboardPage onNavigate={navigate} />;
       case 'my-schedule':
-        return <MySchedulePage />;
+        return <MySchedulePage onNavigate={navigate} />;
       case 'reminders-list':
         return <RemindersPage />;
       case 'notifications':
@@ -468,9 +468,9 @@ export default function App() {
       case 'appointment-summary':
         return <DoctorBookingPage />;
       case 'doctor-dashboard':
-        return <DoctorDashboardPage initialSection="overview" />;
+        return <DoctorDashboardPage initialSection="overview" onNavigate={navigate} />;
       case 'doctor-availability':
-        return <DoctorDashboardPage initialSection="availability" />;
+        return <DoctorDashboardPage initialSection="availability" onNavigate={navigate} />;
       case 'admin-dashboard':
         return <AdminDashboardPage />;
       case 'admin-tickets':

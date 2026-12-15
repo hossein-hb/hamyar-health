@@ -32,13 +32,15 @@ import {
   AvailabilitySlot
 } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 
 interface DoctorDashboardPageProps {
   initialSection?: 'overview' | 'availability';
+  onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
 }
 
-export default function DoctorDashboardPage({ initialSection = 'overview' }: DoctorDashboardPageProps) {
+export default function DoctorDashboardPage({ initialSection = 'overview', onNavigate }: DoctorDashboardPageProps) {
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -178,7 +180,8 @@ export default function DoctorDashboardPage({ initialSection = 'overview' }: Doc
                     {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
                   </Typography>
                 </Box>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <TicketReportButton onNavigate={onNavigate} appointmentId={a.id} />
                   {a.status === 'CONFIRMED' && (
                     <Tooltip title="ثبت اتمام ویزیت">
                       <IconButton
