@@ -282,11 +282,18 @@ public class AvailabilitySlotService {
     @Transactional
     public void delete(Long userId, Long slotId) {
         Instant now = clock.instant();
-        appointmentRepository.expireDueForSlot(slotId, now);
-        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
+        AvailabilitySlot slot = slotRepository.findByIdForUpdate(slotId)
+                .filter(candidate -> candidate.getDoctor() != null
+                        && candidate.getDoctor().getUser() != null
+                        && candidate.getDoctor().getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
+        appointmentRepository.expireDueForSlot(slotId, now);
         if (isActive(slotId, now)) {
             throw ConflictException.invalidState("این بازه دارای نوبت است و قابل حذف نیست");
+        }
+        if (appointmentRepository.existsDependentExpiredForSlot(slotId)) {
+            throw ConflictException.invalidState(
+                    "این بازه دارای نوبت منقضی با سابقه مالی یا رکورد وابسته است و قابل حذف نیست");
         }
         appointmentRepository.deleteExpiredForSlot(slotId);
         if (appointmentRepository.existsBySlotId(slotId)) {

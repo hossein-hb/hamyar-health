@@ -179,8 +179,9 @@ class AvailabilitySlotServiceTest {
     @DisplayName("a doctor can delete a slot whose unpaid hold has expired")
     void deleteAllowsSlotWithExpiredHold() {
         AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
-        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(slotRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(mine));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
+        when(appointmentRepository.existsDependentExpiredForSlot(5L)).thenReturn(false);
         when(appointmentRepository.existsBySlotId(5L)).thenReturn(false);
 
         slotService.delete(DOCTOR_USER_ID, 5L);
@@ -191,10 +192,24 @@ class AvailabilitySlotServiceTest {
     }
 
     @Test
+    @DisplayName("a doctor cannot delete a slot with an expired hold that has dependent records")
+    void deleteRejectsSlotWithDependentExpiredHold() {
+        AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
+        when(slotRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(mine));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
+        when(appointmentRepository.existsDependentExpiredForSlot(5L)).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> slotService.delete(DOCTOR_USER_ID, 5L));
+
+        verify(appointmentRepository, never()).deleteExpiredForSlot(5L);
+        verify(slotRepository, never()).delete(mine);
+    }
+
+    @Test
     @DisplayName("a doctor cannot delete a slot with an open unpaid hold")
     void deleteRejectsSlotWithOpenHold() {
         AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
-        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(slotRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(mine));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(true);
 
         assertThrows(ConflictException.class, () -> slotService.delete(DOCTOR_USER_ID, 5L));

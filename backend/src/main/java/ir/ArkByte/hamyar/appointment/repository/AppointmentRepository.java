@@ -135,14 +135,56 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
             """)
     int expireDueForDoctor(@Param("doctorId") Long doctorId, @Param("now") Instant now);
 
-    /** Removes expired unpaid holds of a slot so the doctor can delete a slot they no longer hold. */
+    /**
+     * Removes only expired holds of a slot that left no dependent record behind. An expired hold
+     * that was ever touched by payment, finance, refund, reminder, session, ticket, proposal,
+     * review, document, prescription, notification or reschedule stays in place.
+     */
     @Modifying(flushAutomatically = true)
-    @Query("""
-            delete from Appointment a
-             where a.slot.id = :slotId
-               and a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED
-            """)
+    @Query(value = """
+            delete from appointments a
+             where a.slot_id = :slotId
+               and a.status = 'EXPIRED'
+               and not exists (select 1 from reminders r where r.appointment_id = a.id)
+               and not exists (select 1 from virtual_sessions v where v.appointment_id = a.id)
+               and not exists (select 1 from payments p where p.appointment_id = a.id)
+               and not exists (select 1 from payment_allocations pa where pa.appointment_id = a.id)
+               and not exists (select 1 from doctor_financial_transactions dft where dft.appointment_id = a.id)
+               and not exists (select 1 from platform_financial_transactions pft where pft.appointment_id = a.id)
+               and not exists (select 1 from appointment_cancellations c where c.appointment_id = a.id)
+               and not exists (select 1 from doctor_reviews dr where dr.appointment_id = a.id)
+               and not exists (select 1 from medical_documents md where md.appointment_id = a.id)
+               and not exists (select 1 from prescriptions pr where pr.appointment_id = a.id)
+               and not exists (select 1 from ticket t where t.appointment_id = a.id)
+               and not exists (select 1 from booking_proposals bp where bp.appointment_id = a.id)
+               and not exists (select 1 from notifications n where n.entity_type = 'APPOINTMENT' and n.entity_id = a.id)
+               and not exists (select 1 from appointments child where child.rescheduled_from_id = a.id)
+            """, nativeQuery = true)
     int deleteExpiredForSlot(@Param("slotId") Long slotId);
+
+    /** True when an expired hold of the slot has at least one dependent record and cannot be deleted. */
+    @Query(value = """
+            select exists (
+                select 1 from appointments a
+                 where a.slot_id = :slotId
+                   and a.status = 'EXPIRED'
+                   and (exists (select 1 from reminders r where r.appointment_id = a.id)
+                     or exists (select 1 from virtual_sessions v where v.appointment_id = a.id)
+                     or exists (select 1 from payments p where p.appointment_id = a.id)
+                     or exists (select 1 from payment_allocations pa where pa.appointment_id = a.id)
+                     or exists (select 1 from doctor_financial_transactions dft where dft.appointment_id = a.id)
+                     or exists (select 1 from platform_financial_transactions pft where pft.appointment_id = a.id)
+                     or exists (select 1 from appointment_cancellations c where c.appointment_id = a.id)
+                     or exists (select 1 from doctor_reviews dr where dr.appointment_id = a.id)
+                     or exists (select 1 from medical_documents md where md.appointment_id = a.id)
+                     or exists (select 1 from prescriptions pr where pr.appointment_id = a.id)
+                     or exists (select 1 from ticket t where t.appointment_id = a.id)
+                     or exists (select 1 from booking_proposals bp where bp.appointment_id = a.id)
+                     or exists (select 1 from notifications n where n.entity_type = 'APPOINTMENT' and n.entity_id = a.id)
+                     or exists (select 1 from appointments child where child.rescheduled_from_id = a.id))
+            )
+            """, nativeQuery = true)
+    boolean existsDependentExpiredForSlot(@Param("slotId") Long slotId);
 
     /**
      * API 3.5.2: the patient must not already hold another overlapping booking, even with a
