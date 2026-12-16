@@ -74,5 +74,10 @@ public record AppointmentResponse(
         @Schema(description = "Currency of the price snapshot; always `IRT` (Toman); null only for "
                 + "legacy appointments.", example = "IRT",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        String priceCurrency) {
+        String priceCurrency,
+        @Schema(description = "Deadline by which a PENDING_PAYMENT appointment must be paid; null "
+                + "for confirmed, legacy or already decided appointments.",
+                example = "2026-11-12T08:15:00Z", format = "date-time",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Instant paymentExpiresAt) {
 }

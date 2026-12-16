@@ -69,7 +69,6 @@ public class BookingProposalService {
     private final UserRepository userRepository;
     private final AppointmentMapper appointmentMapper;
     private final AppointmentService appointmentService;
-    private final SessionService sessionService;
     private final VoiceIntentParser intentParser;
     private final SpeechToTextClient speechToTextClient;
     private final Clock clock;
@@ -83,7 +82,6 @@ public class BookingProposalService {
                                   UserRepository userRepository,
                                   AppointmentMapper appointmentMapper,
                                   AppointmentService appointmentService,
-                                  SessionService sessionService,
                                   VoiceIntentParser intentParser,
                                   SpeechToTextClient speechToTextClient,
                                   Clock clock, ZoneId zone) {
@@ -95,7 +93,6 @@ public class BookingProposalService {
         this.userRepository = userRepository;
         this.appointmentMapper = appointmentMapper;
         this.appointmentService = appointmentService;
-        this.sessionService = sessionService;
         this.intentParser = intentParser;
         this.speechToTextClient = speechToTextClient;
         this.clock = clock;
@@ -175,7 +172,9 @@ public class BookingProposalService {
 
     /**
      * Sprint 3: POST /voice-assistant/appointments/{proposalId}/confirm - books exactly like
-     * API 3.5.2 and marks the proposal {@code CONFIRMED} with the created appointment.
+     * API 3.5.2 and marks the proposal {@code CONFIRMED} with the created appointment. The
+     * appointment itself is {@code PENDING_PAYMENT}; its session, reminder and notification start
+     * only after payment confirmation.
      */
     @Transactional
     public BookAppointmentResponse confirm(Long userId, Long proposalId,
@@ -204,7 +203,6 @@ public class BookingProposalService {
         proposal.setStatus(BookingProposalStatus.CONFIRMED);
         proposal.setAppointment(appointment);
         proposalRepository.save(proposal);
-        sessionService.openIfVirtual(appointment);
         return booked;
     }
 

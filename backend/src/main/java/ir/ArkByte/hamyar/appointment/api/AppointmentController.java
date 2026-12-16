@@ -66,8 +66,9 @@ public class AppointmentController {
                     Validates the slot and the delivery mode without writing anything and returns
                     what the confirmation screen shows: doctor, time, session type, how the patient
                     attends (`VIDEO` with the instant the join link becomes available, or
-                    `IN_PERSON` with the clinic address), whether an assessment summary is shared
-                    and the reminder lead time that will be used.
+                    `IN_PERSON` with the clinic address), whether an assessment summary is shared,
+                    the reminder lead time that will be used and `paymentTimeoutMinutes`, the
+                    number of minutes the patient has to pay after booking.
 
                     Any authenticated role. Booking rules are those of `POST /appointments`.
                     """)
@@ -86,19 +87,22 @@ public class AppointmentController {
     /** 3.5.2 (S3) - final booking; 201 with a Location header. */
     @Operation(operationId = "bookAppointment", summary = "Book an appointment",
             description = """
-                    Books the slot in one transaction: the slot must be open, belong to the given
-                    doctor, start in the future and hold no active appointment; `sessionType` is
-                    required on a `BOTH` slot and must match a typed slot. A virtual booking also
-                    creates its session row, and every booking creates the appointment reminders
-                    (from the caller's `reminderLeadTimeMinutes`) plus an
-                    `APPOINTMENT_BOOKED` notification for both parties.
+                    Books the slot in one transaction as `PENDING_PAYMENT`: the slot must be open,
+                    belong to the given doctor, start in the future and hold no active
+                    appointment; `sessionType` is required on a `BOTH` slot and must match a typed
+                    slot. The appointment stores a price snapshot and `paymentExpiresAt` = now +
+                    `hamyar.appointment.payment-timeout-minutes` (15 minutes by default).
+                    `reminderIds` is empty; the virtual session, appointment reminders and
+                    `APPOINTMENT_BOOKED` notifications are deferred until payment confirmation,
+                    whose payment flow is still being implemented. The slot is held while the
+                    appointment is `PENDING_PAYMENT`.
 
                     Any authenticated role. `assessmentId` must be the caller's own; sharing a
                     summary without an assessment is rejected.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "The appointment was booked; its URL "
-                    + "is returned in the `Location` header.",
+            @ApiResponse(responseCode = "201", description = "The slot was booked as "
+                    + "`PENDING_PAYMENT`; its URL is returned in the `Location` header.",
                     headers = @Header(name = "Location",
                             description = "URL of the new appointment, `/appointments/{id}`.")),
             @ApiResponse(responseCode = "403", description = "`AUTH-011` the doctor is not VERIFIED "
@@ -175,10 +179,12 @@ public class AppointmentController {
                     Moves the appointment to another slot: the old row becomes `CANCELLED` with the
                     reason `RESCHEDULED` and a new appointment is created with `rescheduledFromId`
                     pointing at it, the assessment link and flags inherited, and appointment
-                    reminders re-created for the new time. The response is the new appointment and
-                    does not contain a financial refund calculation. If financial history is needed,
-                    inspect the related payment with the existing payment APIs and its refunds at
-                    `GET /payments/{paymentId}/refunds`.
+                    reminders re-created for the new time. A `PENDING_PAYMENT` appointment cannot be
+                    rescheduled: cancel it and book again. The replacement appointment is created
+                    `CONFIRMED` and keeps the existing reschedule session/reminder behavior. The
+                    response is the new appointment and does not contain a financial refund
+                    calculation. If financial history is needed, inspect the related payment with
+                    the existing payment APIs and its refunds at `GET /payments/{paymentId}/refunds`.
 
                     Patient or doctor of the appointment; the same slot rules as booking apply.
                     """)
@@ -188,7 +194,7 @@ public class AppointmentController {
                     + "slot does not exist."),
             @ApiResponse(responseCode = "409", description = "`BIZ-002` the new slot is taken, "
                     + "`BIZ-003` an overlapping appointment exists, or `BIZ-004` the appointment is "
-                    + "cancelled or already started."),
+                    + "`PENDING_PAYMENT`, cancelled or already started."),
             @ApiResponse(responseCode = "422", description = "`BIZ-010` the slot is closed, past or "
                     + "of an incompatible session type.")
     })
@@ -202,8 +208,9 @@ public class AppointmentController {
     /** 3.5.6 (S3) - cancel while active and before the start. */
     @Operation(operationId = "cancelAppointment", tags = {"Refunds & Cancellations"}, summary = "Cancel an appointment",
             description = """
-                    Cancels an appointment that is still `PENDING` or `CONFIRMED` and starts in the
-                    future: it records `cancelledAt`, the canceller and the optional reason, then
+                    Cancels an appointment that is still `PENDING`, `CONFIRMED` or
+                    `PENDING_PAYMENT` and starts in the future: it records `cancelledAt`, the
+                    canceller and the optional reason, then
                     cancels the appointment's reminders and its virtual session and notifies both
                     parties. The body is optional. The response contains appointment state only; it
                     does not include a financial refund calculation. After cancellation, read the

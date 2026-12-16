@@ -78,7 +78,8 @@ public class AppointmentMapper {
                 appointment.getStartAt(),
                 appointment.getEndAt(),
                 appointment.getPriceAmount(),
-                appointment.getPriceCurrency());
+                appointment.getPriceCurrency(),
+                appointment.getPaymentExpiresAt());
     }
 
     /**
@@ -87,13 +88,15 @@ public class AppointmentMapper {
      * @param attendance             the attendance block computed from the resolved type
      * @param assessmentShared       whether the caller's assessment will be shared
      * @param reminderLeadTimeMinutes the patient's reminder lead time, resolved by the service
+     * @param paymentTimeoutMinutes   minutes allowed to pay after booking
      */
     public AppointmentPreviewResponse toPreview(Doctor doctor, AvailabilitySlot slot,
                                                 ConsultationType sessionType,
                                                 AttendanceResponse attendance,
                                                 boolean assessmentShared,
                                                 int reminderLeadTimeMinutes,
-                                                BigDecimal priceAmount, String priceCurrency) {
+                                                BigDecimal priceAmount, String priceCurrency,
+                                                int paymentTimeoutMinutes) {
         return new AppointmentPreviewResponse(
                 doctorMapper.toSummary(doctor),
                 new SlotTimeResponse(slot.getId(), slot.getStartAt(), slot.getEndAt()),
@@ -102,7 +105,8 @@ public class AppointmentMapper {
                 assessmentShared,
                 reminderLeadTimeMinutes,
                 priceAmount,
-                priceCurrency);
+                priceCurrency,
+                paymentTimeoutMinutes);
     }
 
     /** Result of a successful booking, including the generated appointment reminder ids. */
@@ -120,7 +124,8 @@ public class AppointmentMapper {
                         ? null : appointment.getRescheduledFrom().getId(),
                 reminderIds,
                 appointment.getPriceAmount(),
-                appointment.getPriceCurrency());
+                appointment.getPriceCurrency(),
+                appointment.getPaymentExpiresAt());
     }
 
     /**
@@ -185,7 +190,7 @@ public class AppointmentMapper {
                 slot.getStartAt(), slot.getEndAt(), sessionType);
         appointment.setAssessment(assessment);
         appointment.setShareSummaryWithDoctor(shareSummaryWithDoctor && assessment != null);
-        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
         return appointment;
     }
 
@@ -197,6 +202,7 @@ public class AppointmentMapper {
                                                 ConsultationType sessionType) {
         Appointment replacement = toNewAppointmentFromSlot(previous.getPatient(), slot, sessionType,
                 previous.getAssessment(), previous.isShareSummaryWithDoctor());
+        replacement.setStatus(AppointmentStatus.CONFIRMED);
         replacement.setRescheduledFrom(previous);
         return replacement;
     }
@@ -290,7 +296,8 @@ public class AppointmentMapper {
                 appointment.getCancellationReason(),
                 appointment.getCreatedAt(),
                 appointment.getPriceAmount(),
-                appointment.getPriceCurrency());
+                appointment.getPriceCurrency(),
+                appointment.getPaymentExpiresAt());
     }
 
     private static PatientSummaryResponse toPatientSummary(User patient) {

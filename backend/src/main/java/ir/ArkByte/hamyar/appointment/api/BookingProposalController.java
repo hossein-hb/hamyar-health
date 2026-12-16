@@ -155,15 +155,19 @@ public class BookingProposalController {
     /** 3.6.4 (S3) - confirm the proposal and book the slot. */
     @Operation(operationId = "confirmProposal", summary = "Confirm a proposal and book the slot",
             description = """
-                    Re-validates the slot and books it exactly like `POST /appointments`, then marks
-                    the proposal `CONFIRMED` and stores its `appointmentId`. When the slot was taken
-                    in the meantime the proposal stays `DRAFT`, so the user can pick another slot.
+                    Re-validates the slot and books it exactly like `POST /appointments` as
+                    `PENDING_PAYMENT` (with its price snapshot and `paymentExpiresAt` deadline),
+                    then marks the proposal `CONFIRMED` and stores its `appointmentId`. The
+                    appointment's virtual session, reminders and `APPOINTMENT_BOOKED`
+                    notifications are deferred until payment confirmation. When the slot was
+                    taken in the meantime the proposal stays `DRAFT`, so the user can pick
+                    another slot.
 
                     Any authenticated role; only the owner can confirm the proposal.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "The booked appointment; its URL is "
-                    + "returned in the `Location` header.",
+            @ApiResponse(responseCode = "201", description = "The slot was booked as "
+                    + "`PENDING_PAYMENT`; its URL is returned in the `Location` header.",
                     headers = @Header(name = "Location",
                             description = "URL of the new appointment, `/appointments/{id}`.")),
             @ApiResponse(responseCode = "404", description = "`RES-001` the proposal does not "

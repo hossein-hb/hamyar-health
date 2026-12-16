@@ -31,5 +31,8 @@ public record AppointmentPreviewResponse(
         BigDecimal priceAmount,
         @Schema(description = "Currency of the price snapshot; always `IRT` (Toman).",
                 example = "IRT", requiredMode = Schema.RequiredMode.REQUIRED)
-        String priceCurrency) {
+        String priceCurrency,
+        @Schema(description = "Minutes allowed to pay after booking before the payment hold "
+                + "expires.", example = "15", requiredMode = Schema.RequiredMode.REQUIRED)
+        int paymentTimeoutMinutes) {
 }

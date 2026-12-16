@@ -24,6 +24,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.RescheduleAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.ShareSummaryRequest;
+import ir.ArkByte.hamyar.appointment.config.AppointmentPaymentProperties;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
@@ -54,7 +55,6 @@ import ir.ArkByte.hamyar.payment.domain.CancellationActor;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
-import ir.ArkByte.hamyar.reminder.domain.Reminder;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
@@ -63,10 +63,11 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
  * Appointment lifecycle (Sprint 3: 3.4.14-3.4.15, 3.5.1-3.5.8; FR-06).
  *
  * <p>Booking runs in one transaction that locks the slot row ({@code SELECT ... FOR UPDATE}),
- * re-validates it, inserts the appointment, the virtual session row and the appointment reminder,
- * and notifies both parties through {@link NotificationService}. The database exclusion
- * constraints stay the final guard, so a lost race surfaces as {@code 409 BIZ-002} rather than a
- * duplicate booking.</p>
+ * re-validates it and inserts the appointment in {@code PENDING_PAYMENT} with its price snapshot
+ * and payment deadline. The virtual session, reminder and booking notifications start only in
+ * {@link #finalizeConfirmation(Appointment)} after the payment confirms the appointment. The
+ * database exclusion constraints stay the final guard, so a lost race surfaces as
+ * {@code 409 BIZ-002} rather than a duplicate booking.</p>
  *
  * <p>The reminder itself is owned by {@link ReminderService}: it fires at the patient's own lead
  * time, is re-timed on every reschedule and is cancelled with the appointment.</p>
@@ -93,6 +94,7 @@ public class AppointmentService {
     private final SessionService sessionService;
     private final AuditService auditService;
     private final CancellationFinancialService cancellationFinancialService;
+    private final AppointmentPaymentProperties paymentProperties;
     private final Clock clock;
     private final ZoneId zone;
 
@@ -108,6 +110,7 @@ public class AppointmentService {
                               SessionService sessionService,
                               AuditService auditService,
                               CancellationFinancialService cancellationFinancialService,
+                              AppointmentPaymentProperties paymentProperties,
                               Clock clock, ZoneId zone) {
         this.appointmentRepository = appointmentRepository;
         this.slotRepository = slotRepository;
@@ -121,6 +124,7 @@ public class AppointmentService {
         this.sessionService = sessionService;
         this.auditService = auditService;
         this.cancellationFinancialService = cancellationFinancialService;
+        this.paymentProperties = paymentProperties;
         this.clock = clock;
         this.zone = zone;
     }
@@ -134,10 +138,15 @@ public class AppointmentService {
         BigDecimal price = requireFee(doctor, sessionType);
         return appointmentMapper.toPreview(doctor, slot, sessionType,
                 attendanceOf(slot, sessionType), false,
-                reminderService.leadTimeMinutes(userId), price, "IRT");
+                reminderService.leadTimeMinutes(userId), price, "IRT",
+                paymentProperties.getPaymentTimeoutMinutes());
     }
 
-    /** Sprint 3: POST /appointments - the final booking (locked slot, reminder, notifications). */
+    /**
+     * Sprint 3: POST /appointments - books the slot as {@code PENDING_PAYMENT} with a payment
+     * deadline. Virtual session, reminder and booking notifications are deferred to
+     * {@link #finalizeConfirmation(Appointment)} after payment.
+     */
     @Transactional
     public BookAppointmentResponse book(Long userId, BookAppointmentRequest request) {
         User patient = requireUser(userId);
@@ -157,16 +166,26 @@ public class AppointmentService {
 
         Appointment appointment = appointmentMapper.toNewAppointmentFromSlot(patient, slot, sessionType,
                 assessment, Boolean.TRUE.equals(request.shareSummaryWithDoctor()));
+        appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
         appointment.snapshotPrice(price);
+        appointment.setPaymentExpiresAt(now.plus(paymentProperties.paymentTimeout()));
         Appointment saved = appointmentRepository.save(appointment);
-        sessionService.openIfVirtual(saved);
-
-        Reminder reminder = reminderService.syncAppointmentReminder(saved);
-        notifyBooked(saved);
         auditService.recordActor(userId);
 
-        List<Long> reminderIds = reminder == null ? List.of() : List.of(reminder.getId());
-        return appointmentMapper.toBookResponse(saved, reminderIds);
+        return appointmentMapper.toBookResponse(saved, List.of());
+    }
+
+    /**
+     * Runs the side effects that belong after payment confirmation: opens the virtual session,
+     * creates or synchronizes the appointment reminder and sends the {@code APPOINTMENT_BOOKED}
+     * notifications.
+     */
+    // TODO(payment): call after the payment confirmation step in stage 5, never directly at booking.
+    @Transactional
+    public void finalizeConfirmation(Appointment appointment) {
+        sessionService.openIfVirtual(appointment);
+        reminderService.syncAppointmentReminder(appointment);
+        notifyBooked(appointment);
     }
 
     /** Sprint 3: GET /appointments - the caller's own appointments. */
@@ -441,6 +460,10 @@ public class AppointmentService {
     }
 
     private void requireReschedulable(Appointment appointment, Instant now) {
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            throw ConflictException.invalidState(
+                    "نوبت در انتظار پرداخت قابل جابه‌جایی نیست؛ آن را لغو و دوباره رزرو کنید");
+        }
         if (!ACTIVE_STATUSES.contains(appointment.getStatus())) {
             throw ConflictException.invalidState("این نوبت قابل جابه‌جایی نیست");
         }

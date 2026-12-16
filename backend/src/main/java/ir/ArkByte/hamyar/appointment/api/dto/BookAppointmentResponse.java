@@ -15,7 +15,8 @@ public record BookAppointmentResponse(
         @Schema(description = "Id of the new appointment.", example = "501",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
-        @Schema(description = "Lifecycle state of the new appointment.", example = "CONFIRMED",
+        @Schema(description = "Lifecycle state of the new appointment; new bookings start as "
+                + "`PENDING_PAYMENT`.", example = "PENDING_PAYMENT",
                 allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "COMPLETED", "PENDING_PAYMENT", "EXPIRED"},
                 requiredMode = Schema.RequiredMode.REQUIRED)
         AppointmentStatus status,
@@ -41,8 +42,9 @@ public record BookAppointmentResponse(
                 + "first booking.", example = "412",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         Long rescheduledFromId,
-        @Schema(description = "Ids of the reminders created for this appointment, already "
-                + "scheduled at the patient's lead time.", example = "[1301]",
+        @Schema(description = "Ids of the reminders created for this appointment; empty for a "
+                + "new PENDING_PAYMENT booking because the reminder starts after payment confirms "
+                + "the appointment.", example = "[]",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         List<Long> reminderIds,
         @Schema(description = "Price snapshot captured at booking time in whole Toman (IRT).",
@@ -50,5 +52,10 @@ public record BookAppointmentResponse(
         BigDecimal priceAmount,
         @Schema(description = "Currency of the price snapshot; always `IRT` (Toman).",
                 example = "IRT", requiredMode = Schema.RequiredMode.REQUIRED)
-        String priceCurrency) {
+        String priceCurrency,
+        @Schema(description = "Deadline by which the PENDING_PAYMENT appointment must be paid; "
+                + "null only when no payment hold is active.",
+                example = "2026-11-12T08:15:00Z", format = "date-time",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Instant paymentExpiresAt) {
 }
