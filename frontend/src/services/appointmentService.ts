@@ -21,6 +21,9 @@ export interface DoctorProfile {
   clinicAddress?: string;
   city?: string;
   consultationFee?: number;
+  inPersonFee?: number | string | null;
+  virtualFee?: number | string | null;
+  currency?: string | null;
   supportsVirtual?: boolean;
   supportsInPerson?: boolean;
   isAcceptingBookings?: boolean;
@@ -54,6 +57,15 @@ export interface AvailabilitySlot {
   status?: SlotStatus;
 }
 
+export type AppointmentStatus =
+  | 'PENDING'
+  | 'PENDING_PAYMENT'
+  | 'CONFIRMED'
+  | 'CANCELLED'
+  | 'COMPLETED'
+  | 'EXPIRED'
+  | 'NO_SHOW';
+
 export interface AppointmentSummary {
   id: number;
   doctorId?: number;
@@ -68,14 +80,68 @@ export interface AppointmentSummary {
   patient?: {
     id: number;
     name: string;
-  };
+  } | null;
   specialtyName?: string;
   startAt: string;
   endAt?: string;
   sessionType: 'VIRTUAL' | 'IN_PERSON';
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
+  status: AppointmentStatus;
   meetingLink?: string;
   notes?: string;
+  priceAmount?: number | string | null;
+  priceCurrency?: string | null;
+  paymentExpiresAt?: string | null;
+  reminderIds?: number[];
+  assessmentShared?: boolean;
+  rescheduledFromId?: number | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  createdAt?: string;
+}
+
+export type AppointmentDetail = AppointmentSummary;
+
+export interface AppointmentPreview {
+  doctor: {
+    id: number;
+    name: string;
+    specialty?: Specialty;
+  };
+  slot: {
+    id: number;
+    startAt: string;
+    endAt: string;
+  };
+  sessionType: 'VIRTUAL' | 'IN_PERSON';
+  attendance?: {
+    method: 'VIDEO' | 'IN_PERSON';
+    locationAddress?: string | null;
+    joinUrlAvailableFrom?: string | null;
+  };
+  assessmentShared?: boolean;
+  reminderLeadTimeMinutes?: number;
+  priceAmount: number | string;
+  priceCurrency: string;
+  paymentTimeoutMinutes: number;
+}
+
+export interface BookAppointmentResponse {
+  id: number;
+  status: AppointmentStatus;
+  sessionType: 'VIRTUAL' | 'IN_PERSON';
+  doctor: {
+    id: number;
+    name: string;
+    specialty?: Specialty;
+  };
+  startAt: string;
+  endAt: string;
+  assessmentShared?: boolean;
+  rescheduledFromId?: number | null;
+  reminderIds?: number[];
+  priceAmount: number | string;
+  priceCurrency: string;
+  paymentExpiresAt?: string | null;
 }
 
 export interface PageResponse<T> {
@@ -129,11 +195,11 @@ export const appointmentService = {
     return apiRequest<AvailabilitySlot[]>(`/doctors/${doctorId}/slots${qs ? `?${qs}` : ''}`);
   },
 
-  previewAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON'; notes?: string }) =>
-    apiRequest<AppointmentSummary>('/appointments/preview', { method: 'POST', body: payload }),
+  previewAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON' }) =>
+    apiRequest<AppointmentPreview>('/appointments/preview', { method: 'POST', body: payload }),
 
   bookAppointment: (payload: { doctorId: number; slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON'; assessmentId?: number; shareSummaryWithDoctor?: boolean }) =>
-    apiRequest<AppointmentSummary>('/appointments', { method: 'POST', body: payload }),
+    apiRequest<BookAppointmentResponse>('/appointments', { method: 'POST', body: payload }),
 
   listMyAppointments: (params: { status?: string; from?: string; to?: string; page?: number; size?: number } = {}) => {
     const query = new URLSearchParams();
@@ -189,7 +255,7 @@ export const appointmentService = {
     apiRequest<void>(`/doctors/me/slots/${slotId}`, { method: 'DELETE' }),
 
   getAppointment: (id: number) =>
-    apiRequest<AppointmentSummary>(`/appointments/${id}`),
+    apiRequest<AppointmentDetail>(`/appointments/${id}`),
 
   rescheduleAppointment: (id: number, payload: { slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON' }) =>
     apiRequest<AppointmentSummary>(`/appointments/${id}/reschedule`, {
