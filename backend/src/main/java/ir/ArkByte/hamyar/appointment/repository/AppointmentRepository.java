@@ -72,6 +72,36 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     @Query("select a from Appointment a where a.id = :id")
     Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * Locks one appointment for the scheduler without waiting for another transaction that already
+     * holds it (for example a concurrent payment). A skipped row is picked up in a later round.
+     */
+    @Query(value = "select a.* from appointments a where a.id = :id for update skip locked",
+            nativeQuery = true)
+    Optional<Appointment> findByIdForUpdateSkipLocked(@Param("id") Long id);
+
+    /** Due unpaid holds in a stable order; each id is processed in its own locked transaction. */
+    @Query("""
+            select a.id
+              from Appointment a
+             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+               and a.paymentExpiresAt is not null
+               and a.paymentExpiresAt <= :now
+             order by a.paymentExpiresAt asc, a.id asc
+            """)
+    List<Long> findDuePendingPaymentIds(@Param("now") Instant now, Pageable pageable);
+
+    /** Expired holds whose patient has not yet received the expiry notification. */
+    @Query("""
+            select a.id
+              from Appointment a
+             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED
+               and a.paymentExpiresAt is not null
+               and a.paymentExpiryNotifiedAt is null
+             order by a.paymentExpiresAt asc, a.id asc
+            """)
+    List<Long> findExpiredPendingNotificationIds(Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Appointment a where a.id = :id and (a.patient.id = :userId or a.doctor.user.id = :userId)")
     Optional<Appointment> findByIdForPartyForUpdate(@Param("id") Long id, @Param("userId") Long userId);
