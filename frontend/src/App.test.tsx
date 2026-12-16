@@ -58,7 +58,7 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       content: [],
       totalElements: 0,
       totalPages: 0,
-      number: 0,
+      page: 0,
       size: 20
     });
     vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
@@ -91,7 +91,7 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       content: [],
       totalElements: 0,
       totalPages: 0,
-      number: 0,
+      page: 0,
       size: 5
     });
 
@@ -261,7 +261,7 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       content: [],
       totalElements: 0,
       totalPages: 0,
-      number: 0,
+      page: 0,
       size: 5
     });
     const pricingSpy = vi.spyOn(appointmentService, 'getDoctorOwnPricing');
@@ -313,7 +313,7 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       content: [],
       totalElements: 0,
       totalPages: 0,
-      number: 0,
+      page: 0,
       size: 5
     });
 
@@ -448,7 +448,7 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       content: [],
       totalElements: 0,
       totalPages: 0,
-      number: 0,
+      page: 0,
       size: 20
     });
     vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);

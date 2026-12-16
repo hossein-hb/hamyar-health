@@ -33,7 +33,7 @@ function mockAuthenticatedPatient(initialPrefs: UserPreferences) {
     content: [],
     totalElements: 0,
     totalPages: 0,
-    number: 0,
+    page: 0,
     size: 5
   });
 }
