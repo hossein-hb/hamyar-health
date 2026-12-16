@@ -44,7 +44,7 @@ public class GeminiSpeechToTextClient implements SpeechToTextClient {
 
     public GeminiSpeechToTextClient(
             @Value("${hamyar.stt.gemini.api-key:}") String apiKey,
-            @Value("${hamyar.stt.gemini.model:gemini-2.5-flash}") String model,
+            @Value("${hamyar.stt.gemini.model:gemini-3.5-flash-lite}") String model,
             ObjectMapper mapper) {
         this.apiKey = apiKey;
         this.model = model;
