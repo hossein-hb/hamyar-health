@@ -86,6 +86,20 @@ export interface PageResponse<T> {
   size: number;
 }
 
+export interface DoctorPricing {
+  doctorId: number;
+  inPersonFee: number | null;
+  virtualFee: number | null;
+  currency: string;
+  minFee: number;
+  maxFee: number;
+}
+
+export interface DoctorPricingUpdateRequest {
+  inPersonFee: number | null;
+  virtualFee: number | null;
+}
+
 export const appointmentService = {
   getSpecialties: () => apiRequest<Specialty[]>('/specialties'),
 
@@ -142,6 +156,14 @@ export const appointmentService = {
 
   // Doctor-specific endpoints
   getDoctorOwnProfile: () => apiRequest<DoctorProfile>('/doctors/me/profile'),
+
+  getDoctorOwnPricing: () => apiRequest<DoctorPricing>('/doctors/me/pricing'),
+
+  updateDoctorOwnPricing: (payload: DoctorPricingUpdateRequest) =>
+    apiRequest<DoctorPricing>('/doctors/me/pricing', {
+      method: 'PUT',
+      body: payload
+    }),
 
   getDoctorOwnAppointments: (params: { status?: string; page?: number; size?: number } = {}) => {
     const query = new URLSearchParams();
