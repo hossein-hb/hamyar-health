@@ -14440,7 +14440,7 @@ paths:
       - Appointments
       summary: Cancel an appointment
       description: |
-        Cancels an appointment that is still `PENDING` or `CONFIRMED` and starts in the
+        Cancels an appointment that is still `PENDING`, `PENDING_PAYMENT` or `CONFIRMED` and starts in the
         future: it records `cancelledAt`, the canceller and the optional reason, then
         cancels the appointment's reminders and its virtual session and notifies both
         parties. The body is optional.
@@ -21388,7 +21388,7 @@ components:
           enum: [VIRTUAL, IN_PERSON]
         status:
           type: string
-          enum: [PENDING, CONFIRMED, CANCELLED, COMPLETED, NO_SHOW]
+          enum: [PENDING, CONFIRMED, CANCELLED, COMPLETED, PENDING_PAYMENT, EXPIRED, NO_SHOW]
         doctorName:
           type: string
         patientName:
@@ -22562,6 +22562,8 @@ components:
           - CONFIRMED
           - CANCELLED
           - COMPLETED
+          - PENDING_PAYMENT
+          - EXPIRED
           example: CONFIRMED
         doctor:
           $ref: "#/components/schemas/DoctorSummaryResponse"
@@ -22712,6 +22714,8 @@ components:
           - CONFIRMED
           - CANCELLED
           - COMPLETED
+          - PENDING_PAYMENT
+          - EXPIRED
           example: CONFIRMED
       required:
       - endAt
@@ -22783,6 +22787,8 @@ components:
           - CONFIRMED
           - CANCELLED
           - COMPLETED
+          - PENDING_PAYMENT
+          - EXPIRED
           example: CONFIRMED
         sessionType:
           type: string
@@ -23919,6 +23925,8 @@ components:
           - CONFIRMED
           - CANCELLED
           - COMPLETED
+          - PENDING_PAYMENT
+          - EXPIRED
           example: CONFIRMED
         sessionType:
           type: string

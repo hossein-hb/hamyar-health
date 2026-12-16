@@ -7,5 +7,7 @@ public enum AppointmentStatus {
     PENDING,
     CONFIRMED,
     CANCELLED,
-    COMPLETED
+    COMPLETED,
+    PENDING_PAYMENT,
+    EXPIRED
 }

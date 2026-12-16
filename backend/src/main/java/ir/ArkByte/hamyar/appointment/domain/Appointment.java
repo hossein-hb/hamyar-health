@@ -6,6 +6,7 @@ import lombok.Setter;
 import java.time.Instant;
 
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
+import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.user.domain.User;
@@ -71,6 +72,10 @@ public class Appointment {
 
     @Column(name = "price_currency", nullable = false, length = 3, updatable = false)
     private String priceCurrency = "IRT";
+
+    /** Deadline by which a PENDING_PAYMENT appointment must be paid; null for legacy/paid states. */
+    @Column(name = "payment_expires_at")
+    private Instant paymentExpiresAt;
 
     @NotNull
     @Enumerated(EnumType.STRING)
@@ -139,6 +144,42 @@ public class Appointment {
     public void snapshotPrice(java.math.BigDecimal amount) {
         this.priceAmount = amount;
         this.priceCurrency = "IRT";
+    }
+
+    /** Moves an unpaid reservation to CONFIRMED after a verified payment. */
+    public void confirmAfterPayment() {
+        requirePendingPayment();
+        this.status = AppointmentStatus.CONFIRMED;
+    }
+
+    /** Expires an unpaid reservation once its payment window has passed. */
+    public void expire() {
+        requirePendingPayment();
+        this.status = AppointmentStatus.EXPIRED;
+    }
+
+    /** Cancels an unpaid reservation from PENDING_PAYMENT. */
+    public void cancelFromPendingPayment(Instant now) {
+        requirePendingPayment();
+        if (now == null) {
+            throw new IllegalArgumentException("now is required");
+        }
+        this.status = AppointmentStatus.CANCELLED;
+        this.cancelledAt = now;
+    }
+
+    /** Whether the appointment is still awaiting payment and its deadline has not been reached. */
+    public boolean isPaymentWindowOpen(Instant now) {
+        return status == AppointmentStatus.PENDING_PAYMENT
+                && paymentExpiresAt != null
+                && now != null
+                && now.isBefore(paymentExpiresAt);
+    }
+
+    private void requirePendingPayment() {
+        if (status != AppointmentStatus.PENDING_PAYMENT) {
+            throw ConflictException.invalidState("این نوبت در وضعیت انتظار پرداخت نیست");
+        }
     }
 
     @Override

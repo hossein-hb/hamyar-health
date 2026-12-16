@@ -15,7 +15,7 @@ public record BookAppointmentResponse(
                 requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
         @Schema(description = "Lifecycle state of the new appointment.", example = "CONFIRMED",
-                allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"},
+                allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "COMPLETED", "PENDING_PAYMENT", "EXPIRED"},
                 requiredMode = Schema.RequiredMode.REQUIRED)
         AppointmentStatus status,
         @Schema(description = "Concrete delivery mode.", example = "VIRTUAL",

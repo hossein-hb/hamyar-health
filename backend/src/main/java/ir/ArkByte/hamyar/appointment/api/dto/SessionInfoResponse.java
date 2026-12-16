@@ -40,7 +40,7 @@ public record SessionInfoResponse(
                 requiredMode = Schema.RequiredMode.REQUIRED)
         Instant endAt,
         @Schema(description = "Lifecycle state.", example = "CONFIRMED",
-                allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"},
+                allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "COMPLETED", "PENDING_PAYMENT", "EXPIRED"},
                 requiredMode = Schema.RequiredMode.REQUIRED)
         AppointmentStatus status) {
 }
