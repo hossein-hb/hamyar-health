@@ -86,7 +86,8 @@ services:
       HAMYAR_PAYMENT_MOCK_CALLBACK_BASE_URL: ${HAMYAR_PAYMENT_MOCK_CALLBACK_BASE_URL:-http://localhost:18080}
 
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-3.5-flash-lite}
       GEMINI_TTS_MODEL: ${GEMINI_TTS_MODEL:-gemini-2.5-flash-preview-tts}
       GEMINI_TTS_VOICE: ${GEMINI_TTS_VOICE:-Kore}
 

@@ -31,7 +31,7 @@ public class GeminiClient {
 
     public GeminiClient(
             @Value("${hamyar.llm.gemini.api-key:}") String apiKey,
-            @Value("${hamyar.llm.gemini.model:gemini-2.5-flash}") String model,
+            @Value("${hamyar.llm.gemini.model:gemini-3.5-flash-lite}") String model,
             ObjectMapper mapper) {
 
         this.apiKey = apiKey;
