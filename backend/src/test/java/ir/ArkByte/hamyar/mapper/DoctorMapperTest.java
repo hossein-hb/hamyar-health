@@ -61,6 +61,9 @@ class DoctorMapperTest {
         assertEquals(12L, response.ratingCount());
         assertEquals(new BigDecimal("3.2"), response.distanceKm());
         assertEquals(true, response.isAcceptingBookings());
+        assertEquals(0, response.inPersonFee().compareTo(new BigDecimal("500000")));
+        assertEquals(0, response.virtualFee().compareTo(new BigDecimal("400000")));
+        assertEquals("IRT", response.currency());
         TestFixtures.assertNoForbiddenComponents(response);
         assertNoMeetingUrl(response);
     }

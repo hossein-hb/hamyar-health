@@ -25,7 +25,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Verifies V39 appointment payment-hold constraints against a real PostgreSQL database.
+ * Verifies V39 appointment payment-hold constraints against a real PostgreSQL database
+ * (V40 extends the audit trigger guards but does not change these constraints).
  * Enabled only when HAMYAR_PG_TEST_URL points to a disposable test database.
  */
 @DataJpaTest(properties = {
@@ -53,7 +54,7 @@ class AppointmentPaymentHoldPostgresIntegrationTest {
 
     @Test
     void pendingPaymentHoldsSlotAndDatabaseConstraintsStayCompatibleWithLegacyRows() {
-        assertEquals("39", flyway.info().current().getVersion().getVersion());
+        assertEquals("40", flyway.info().current().getVersion().getVersion());
         flyway.validate();
 
         assertConstraintDefinitions();
@@ -89,6 +90,31 @@ class AppointmentPaymentHoldPostgresIntegrationTest {
 
         assertDoctorOverlapRejected();
         assertPatientOverlapRejected();
+    }
+
+    @Test
+    void doctorFeeChangesAreAuditedWithOldAndNewValues() {
+        long doctor = createDoctor();
+
+        jdbc.update("update doctors set fee_in_person = 100000, fee_virtual = 200000 where id = ?",
+                doctor);
+        jdbc.update("update doctors set fee_in_person = 150000 where id = ?", doctor);
+
+        BigDecimal oldFee = jdbc.queryForObject(
+                "select (old_data->>'fee_in_person')::numeric from audit_logs "
+                        + "where table_name = 'doctors' and record_id = ? order by id desc limit 1",
+                BigDecimal.class, doctor);
+        BigDecimal newFee = jdbc.queryForObject(
+                "select (new_data->>'fee_in_person')::numeric from audit_logs "
+                        + "where table_name = 'doctors' and record_id = ? order by id desc limit 1",
+                BigDecimal.class, doctor);
+        String action = jdbc.queryForObject(
+                "select action from audit_logs where table_name = 'doctors' and record_id = ? "
+                        + "order by id desc limit 1", String.class, doctor);
+
+        assertEquals(0, new BigDecimal("100000").compareTo(oldFee));
+        assertEquals(0, new BigDecimal("150000").compareTo(newFee));
+        assertEquals("UPDATE", action);
     }
 
     private void assertConstraintDefinitions() {

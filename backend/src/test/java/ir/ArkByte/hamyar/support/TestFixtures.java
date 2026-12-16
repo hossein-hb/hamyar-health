@@ -98,6 +98,8 @@ public final class TestFixtures {
         doctor.setClinicAddress("Tehran, Valiasr St");
         doctor.setLatitude(new BigDecimal("35.700000"));
         doctor.setLongitude(new BigDecimal("51.400000"));
+        doctor.setFeeInPerson(new BigDecimal("500000.00"));
+        doctor.setFeeVirtual(new BigDecimal("400000.00"));
         setField(doctor, "id", id);
         setField(doctor, "createdAt", CREATED);
         setField(doctor, "updatedAt", CREATED);
@@ -167,6 +169,7 @@ public final class TestFixtures {
         appointment.setReason("درد قفسه سینه");
         appointment.setAssessment(assessment);
         appointment.setShareSummaryWithDoctor(assessment != null);
+        appointment.snapshotPrice(new BigDecimal("400000.00"));
         setField(appointment, "id", id);
         setField(appointment, "createdAt", CREATED);
         setField(appointment, "updatedAt", CREATED);

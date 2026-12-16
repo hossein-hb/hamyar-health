@@ -2,12 +2,15 @@ package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -37,9 +40,14 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
+import ir.ArkByte.hamyar.audit.service.AuditService;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSearchParams;
+import ir.ArkByte.hamyar.doctor.config.PricingProperties;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
@@ -60,20 +68,40 @@ class DoctorServiceTest {
     @Mock private DoctorReviewRepository doctorReviewRepository;
     @Mock private DoctorMapper doctorMapper;
     @Mock private AddressService addressService;
+    @Mock private AuditService auditService;
 
+    private PricingProperties pricingProperties;
     private DoctorService doctorService;
 
     @BeforeEach
     void setUp() {
+        pricingProperties = new PricingProperties();
         doctorService = new DoctorService(doctorRepository, slotRepository, specialtyRepository,
-                doctorReviewRepository, doctorMapper, addressService,
-                Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneId.of("Asia/Tehran"));
+                doctorReviewRepository, doctorMapper, addressService, pricingProperties,
+                auditService, Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneId.of("Asia/Tehran"));
         lenient().when(doctorMapper.toProfile(any(Doctor.class), nullable(BigDecimal.class),
                 nullable(Long.class), nullable(BigDecimal.class), nullable(Instant.class)))
                 .thenAnswer(invocation -> new DoctorProfileResponse(
                         ((Doctor) invocation.getArgument(0)).getId(), "Doctor", null, null, null,
                         invocation.getArgument(1), invocation.getArgument(2), true,
-                        invocation.getArgument(3), null, invocation.getArgument(4)));
+                        invocation.getArgument(3), null, invocation.getArgument(4), null, null, "IRT"));
+        lenient().doAnswer(invocation -> {
+            Doctor doctor = invocation.getArgument(0);
+            DoctorPricingRequest request = invocation.getArgument(1);
+            doctor.setFeeInPerson(request.inPersonFee());
+            doctor.setFeeVirtual(request.virtualFee());
+            return null;
+        }).when(doctorMapper).applyPricing(any(Doctor.class), any(DoctorPricingRequest.class));
+        lenient().when(doctorMapper.toPricing(any(Doctor.class), any(BigDecimal.class),
+                        any(BigDecimal.class)))
+                .thenAnswer(invocation -> {
+                    Doctor doctor = invocation.getArgument(0);
+                    return new DoctorPricingResponse(doctor.getId(), doctor.getFeeInPerson(),
+                            doctor.getFeeVirtual(), "IRT", invocation.getArgument(1),
+                            invocation.getArgument(2));
+                });
+        lenient().when(doctorRepository.save(any(Doctor.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
@@ -184,6 +212,130 @@ class DoctorServiceTest {
         assertEquals(50, pageable.getValue().getPageSize());
         verify(doctorReviewRepository).summarizeApprovedForDoctors(anyCollection());
         verify(doctorReviewRepository, never()).summarizeApproved(anyLong());
+    }
+
+    @Test
+    @DisplayName("valid whole-Toman fees are stored, returned with the limits and audited")
+    void updatePricingStoresFeesAndRecordsActor() {
+        Doctor doctor = doctor();
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor));
+        DoctorPricingRequest request = new DoctorPricingRequest(new BigDecimal("500000.00"),
+                new BigDecimal("400000"));
+
+        DoctorPricingResponse response = doctorService.updatePricing(20L, request);
+
+        assertEquals(0, response.inPersonFee().compareTo(new BigDecimal("500000")));
+        assertEquals(0, response.virtualFee().compareTo(new BigDecimal("400000")));
+        assertEquals("IRT", response.currency());
+        assertEquals(0, response.minFee().compareTo(new BigDecimal("10000")));
+        assertEquals(0, response.maxFee().compareTo(new BigDecimal("10000000")));
+        verify(auditService).recordActor(20L);
+        verify(doctorRepository).save(doctor);
+    }
+
+    @Test
+    @DisplayName("null fees are accepted and disable that session type")
+    void updatePricingAcceptsNullFees() {
+        Doctor doctor = doctor();
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor));
+
+        DoctorPricingResponse response = doctorService.updatePricing(20L,
+                new DoctorPricingRequest(new BigDecimal("500000"), null));
+
+        assertEquals(0, response.inPersonFee().compareTo(new BigDecimal("500000")));
+        assertNull(response.virtualFee());
+        verify(auditService).recordActor(20L);
+    }
+
+    @Test
+    @DisplayName("zero and negative fees are rejected with 422 VAL-010")
+    void updatePricingRejectsZeroAndNegativeFees() {
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor()));
+
+        assertInvalidFee(new DoctorPricingRequest(BigDecimal.ZERO, null), "inPersonFee",
+                "10000");
+        assertInvalidFee(new DoctorPricingRequest(null, new BigDecimal("-1")), "virtualFee",
+                "10000");
+        verify(doctorRepository, never()).save(any(Doctor.class));
+        verify(auditService, never()).recordActor(anyLong());
+    }
+
+    @Test
+    @DisplayName("fractional fees are rejected because Toman amounts are whole numbers")
+    void updatePricingRejectsFractionalFees() {
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor()));
+
+        assertInvalidFee(new DoctorPricingRequest(new BigDecimal("10000.5"), null),
+                "inPersonFee", "عدد صحیح");
+        verify(doctorRepository, never()).save(any(Doctor.class));
+    }
+
+    @Test
+    @DisplayName("fees below min or above max are rejected with the limits in the Persian message")
+    void updatePricingRejectsOutOfRangeFees() {
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor()));
+
+        assertInvalidFee(new DoctorPricingRequest(new BigDecimal("9999"), null),
+                "inPersonFee", "10000");
+        assertInvalidFee(new DoctorPricingRequest(null, new BigDecimal("10000001")),
+                "virtualFee", "10000000");
+        verify(doctorRepository, never()).save(any(Doctor.class));
+    }
+
+    @Test
+    @DisplayName("both invalid fees are reported in the same VAL-010 fieldErrors list")
+    void updatePricingReportsBothInvalidFields() {
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor()));
+
+        FieldValidationException exception = assertThrows(FieldValidationException.class,
+                () -> doctorService.updatePricing(20L,
+                        new DoctorPricingRequest(BigDecimal.ZERO, new BigDecimal("100.5"))));
+
+        assertEquals("VAL-010", exception.getCode());
+        assertEquals(422, exception.getStatus().value());
+        assertEquals(2, exception.getFieldErrors().size());
+        assertTrue(exception.getFieldErrors().stream()
+                .anyMatch(error -> error.field().equals("inPersonFee")));
+        assertTrue(exception.getFieldErrors().stream()
+                .anyMatch(error -> error.field().equals("virtualFee")));
+    }
+
+    @Test
+    @DisplayName("configured min and max properties change the accepted range and GET response")
+    void pricingLimitsComeFromProperties() {
+        pricingProperties.setMinFeeToman(new BigDecimal("20000"));
+        pricingProperties.setMaxFeeToman(new BigDecimal("50000"));
+        Doctor doctor = doctor();
+        when(doctorRepository.findByUserId(20L)).thenReturn(Optional.of(doctor));
+
+        DoctorPricingResponse response = doctorService.ownPricing(20L);
+        assertEquals(0, response.minFee().compareTo(new BigDecimal("20000")));
+        assertEquals(0, response.maxFee().compareTo(new BigDecimal("50000")));
+
+        assertInvalidFee(new DoctorPricingRequest(new BigDecimal("19999"), null),
+                "inPersonFee", "20000");
+        assertInvalidFee(new DoctorPricingRequest(null, new BigDecimal("50001")),
+                "virtualFee", "50000");
+
+        DoctorPricingResponse updated = doctorService.updatePricing(20L,
+                new DoctorPricingRequest(new BigDecimal("20000"), new BigDecimal("50000")));
+        assertEquals(0, updated.inPersonFee().compareTo(new BigDecimal("20000")));
+        assertEquals(0, updated.virtualFee().compareTo(new BigDecimal("50000")));
+    }
+
+    private void assertInvalidFee(DoctorPricingRequest request, String field, String messagePart) {
+        FieldValidationException exception = assertThrows(FieldValidationException.class,
+                () -> doctorService.updatePricing(20L, request));
+        assertEquals("VAL-010", exception.getCode());
+        assertEquals(422, exception.getStatus().value());
+        assertTrue(exception.getFieldErrors().stream().anyMatch(error ->
+                error.field().equals(field) && error.message().contains(messagePart)),
+                exception.getFieldErrors().toString());
+    }
+
+    private Doctor doctor() {
+        return TestFixtures.doctor(20L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
     }
 
     private List<Doctor> doctors(long firstId, int count) {

@@ -43,5 +43,16 @@ public record DoctorProfileResponse(
                 + "without an active appointment), or null when the doctor has none.",
                 example = "2026-11-12T09:00:00Z", format = "date-time",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        Instant firstAvailableSlot) {
+        Instant firstAvailableSlot,
+        @Schema(description = "In-person consultation fee in whole Toman (IRT); null when not set "
+                + "and in-person bookings are disabled.", example = "500000",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        BigDecimal inPersonFee,
+        @Schema(description = "Virtual consultation fee in whole Toman (IRT); null when not set "
+                + "and virtual bookings are disabled.", example = "400000",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        BigDecimal virtualFee,
+        @Schema(description = "Currency of the consultation fees; always `IRT` (Toman).",
+                example = "IRT", requiredMode = Schema.RequiredMode.REQUIRED)
+        String currency) {
 }

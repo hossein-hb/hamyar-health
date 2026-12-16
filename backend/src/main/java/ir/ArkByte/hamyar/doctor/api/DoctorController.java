@@ -145,8 +145,19 @@ public class DoctorController {
     }
 
     @Operation(operationId = "getOwnDoctorPricing", summary = "Read own consultation prices",
-            description = "Doctor-only. Prices are Toman (IRT). Null disables appointment payments for that session type.")
-    @ApiResponses(@ApiResponse(responseCode = "200", description = "The doctor's configured prices."))
+            description = """
+                    Doctor-only. Fees are whole Toman (IRT); null means that session type cannot
+                    be booked. The response also carries `minFee` and `maxFee`, the accepted
+                    inclusive range from the server configuration, so the client can validate
+                    before saving.
+
+                    Requires `ROLE_DOCTOR`; a patient receives `403 AUTH-011`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The doctor's configured prices and limits."),
+            @ApiResponse(responseCode = "403", description = "`AUTH-011` the caller is not a doctor."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the caller has no doctor profile.")
+    })
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/me/pricing")
     @PreAuthorize("hasRole('DOCTOR')")
@@ -155,10 +166,20 @@ public class DoctorController {
     }
 
     @Operation(operationId = "updateOwnDoctorPricing", summary = "Set own consultation prices",
-            description = "Doctor-only. These prices affect new appointments only; booked appointment snapshots are immutable.")
+            description = """
+                    Doctor-only. Each fee is either null (disables booking that session type) or a
+                    whole Toman amount between the configured `minFee` and `maxFee` inclusive. Zero,
+                    negative, fractional and out-of-range amounts are rejected with `422 VAL-010`
+                    and per-field messages. These prices affect new bookings only; the price
+                    snapshot of existing appointments is immutable.
+
+                    Requires `ROLE_DOCTOR`; a patient receives `403 AUTH-011`.
+                    """)
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Updated pricing in Toman (IRT)."),
-            @ApiResponse(responseCode = "422", description = "A configured price must be positive and have at most two decimal places.")
+            @ApiResponse(responseCode = "200", description = "Updated pricing in whole Toman (IRT) with the accepted limits."),
+            @ApiResponse(responseCode = "403", description = "`AUTH-011` the caller is not a doctor."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the caller has no doctor profile."),
+            @ApiResponse(responseCode = "422", description = "`VAL-010` a fee is not a whole Toman amount between the configured minFee and maxFee.")
     })
     @SecurityRequirement(name = "bearerAuth")
     @PutMapping("/me/pricing")
@@ -201,8 +222,10 @@ public class DoctorController {
     @Operation(operationId = "getDoctorProfile", summary = "Read a doctor's public profile",
             description = """
                     The public surface of one VERIFIED doctor: specialty, bio, clinic address,
-                    rating and whether bookings are accepted. A `PENDING` or `REJECTED` doctor is
-                    reported as not found, so the verification queue is not enumerable.
+                    rating, whether bookings are accepted and the public consultation fees
+                    (`inPersonFee`, `virtualFee`, `currency`). Only the fee amounts are exposed;
+                    no commission or settlement data is returned. A `PENDING` or `REJECTED` doctor
+                    is reported as not found, so the verification queue is not enumerable.
 
                     Public: no access token required.
                     """)

@@ -29,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
@@ -36,6 +37,7 @@ import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
+import ir.ArkByte.hamyar.doctor.config.PricingProperties;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.user.domain.Role;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -207,6 +209,16 @@ class NearbyDoctorsPostgresIntegrationTest {
         @Bean
         AddressService nearbyTestAddressService() {
             return mock(AddressService.class);
+        }
+
+        @Bean
+        PricingProperties nearbyPricingProperties() {
+            return new PricingProperties();
+        }
+
+        @Bean
+        AuditService nearbyAuditService() {
+            return mock(AuditService.class);
         }
     }
 }

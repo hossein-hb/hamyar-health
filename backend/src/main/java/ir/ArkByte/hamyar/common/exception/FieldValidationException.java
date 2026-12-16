@@ -13,9 +13,13 @@ public class FieldValidationException extends ApiException {
     private final List<FieldErrorResponse> fieldErrors;
 
     public FieldValidationException(String field, String message) {
+        this(List.of(new FieldErrorResponse(field, message)));
+    }
+
+    public FieldValidationException(List<FieldErrorResponse> fieldErrors) {
         super(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCodes.FIELD_VALIDATION,
                 "اطلاعات ارسالی معتبر نیست");
-        this.fieldErrors = List.of(new FieldErrorResponse(field, message));
+        this.fieldErrors = List.copyOf(fieldErrors);
     }
 
     public List<FieldErrorResponse> getFieldErrors() {

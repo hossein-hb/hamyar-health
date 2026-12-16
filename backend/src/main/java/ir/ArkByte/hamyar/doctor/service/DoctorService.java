@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
+import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
+import ir.ArkByte.hamyar.common.exception.FieldErrorResponse;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
 import ir.ArkByte.hamyar.common.web.PageResponse;
@@ -29,6 +33,7 @@ import ir.ArkByte.hamyar.doctor.api.dto.DoctorOwnProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSearchParams;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateDoctorProfileRequest;
+import ir.ArkByte.hamyar.doctor.config.PricingProperties;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
@@ -66,19 +71,24 @@ public class DoctorService {
     private final DoctorReviewRepository doctorReviewRepository;
     private final DoctorMapper doctorMapper;
     private final AddressService addressService;
+    private final PricingProperties pricingProperties;
+    private final AuditService auditService;
     private final Clock clock;
     private final ZoneId zone;
 
     public DoctorService(DoctorRepository doctorRepository, AvailabilitySlotRepository slotRepository,
                          SpecialtyRepository specialtyRepository,
                          DoctorReviewRepository doctorReviewRepository, DoctorMapper doctorMapper,
-                         AddressService addressService, Clock clock, ZoneId zone) {
+                         AddressService addressService, PricingProperties pricingProperties,
+                         AuditService auditService, Clock clock, ZoneId zone) {
         this.doctorRepository = doctorRepository;
         this.slotRepository = slotRepository;
         this.specialtyRepository = specialtyRepository;
         this.doctorReviewRepository = doctorReviewRepository;
         this.doctorMapper = doctorMapper;
         this.addressService = addressService;
+        this.pricingProperties = pricingProperties;
+        this.auditService = auditService;
         this.clock = clock;
         this.zone = zone;
     }
@@ -182,15 +192,55 @@ public class DoctorService {
     @Transactional
     public DoctorPricingResponse updatePricing(Long userId, DoctorPricingRequest request) {
         Doctor doctor = ownDoctor(userId);
+        validatePricing(request);
+        auditService.recordActor(userId);
         doctorMapper.applyPricing(doctor, request);
-        return doctorMapper.toPricing(doctorRepository.save(doctor));
+        return toPricing(doctorRepository.save(doctor));
     }
 
     public DoctorPricingResponse ownPricing(Long userId) {
-        return doctorMapper.toPricing(ownDoctor(userId));
+        return toPricing(ownDoctor(userId));
     }
 
-    /** The caller's doctor profile, whatever its verification state (ERD D31). */
+    private DoctorPricingResponse toPricing(Doctor doctor) {
+        return doctorMapper.toPricing(doctor, pricingProperties.getMinFeeToman(),
+                pricingProperties.getMaxFeeToman());
+    }
+
+    /** Validates both fees and reports every rejected field in one 422 VAL-010 response. */
+    private void validatePricing(DoctorPricingRequest request) {
+        List<FieldErrorResponse> errors = new ArrayList<>();
+        validateFee(errors, "inPersonFee", request.inPersonFee());
+        validateFee(errors, "virtualFee", request.virtualFee());
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
+    }
+
+    private void validateFee(List<FieldErrorResponse> errors, String field, BigDecimal fee) {
+        if (fee == null) {
+            return;
+        }
+        if (fee.stripTrailingZeros().scale() > 0) {
+            errors.add(new FieldErrorResponse(field, "مبلغ تعرفه باید عدد صحیح تومان باشد"));
+            return;
+        }
+        BigDecimal min = pricingProperties.getMinFeeToman();
+        BigDecimal max = pricingProperties.getMaxFeeToman();
+        if (fee.compareTo(min) < 0 || fee.compareTo(max) > 0) {
+            errors.add(new FieldErrorResponse(field,
+                    "مبلغ تعرفه باید بین " + plain(min) + " و " + plain(max) + " تومان باشد"));
+        }
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+
+    /**
+     * The caller's doctor profile, whatever its verification state (ERD D31). Pricing is allowed
+     * before admin verification so a doctor can prepare fees while the profile is pending.
+     */
     Doctor ownDoctor(Long userId) {
         return doctorRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("پروفایل پزشک یافت نشد"));

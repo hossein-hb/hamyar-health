@@ -4,9 +4,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
@@ -14,16 +16,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.appointment.api.ReviewController;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.ReviewService;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.DoctorController;
 import ir.ArkByte.hamyar.doctor.api.SpecialtyController;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
 import ir.ArkByte.hamyar.doctor.service.DoctorService;
@@ -52,7 +58,12 @@ class DoctorControllerTest extends WebMvcTestSupport {
     private DoctorProfileResponse profile() {
         return new DoctorProfileResponse(12L, "دکتر مریم احمدی",
                 new SpecialtyResponse(3, "Cardiology"), "bio", "Tehran", null, null, true, null,
-                null, null);
+                null, null, new BigDecimal("500000"), new BigDecimal("400000"), "IRT");
+    }
+
+    private DoctorPricingResponse pricing() {
+        return new DoctorPricingResponse(12L, new BigDecimal("500000"), new BigDecimal("400000"),
+                "IRT", new BigDecimal("10000"), new BigDecimal("10000000"));
     }
 
     @Test
@@ -74,7 +85,10 @@ class DoctorControllerTest extends WebMvcTestSupport {
         mockMvc.perform(get("/doctors").param("specialtyId", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.content[0].name").value("دکتر مریم احمدی"));
+                .andExpect(jsonPath("$.content[0].name").value("دکتر مریم احمدی"))
+                .andExpect(jsonPath("$.content[0].inPersonFee").value(500000))
+                .andExpect(jsonPath("$.content[0].virtualFee").value(400000))
+                .andExpect(jsonPath("$.content[0].currency").value("IRT"));
     }
 
     @Test
@@ -103,6 +117,64 @@ class DoctorControllerTest extends WebMvcTestSupport {
 
         mockMvc.perform(get("/doctors/me/profile").with(as(RoleName.DOCTOR)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("GET /doctors/me/pricing returns configured fees plus minFee and maxFee")
+    void pricingReturnsLimitsToDoctor() throws Exception {
+        when(doctorService.ownPricing(USER_ID)).thenReturn(pricing());
+
+        mockMvc.perform(get("/doctors/me/pricing").with(as(RoleName.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inPersonFee").value(500000))
+                .andExpect(jsonPath("$.virtualFee").value(400000))
+                .andExpect(jsonPath("$.currency").value("IRT"))
+                .andExpect(jsonPath("$.minFee").value(10000))
+                .andExpect(jsonPath("$.maxFee").value(10000000));
+    }
+
+    @Test
+    @DisplayName("pricing endpoints are DOCTOR-only: a patient gets 403 AUTH-011")
+    void pricingRejectsOtherRoles() throws Exception {
+        mockMvc.perform(get("/doctors/me/pricing").with(as(RoleName.PATIENT)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH-011"));
+
+        mockMvc.perform(put("/doctors/me/pricing").with(as(RoleName.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"inPersonFee\":500000,\"virtualFee\":400000}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH-011"));
+    }
+
+    @Test
+    @DisplayName("PUT /doctors/me/pricing returns the saved fees and limits")
+    void updatePricingReturnsSavedValues() throws Exception {
+        when(doctorService.updatePricing(eq(USER_ID), any(DoctorPricingRequest.class)))
+                .thenReturn(pricing());
+
+        mockMvc.perform(put("/doctors/me/pricing").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"inPersonFee\":500000,\"virtualFee\":400000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inPersonFee").value(500000))
+                .andExpect(jsonPath("$.minFee").value(10000))
+                .andExpect(jsonPath("$.maxFee").value(10000000));
+    }
+
+    @Test
+    @DisplayName("an invalid pricing request maps to 422 VAL-010 with fieldErrors")
+    void invalidPricingIs422() throws Exception {
+        when(doctorService.updatePricing(eq(USER_ID), any(DoctorPricingRequest.class)))
+                .thenThrow(new FieldValidationException("inPersonFee",
+                        "مبلغ تعرفه باید بین 10000 و 10000000 تومان باشد"));
+
+        mockMvc.perform(put("/doctors/me/pricing").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"inPersonFee\":0,\"virtualFee\":null}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("inPersonFee"));
     }
 
     @Test

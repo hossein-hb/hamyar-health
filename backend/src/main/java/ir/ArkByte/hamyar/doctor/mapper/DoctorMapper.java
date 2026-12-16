@@ -72,7 +72,10 @@ public class DoctorMapper {
                 doctor.isAcceptingBookings(),
                 distanceKm,
                 toAddressResponse(doctor.getAddress()),
-                firstAvailableSlot);
+                firstAvailableSlot,
+                doctor.getFeeInPerson(),
+                doctor.getFeeVirtual(),
+                "IRT");
     }
 
     /** Profile of the logged-in doctor including verification and contact data. */
@@ -142,9 +145,9 @@ public class DoctorMapper {
         doctor.setAcceptingBookings(Boolean.TRUE.equals(request.isAcceptingBookings()));
     }
 
-    public DoctorPricingResponse toPricing(Doctor doctor) {
+    public DoctorPricingResponse toPricing(Doctor doctor, BigDecimal minFee, BigDecimal maxFee) {
         return new DoctorPricingResponse(doctor.getId(), doctor.getFeeInPerson(),
-                doctor.getFeeVirtual(), "IRT");
+                doctor.getFeeVirtual(), "IRT", minFee, maxFee);
     }
 
     public void applyPricing(Doctor doctor, DoctorPricingRequest request) {
