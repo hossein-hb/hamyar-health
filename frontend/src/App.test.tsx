@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { authService } from './services/authService';
 import { userService } from './services/userService';
@@ -323,5 +323,143 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
     });
     expect(screen.queryByText('مدیریت تیکت‌های پشتیبانی')).toBeNull();
+  });
+
+  it('lets a PATIENT open /appointments/501 directly and loads the pending-payment detail', async () => {
+    window.history.pushState({}, '', '/appointments/501');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 10,
+      email: 'patient@hamyar.ir',
+      fullName: 'سارا محمدی',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (url === '/appointments/501') {
+        return {
+          id: 501,
+          status: 'PENDING_PAYMENT',
+          sessionType: 'VIRTUAL',
+          doctor: { id: 12, name: 'دکتر مریم احمدی', specialty: { id: 3, name: 'قلب' } },
+          startAt: '2026-12-17T09:00:00Z',
+          endAt: '2026-12-17T09:30:00Z',
+          priceAmount: 400000,
+          priceCurrency: 'IRT',
+          paymentExpiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          reminderIds: [],
+          assessmentShared: false
+        } as never;
+      }
+      if (url === '/wallet') {
+        return { id: 1, balance: '500000.00', currency: 'IRT' } as never;
+      }
+      if (typeof url === 'string' && url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 5, totalElements: 0, totalPages: 0 } as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('جزئیات نوبت')).toBeDefined();
+    expect(window.location.pathname).toBe('/appointments/501');
+    expect(await screen.findByTestId('appointment-status')).toBeDefined();
+    expect(screen.getByText('در انتظار پرداخت')).toBeDefined();
+  });
+
+  it('opens the wallet route with return context and returns to the appointment', async () => {
+    window.history.pushState({}, '', '/wallet?returnAppointmentId=501');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 10,
+      email: 'patient@hamyar.ir',
+      fullName: 'سارا محمدی',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (url === '/wallet') {
+        return { id: 1, balance: '500000.00', currency: 'IRT' } as never;
+      }
+      if (typeof url === 'string' && url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url === '/appointments/501') {
+        return {
+          id: 501,
+          status: 'PENDING_PAYMENT',
+          sessionType: 'VIRTUAL',
+          doctor: { id: 12, name: 'دکتر مریم احمدی', specialty: { id: 3, name: 'قلب' } },
+          startAt: '2026-12-17T09:00:00Z',
+          endAt: '2026-12-17T09:30:00Z',
+          priceAmount: 400000,
+          priceCurrency: 'IRT',
+          paymentExpiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          reminderIds: [],
+          assessmentShared: false
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('کیف پول من')).toBeDefined();
+    expect(window.location.pathname).toBe('/wallet');
+    expect(await screen.findByText(/نوبت شماره ۵۰۱/)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /بازگشت به نوبت/ }));
+
+    expect(await screen.findByText('جزئیات نوبت')).toBeDefined();
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/appointments/501');
+    });
+  });
+
+  it('redirects DOCTOR away from /wallet without calling the patient wallet API', async () => {
+    window.history.pushState({}, '', '/wallet');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 3,
+      email: 'verified.doctor@hamyar.ir',
+      fullName: 'دکتر تاییدشده',
+      role: 'DOCTOR'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile').mockResolvedValue({
+      id: 3,
+      name: 'دکتر تاییدشده',
+      verificationStatus: 'VERIFIED'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnAppointments').mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      number: 0,
+      size: 20
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/doctor');
+    });
+    expect(apiSpy.mock.calls.some(([url]) => url === '/wallet')).toBe(false);
+    expect(screen.queryByText('کیف پول من')).toBeNull();
   });
 });

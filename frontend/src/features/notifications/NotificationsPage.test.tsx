@@ -24,6 +24,17 @@ const ticketNotification = {
   createdAt: '2026-12-15T09:00:00Z'
 };
 
+const expiryNotification = {
+  id: 302,
+  type: 'APPOINTMENT_PAYMENT_EXPIRED' as const,
+  title: 'مهلت پرداخت نوبت تمام شد',
+  body: 'مهلت پرداخت نوبت شما به پایان رسید و زمان آن دوباره آزاد شد.',
+  entityType: 'APPOINTMENT' as const,
+  entityId: 501,
+  isRead: false,
+  createdAt: '2026-12-16T09:00:00Z'
+};
+
 describe('NotificationsPage', () => {
   afterEach(cleanup);
 
@@ -54,6 +65,34 @@ describe('NotificationsPage', () => {
     await waitFor(() => {
       expect(mockedService.markRead).toHaveBeenCalledWith(301);
       expect(onNavigate).toHaveBeenCalledWith('ticket-detail', { id: 71 });
+    });
+  });
+
+  it('shows APPOINTMENT_PAYMENT_EXPIRED and opens the referenced appointment', async () => {
+    mockedService.list.mockResolvedValue({
+      content: [expiryNotification],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1
+    });
+    mockedService.markRead.mockResolvedValue({ ...expiryNotification, isRead: true });
+    const onNavigate = vi.fn();
+
+    render(<NotificationsPage onNavigate={onNavigate} />);
+
+    expect(await screen.findByText('مهلت پرداخت نوبت تمام شد')).toBeDefined();
+    expect(screen.getByText('پایان مهلت پرداخت')).toBeDefined();
+    expect(
+      screen.getByText('مهلت پرداخت نوبت شما به پایان رسید و زمان آن دوباره آزاد شد.')
+    ).toBeDefined();
+    expect(screen.getByText('برای مشاهده جزئیات نوبت کلیک کنید.')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /اعلان مهلت پرداخت نوبت تمام شد/ }));
+
+    await waitFor(() => {
+      expect(mockedService.markRead).toHaveBeenCalledWith(302);
+      expect(onNavigate).toHaveBeenCalledWith('appointment-detail', { id: 501 });
     });
   });
 

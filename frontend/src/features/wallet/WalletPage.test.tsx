@@ -1,0 +1,158 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import WalletPage from './WalletPage';
+import { apiRequest } from '../../services/apiClient';
+import { formatToman } from '../tickets/ticketLabels';
+
+vi.mock('../../services/apiClient', () => {
+  class ApiError extends Error {
+    status: number;
+    code?: string;
+    constructor(message: string, status: number, code?: string) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  }
+  return { apiRequest: vi.fn(), ApiError };
+});
+
+const mockedApiRequest = vi.mocked(apiRequest);
+
+const wallet = {
+  id: 1,
+  balance: '500000.00',
+  currency: 'IRT',
+  createdAt: '2026-12-01T10:00:00Z',
+  updatedAt: '2026-12-16T10:00:00Z'
+};
+
+const transaction = {
+  id: 90,
+  type: 'CREDIT' as const,
+  amount: '200000.00',
+  balanceAfter: '500000.00',
+  referenceType: 'PAYMENT',
+  referenceId: 51,
+  description: 'شارژ کیف پول',
+  createdAt: '2026-12-16T09:00:00Z'
+};
+
+describe('WalletPage', () => {
+  beforeEach(() => {
+    mockedApiRequest.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the wallet balance and recent transactions from the backend', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return {
+          content: [transaction],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1
+        } as never;
+      }
+      return {} as never;
+    });
+
+    render(<WalletPage />);
+
+    expect(await screen.findByTestId('wallet-balance')).toBeDefined();
+    expect(screen.getByTestId('wallet-balance').textContent).toBe(formatToman(500000));
+    expect(screen.getAllByText('شارژ کیف پول').length).toBeGreaterThan(0);
+    expect(screen.getByText(new RegExp(formatToman(200000)))).toBeDefined();
+    expect(screen.getByText(/موجودی پس از تراکنش/)).toBeDefined();
+  });
+
+  it('tops up using the existing top-up API, follows the returned URL and refreshes data', async () => {
+    let balance = 100000;
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string; body?: unknown }) => {
+      if (url === '/wallet') {
+        return { ...wallet, balance: `${balance}.00` } as never;
+      }
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url === '/wallet/topup' && options?.method === 'POST') {
+        balance = 400000;
+        return {
+          paymentId: 77,
+          status: 'PENDING',
+          amount: '300000.00',
+          currency: 'IRT',
+          gatewayUrl: 'http://localhost:8080/payments/callback?paymentId=77&authority=a&success=true'
+        } as never;
+      }
+      return {} as never;
+    });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<WalletPage />);
+    expect((await screen.findByTestId('wallet-balance')).textContent).toBe(formatToman(100000));
+
+    fireEvent.change(screen.getByLabelText('مبلغ شارژ (تومان)'), { target: { value: '۳۰۰۰۰۰' } });
+    fireEvent.click(screen.getByRole('button', { name: 'شارژ کیف پول' }));
+
+    expect(await screen.findByText('کیف پول با موفقیت شارژ شد.')).toBeDefined();
+    expect(mockedApiRequest).toHaveBeenCalledWith('/wallet/topup', {
+      method: 'POST',
+      body: { amount: 300000, description: 'شارژ کیف پول' }
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8080/payments/callback?paymentId=77&authority=a&success=true',
+      { credentials: 'include' }
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('wallet-balance').textContent).toBe(formatToman(400000));
+    });
+  });
+
+  it('validates the top-up amount and does not submit an invalid value', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      return {} as never;
+    });
+
+    render(<WalletPage />);
+    await screen.findByTestId('wallet-balance');
+
+    fireEvent.change(screen.getByLabelText('مبلغ شارژ (تومان)'), { target: { value: '-100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'شارژ کیف پول' }));
+
+    expect(await screen.findByText('مبلغ شارژ باید عدد صحیح تومان باشد.')).toBeDefined();
+    expect(mockedApiRequest).not.toHaveBeenCalledWith(
+      '/wallet/topup',
+      expect.anything()
+    );
+  });
+
+  it('returns to the appointment using the preserved appointment id', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      return {} as never;
+    });
+    const onNavigate = vi.fn();
+
+    render(<WalletPage returnAppointmentId={501} onNavigate={onNavigate} />);
+
+    expect(await screen.findByText(/نوبت شماره ۵۰۱/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /بازگشت به نوبت/ }));
+    expect(onNavigate).toHaveBeenCalledWith('appointment-detail', { id: 501 });
+  });
+});
