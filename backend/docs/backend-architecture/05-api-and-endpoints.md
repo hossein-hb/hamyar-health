@@ -108,14 +108,14 @@
 | `PUT /doctors/me/profile` | به‌روزرسانی تخصص، بیو، آدرس، مختصات، پذیرش نوبت | `ROLE_DOCTOR` | `UpdateDoctorProfileRequest` | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۴ تخصص، ۴۲۲ قواعد آدرس |
 | `GET /doctors/me/pricing` | تعرفهٔ خود به تومان صحیح همراه `minFee` و `maxFee` قابل تنظیم | `ROLE_DOCTOR` | — | `DoctorPricingResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001` |
 | `PUT /doctors/me/pricing` | ذخیرهٔ تعرفه‌ها؛ `null` نوع جلسه را غیرقابل‌رزرو می‌کند؛ تغییر تعرفه در `audit_logs` با مقدار قبلی/جدید ثبت می‌شود | `ROLE_DOCTOR` | `DoctorPricingRequest{inPersonFee,virtualFee}` | `DoctorPricingResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001`، ۴۲۲ `VAL-010` غیرصحیح/خارج از محدوده |
-| `GET /doctors/me/appointments` | برنامهٔ خود پزشک؛ بدون فیلتر `status` نوبت‌های `PENDING_PAYMENT` هم دیده می‌شوند | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
+| `GET /doctors/me/appointments` | برنامهٔ خود پزشک؛ بدون فیلتر `status` نوبت‌های `PENDING_PAYMENT` هم دیده می‌شوند؛ نوبت‌های سررسیدشدهٔ همان پزشک پیش از خواندن به `EXPIRED` تبدیل می‌شوند | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
 | `GET /doctors/{id}/slots` | اسلات‌ها با وضعیت `AVAILABLE`/`BOOKED`/`UNAVAILABLE`/`PAST`، بدون آدرس جلسه و بدون داده بیمار | عمومی | `SlotQueryParams` (`from`، `to`، `sessionType`) + `includeUnavailable` | `List<SlotResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
 | `GET /doctors/{id}/next-available` | زودترین اسلات باز یک نوع | عمومی | `sessionType` اختیاری | `SlotResponse` | ۲۰۰ | **۲۰۴ وقتی وجود ندارد**، ۴۰۴ |
 | `POST /doctors/me/slots` | انتشار یک پنجره | `ROLE_DOCTOR` | `CreateSlotRequest` | `DoctorSlotResponse` | ۲۰۱ | ۴۰۳ `AUTH-011` تأییدنشده، ۴۰۹ `BIZ-003` هم‌پوشانی، ۴۲۲ past/آدرس |
 | `POST /doctors/me/slots/bulk` | تولید پنجره‌های هفتگی تکرارشونده | `ROLE_DOCTOR` | `BulkCreateSlotsRequest` | `BulkCreateSlotsResponse{createdCount,skippedConflicts}` | ۲۰۱ | ۴۰۳، ۴۲۲ بازهٔ بیش از یک سال / زمان نامعتبر |
 | `GET /doctors/me/slots` | اسلات‌های خود شامل بسته + آدرس جلسه | `ROLE_DOCTOR` | `SlotQueryParams`، `onlyOpen` (پیش‌فرض false) | `List<DoctorSlotResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
-| `PUT /doctors/me/slots/{slotId}` | ویرایش جزئی اسلات خود | `ROLE_DOCTOR` | `UpdateSlotRequest` | `DoctorSlotResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نوبت فعال / `BIZ-003` هم‌پوشانی، ۴۲۲ |
-| `DELETE /doctors/me/slots/{slotId}` | حذف اسلات بدون ارجاع | `ROLE_DOCTOR` | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` اسلات نوبت دارد |
+| `PUT /doctors/me/slots/{slotId}` | ویرایش جزئی اسلات خود؛ نگه‌داشتن پرداخت سررسیدشده ابتدا منقضی می‌شود و مانع ویرایش ساختاری نیست | `ROLE_DOCTOR` | `UpdateSlotRequest` | `DoctorSlotResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نوبت فعال یا نگه‌داشتن باز / `BIZ-003` هم‌پوشانی، ۴۲۲ |
+| `DELETE /doctors/me/slots/{slotId}` | حذف اسلات؛ نگه‌داشتن پرداخت سررسیدشده منقضی و همراه اسلات حذف می‌شود، نگه‌داشتن باز یا نوبت دیگر مانع است | `ROLE_DOCTOR` | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` اسلات نوبت فعال یا نگه‌داشتن باز دارد |
 
 ---
 
@@ -126,12 +126,12 @@
 
 | متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
 |---|---|---|---|---|---|---|
-| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی همراه `priceAmount`/`priceCurrency` و `paymentTimeoutMinutes` | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار، ۴۲۲ `VAL-010` فقدان تعرفه |
-| `POST /appointments` | رزرو اسلات به صورت `PENDING_PAYMENT` با snapshot قیمت و `paymentExpiresAt` (مهلت پیش‌فرض ۱۵ دقیقه)؛ بدون ساخت جلسه/یادآوری/اعلان تا تأیید پرداخت؛ اسلات تا پایان مهلت نگه داشته می‌شود | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
-| `GET /appointments` | نوبت‌های خود | هر نقش | `status` تکرارشدنی، `from`، `to`، pageable (پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۱ |
-| `GET /appointments/{id}` | جزئیات برای طرفین | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
-| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) و snapshot تعرفهٔ فعلی روی نوبت جدید `CONFIRMED`؛ نوبت `PENDING_PAYMENT` قابل جابه‌جایی نیست (`409 BIZ-004`) | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004` (از جمله `PENDING_PAYMENT`)، ۴۲۲ `BIZ-010`/`VAL-010` فقدان تعرفه |
-| `PATCH /appointments/{id}/cancel` | لغو تا وقتی فعال و پیش از شروع | فقط طرفین | `CancelAppointmentRequest` اختیاری | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
+| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی همراه `priceAmount`/`priceCurrency` و `paymentTimeoutMinutes`؛ نگه‌داشتن سررسیدشده اسلات را اشغال حساب نمی‌کند | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار، ۴۲۲ `VAL-010` فقدان تعرفه |
+| `POST /appointments` | رزرو اسلات به صورت `PENDING_PAYMENT` با snapshot قیمت و `paymentExpiresAt` (مهلت پیش‌فرض ۱۵ دقیقه)؛ نگه‌داشتن سررسیدشدهٔ همان اسلات و بیمار پیش از بررسی‌ها منقضی می‌شود؛ بدون ساخت جلسه/یادآوری/اعلان تا تأیید پرداخت؛ اسلات تا پایان مهلت نگه داشته می‌شود | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته (نگه‌داشتن باز) / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
+| `GET /appointments` | نوبت‌های خود؛ نگه‌داشتن‌های سررسیدشده پیش از خواندن به `EXPIRED` تبدیل می‌شوند | هر نقش | `status` تکرارشدنی، `from`، `to`، pageable (پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۱ |
+| `GET /appointments/{id}` | جزئیات برای طرفین؛ نگه‌داشتن سررسیدشدهٔ همین نوبت پیش از نمایش به `EXPIRED` تبدیل می‌شود | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
+| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) و snapshot تعرفهٔ فعلی روی نوبت جدید `CONFIRMED`؛ نوبت `PENDING_PAYMENT` قابل جابه‌جایی نیست (`409 BIZ-004`)؛ نگه‌داشتن سررسیدشده اول `EXPIRED` و سپس `409 BIZ-004` با پیام «مهلت پرداخت این نوبت تمام شده است» و نوبت `EXPIRED` هم `409 BIZ-004` | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004` (از جمله `PENDING_PAYMENT`/`EXPIRED`)، ۴۲۲ `BIZ-010`/`VAL-010` فقدان تعرفه |
+| `PATCH /appointments/{id}/cancel` | لغو تا وقتی فعال و پیش از شروع؛ لغو `PENDING_PAYMENT` بدون جریمه و بدون رکورد مالی/اعلان؛ نگه‌داشتن سررسیدشده اول `EXPIRED` و سپس `409 BIZ-004` با پیام «مهلت پرداخت این نوبت تمام شده است» | فقط طرفین | `CancelAppointmentRequest` اختیاری | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
 | `PATCH /appointments/{id}/complete` | بستن ویزیت توسط پزشک | `ROLE_DOCTOR` + مالک | — | `AppointmentResponse` (نمای پزشک) | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نه `CONFIRMED`، ۴۲۲ هنوز شروع نشده |
 | `PUT /appointments/{id}/share-summary` | بیمار ارزیابی را وصل/قطع می‌کند | `ROLE_PATIENT` + مالک | `ShareSummaryRequest` | `AppointmentResponse` (نمای بیمار) | ۲۰۰ | ۴۰۴، ۴۲۲ `BIZ-010` ارزیابی متعلق به خودش نیست |
 
@@ -311,7 +311,8 @@
 2. `AppointmentService.book(userId, request)` (`@Transactional`):
    `UserRepository.findById` → `AvailabilitySlotRepository.findByIdForUpdate` (قفل ردیف) →
    `requireSlotDoctor` (تأییدشده + پذیرش نوبت) → `resolveType` (حالت `BOTH` نیاز به انتخاب صریح دارد) →
-   `requireBookable` (باز، آینده، بدون نوبت فعال روی اسلات) →
+   `expireDueForSlot` و `expireDueForPatient` (انقضای اتمیک نگه‌داشتن‌های سررسیدشده) →
+   `requireBookable` (کوئری زمان‌دار `existsActiveBySlotIdAt`) (باز، آینده، بدون نوبت فعال روی اسلات) →
    `AppointmentRepository.existsPatientOverlap` → `AiAssessmentRepository.findByIdAndUserId` →
    `AppointmentMapper.toNewAppointmentFromSlot` (وضعیت `PENDING_PAYMENT`) → `snapshotPrice` →
    `paymentExpiresAt = Instant.now(clock) + hamyar.appointment.payment-timeout-minutes` →
@@ -324,6 +325,12 @@
 
 جریان کلی رزرو: `رزرو → PENDING_PAYMENT → پرداخت تا N دقیقه` (پیش‌فرض ۱۵ دقیقه). تأیید بعد از پرداخت
 هنوز در حال پیاده‌سازی است؛ تا آن زمان نوبت در `PENDING_PAYMENT` می‌ماند و اسلات را نگه داشته است.
+
+انقضای lazy: هر خواندن یا نوشتن مرتبط (رزرو، پیشنهاد رزرو، ویرایش/حذف اسلات، لغو، جابه‌جایی،
+`GET /appointments`، `GET /appointments/{id}`، `GET /doctors/me/appointments`) نگه‌داشتن‌های
+`PENDING_PAYMENT` سررسیدشده را به `EXPIRED` می‌برد (`expireIfDue` روی موجودیت یا متدهای bulk
+`expireDueForSlot`/`expireDueForPatient`/`expireDueForDoctor`). خواندن‌های اسلات، اولین زمان آزاد،
+`nearby` و `preview` با شرط زمان‌دار `payment_expires_at > now` نگه‌داشتن سررسیدشده را آزاد می‌بینند.
 
 ### ردیابی ب — `GET /doctors` (جست‌وجو)
 

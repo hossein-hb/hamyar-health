@@ -3821,8 +3821,10 @@ paths:
       description: |
         Partial edit: every field is optional and `null` means "leave unchanged".
         Closing a slot (`isOpen = false`) stops new bookings without touching the
-        appointments that already reference it. While an active appointment references
-        the slot, its times and session type are immutable.
+        appointments that already reference it. Due `PENDING_PAYMENT` holds on the slot
+        are expired lazily before the edit, so an expired deadline does not keep it
+        locked. While an active appointment or an open hold references the slot, its
+        times and session type are immutable.
 
         Requires `ROLE_DOCTOR`; only the owner of the slot can edit it.
       operationId: updateSlot
@@ -4087,8 +4089,11 @@ paths:
       - Doctor Availability
       summary: Delete a visit window
       description: |
-        Removes a slot that no appointment references. A referenced slot cannot be
-        removed: cancel the appointments or close the slot instead.
+        Removes a slot that no active appointment holds. Due `PENDING_PAYMENT` holds on
+        the slot are expired lazily before the check; expired unpaid holds are removed
+        with the slot so a missed payment deadline does not lock it forever. A slot with
+        an open hold or any other appointment still cannot be removed: cancel or complete
+        those appointments instead.
 
         Requires `ROLE_DOCTOR`; only the owner of the slot can delete it.
       operationId: deleteSlot
@@ -4107,7 +4112,8 @@ paths:
         "404":
           description: '`RES-001` no such slot belongs to the caller.'
         "409":
-          description: '`BIZ-004` an appointment references the slot.'
+          description: '`BIZ-004` an active appointment or an open unpaid hold references
+            the slot.'
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -5990,7 +5996,9 @@ paths:
         fee as its price snapshot plus its `paymentExpiresAt` deadline. Its virtual
         session, reminder and `APPOINTMENT_BOOKED` notification are deferred until
         payment confirms the appointment (the payment confirmation step is still being
-        implemented).
+        implemented). A due `PENDING_PAYMENT` hold on the slot or the patient is expired
+        lazily before the slot check, so its slot can be booked again; an open hold still
+        answers `409 BIZ-002`.
 
         Any authenticated role; only the owner can confirm the proposal.
       operationId: confirmProposal
@@ -11796,7 +11804,10 @@ paths:
       description: |
         The caller's appointments, newest slot first by default. `status` may be
         repeated to filter on several states at once. `?status=PENDING_PAYMENT` lists
-        bookings that are still waiting for payment. The documented recipes are
+        bookings that are still waiting for payment. Before the page is read, due
+        `PENDING_PAYMENT` appointments of the caller are lazily expired to `EXPIRED`, so a
+        past-due hold is returned as `EXPIRED`, never as an active
+        `PENDING_PAYMENT`. The documented recipes are
         `?status=CONFIRMED&from=<now>` for upcoming visits and
         `?status=COMPLETED&status=CANCELLED&to=<now>` for the history.
 
@@ -12088,7 +12099,10 @@ paths:
         empty: the virtual session, appointment reminders and `APPOINTMENT_BOOKED`
         notifications are deferred until payment confirms the appointment. The payment
         confirmation step is still being implemented, so bookings stay in
-        `PENDING_PAYMENT` for now.
+        `PENDING_PAYMENT` for now. A `PENDING_PAYMENT` hold whose `paymentExpiresAt` has
+        passed is expired lazily to `EXPIRED` before the slot and patient checks (even
+        without a scheduler), which releases its slot; an open hold still blocks the slot
+        with `409 BIZ-002`.
 
         Any authenticated role. The client never sends a price. `assessmentId` must be
         the caller's own; sharing a summary without an assessment is rejected.
@@ -14109,8 +14123,12 @@ paths:
         pointing at it, the assessment link and flags inherited, the doctor's current
         fee snapshotted as the new `priceAmount`/`priceCurrency`, and appointment
         reminders re-created for the new time. A `PENDING_PAYMENT` appointment cannot be
-        rescheduled (`409 BIZ-004`): cancel it and book again. The replacement
-        appointment is created `CONFIRMED` and keeps the existing session/reminder
+        rescheduled (`409 BIZ-004`): cancel it and book again. A due `PENDING_PAYMENT`
+        hold is first moved to `EXPIRED` and then rejected with `409 BIZ-004` and the
+        message `مهلت پرداخت این نوبت تمام شده است`; an already `EXPIRED` appointment is
+        rejected with `409 BIZ-004` too. Due holds on the new slot and the patient are
+        expired lazily before the new slot is checked. The replacement appointment is
+        created `CONFIRMED` and keeps the existing session/reminder
         behavior. A session type without a configured fee is rejected with `422 VAL-010`
         before the old appointment is changed.
 
@@ -14146,7 +14164,7 @@ paths:
         "409":
           description: "`BIZ-002` the new slot is taken, `BIZ-003` an overlapping\
             \ appointment exists, or `BIZ-004` the appointment is `PENDING_PAYMENT`,\
-            \ cancelled or already started."
+            \ `EXPIRED`, cancelled or already started."
           content:
             '*/*':
               schema:
@@ -14565,9 +14583,15 @@ paths:
       summary: Cancel an appointment
       description: |
         Cancels an appointment that is still `PENDING`, `PENDING_PAYMENT` or `CONFIRMED` and starts in the
-        future: it records `cancelledAt`, the canceller and the optional reason, then
-        cancels the appointment's reminders and its virtual session and notifies both
-        parties. The body is optional.
+        future: it records `cancelledAt`, the canceller and the optional reason.
+        Cancelling an unpaid `PENDING_PAYMENT` hold is free of any penalty and creates no
+        cancellation, refund or ledger record, and sends no `APPOINTMENT_CANCELLED`
+        notification (the doctor was never notified of this hold); its slot is released.
+        If the payment deadline has already passed, the hold is first moved to `EXPIRED`
+        and the call fails with `409 BIZ-004` and the message
+        `مهلت پرداخت این نوبت تمام شده است`. For other cancellable states the
+        appointment's reminders and virtual session are cancelled and both parties are
+        notified. The body is optional.
 
         Patient or doctor of the appointment.
       operationId: cancelAppointment
@@ -14598,7 +14622,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/AppointmentResponse"
         "409":
-          description: '`BIZ-004` the appointment is not in a cancellable state.'
+          description: '`BIZ-004` the appointment is not in a cancellable state, or its
+            unpaid `PENDING_PAYMENT` deadline has passed (the hold is moved to `EXPIRED`
+            first and the message is `مهلت پرداخت این نوبت تمام شده است`).'
           content:
             '*/*':
               schema:
@@ -18325,7 +18351,8 @@ paths:
         The appointments this doctor holds, newest slot first by default, with the
         optional `status`, `sessionType` and `date` filters. The patient identity is
         part of each row; contact and medical details are not. When `status` is omitted
-        the list also includes `PENDING_PAYMENT` bookings that are not yet paid; use
+        the list also includes `PENDING_PAYMENT` bookings that are not yet paid; due
+        holds of this doctor are lazily expired to `EXPIRED` before the page is read. Use
         `?status=CONFIRMED` (or another filter) to narrow the schedule.
 
         Requires `ROLE_DOCTOR`.
@@ -19366,7 +19393,9 @@ paths:
       description: |
         The details of one appointment for its patient or its doctor. The clinic
         address and the join URL are deliberately absent here: they come only from
-        `GET /appointments/{id}/session`, inside the availability window.
+        `GET /appointments/{id}/session`, inside the availability window. A due
+        `PENDING_PAYMENT` hold is lazily expired to `EXPIRED` before the response is
+        built.
 
         A patient who is not part of the appointment receives `404 RES-001`.
       operationId: getAppointment

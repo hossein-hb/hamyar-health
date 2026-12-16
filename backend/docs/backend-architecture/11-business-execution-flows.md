@@ -68,20 +68,21 @@ sequenceDiagram
 **کلاس‌ها:** `AppointmentController.reschedule` → `AppointmentService.reschedule`.
 
 1. `findByIdForParty` → فراخوان باید بیمار یا پزشک باشد (در غیر این صورت ۴۰۴).
-2. `requireReschedulable`: نوبت `PENDING_PAYMENT` رد می‌شود (`409 BIZ-004`: لغو و رزرو دوباره)؛ در غیر این صورت
+2. ابتدا `expireIfDue(previous, now)`: اگر نگه‌داشتن `PENDING_PAYMENT` سررسیدشده باشد به `EXPIRED` تبدیل و ذخیره می‌شود و سپس `409 BIZ-004` با پیام «مهلت پرداخت این نوبت تمام شده است» برمی‌گردد؛ نوبت `EXPIRED` هم همین خطا را می‌گیرد.
+3. `requireReschedulable`: نوبت `PENDING_PAYMENT` باز رد می‌شود (`409 BIZ-004`: لغو و رزرو دوباره)؛ در غیر این صورت
    وضعیت باید `PENDING`/`CONFIRMED` **و** `startAt` در آینده باشد (`409 BIZ-004`).
-3. قفل اسلات جدید با `findByIdForUpdate`؛ باید متعلق به **همان پزشک** باشد (`422 BIZ-010`).
-4. نوع جلسه: مقدار درخواست، وگرنه مقدار نوبت قبلی؛ `resolveType` آن را اعتبارسنجی می‌کند.
-5. `requireBookable` + `existsPatientOverlap` روی پنجرهٔ جدید.
-6. ردیف **قدیمی** در جای خود لغو می‌شود: `AppointmentMapper.applyCancellation(previous,
+4. قفل اسلات جدید با `findByIdForUpdate`؛ باید متعلق به **همان پزشک** باشد (`422 BIZ-010`).
+5. نوع جلسه: مقدار درخواست، وگرنه مقدار نوبت قبلی؛ `resolveType` آن را اعتبارسنجی می‌کند.
+6. `expireDueForSlot` و `expireDueForPatient` برای پنجرهٔ جدید، سپس `requireBookable` (زمان‌دار) + `existsPatientOverlap` روی پنجرهٔ جدید.
+7. ردیف **قدیمی** در جای خود لغو می‌شود: `AppointmentMapper.applyCancellation(previous,
    CancelAppointmentRequest("RESCHEDULED"), actor, now)` → وضعیت `CANCELLED`، `cancelledAt`،
    `cancelledBy`، `cancellationReason = "RESCHEDULED"`.
-7. `reminderService.cancelAppointmentReminders(previous)` (یادآوری‌ها لغو می‌شوند، هرگز حذف نمی‌شوند) و
+8. `reminderService.cancelAppointmentReminders(previous)` (یادآوری‌ها لغو می‌شوند، هرگز حذف نمی‌شوند) و
    `sessionService.end(previous, CANCELLED)`.
-8. یک نوبت **جدید** `CONFIRMED` با `rescheduledFromId = previous.id` ساخته می‌شود که پیوند ارزیابی و پرچم
+9. یک نوبت **جدید** `CONFIRMED` با `rescheduledFromId = previous.id` ساخته می‌شود که پیوند ارزیابی و پرچم
    اشتراک‌گذاری را به ارث می‌برد (`toRescheduledAppointment`).
-9. یادآوری جدید، جلسهٔ مجازی جدید اگر مجازی باشد، سپس `notifyBoth(APPOINTMENT_RESCHEDULED)`،
-   `auditService.recordActor`، و پاسخ همان نوبت **جدید** در نمای فراخوان است.
+10. یادآوری جدید، جلسهٔ مجازی جدید اگر مجازی باشد، سپس `notifyBoth(APPOINTMENT_RESCHEDULED)`،
+    `auditService.recordActor`، و پاسخ همان نوبت **جدید** در نمای فراخوان است.
 
 هیچ کوئری «تاریخچهٔ جابه‌جایی» وجود ندارد؛ تاریخچه همان زنجیرهٔ `rescheduled_from_id` است.
 
@@ -89,10 +90,15 @@ sequenceDiagram
 
 ## ۱۱.۳ لغو و تکمیل
 
-**لغو** (`AppointmentService.cancel`): بررسی طرف بودن → وضعیت `PENDING`/`CONFIRMED`/`PENDING_PAYMENT` **و** `startAt` در
-آینده، وگرنه `409 BIZ-004` → لغو در جای خود با دلیل اختیاری → لغو یادآوری‌ها → پایان جلسهٔ مجازی
-(`CANCELLED`) → اگر آدرس جلسهٔ اسلات خودکار ساخته شده بود (`MeetingUrlGenerator.isGenerated`)، با یک اتاق
-تازه جایگزین می‌شود تا بیمارِ دوباره‌رزروکننده لینک قدیمی را نگیرد → اطلاع به هر دو طرف → audit.
+**لغو** (`AppointmentService.cancel`): بررسی طرف بودن → وضعیت فعال و `startAt` در آینده، وگرنه `409 BIZ-004`.
+برای `PENDING_PAYMENT`: اگر مهلت گذاشته باشد ابتدا `expireIfDue` آن را `EXPIRED` و ذخیره می‌کند سپس `409 BIZ-004`
+با پیام «مهلت پرداخت این نوبت تمام شده است» برمی‌گردد؛ اگر مهلت باز باشد `cancelFromPendingPayment(now, actor, reason)`
+آن را `CANCELLED` می‌کند و `cancelledAt`/`cancelledBy`/`cancellationReason` را ثبت می‌کند، بدون هیچ رکورد مالی
+(`CancellationFinancialService` صدا زده نمی‌شود)، بدون یادآوری/جلسه و بدون اعلان `APPOINTMENT_CANCELLED`؛ فقط audit.
+همین رفتار برای `cancelByAdmin` و `cancelWithEmergencyExemption` هم اعمال می‌شود. برای `PENDING`/`CONFIRMED`:
+لغو در جای خود با دلیل اختیاری → ثبت مالی لغو → لغو یادآوری‌ها → پایان جلسهٔ مجازی (`CANCELLED`) → اگر آدرس
+جلسهٔ اسلات خودکار ساخته شده بود (`MeetingUrlGenerator.isGenerated`)، با یک اتاق تازه جایگزین می‌شود تا بیمارِ
+دوباره‌رزروکننده لینک قدیمی را نگیرد → اطلاع به هر دو طرف → audit.
 
 **تکمیل** (`AppointmentService.complete`): جست‌وجوی فقط-پزشک (`findByIdAndDoctorUserId`) → وضعیت باید
 `CONFIRMED` باشد (`409`) → `startAt` باید در گذشته باشد (`422 BIZ-010`) → وضعیت `COMPLETED` → پایان جلسهٔ
@@ -101,8 +107,8 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> PENDING_PAYMENT: book (مهلت پرداخت)
-    PENDING_PAYMENT --> CANCELLED: cancel
-    PENDING_PAYMENT --> EXPIRED: انقضای مهلت (مرحله‌های ۴ و ۶)
+    PENDING_PAYMENT --> CANCELLED: cancel (بدون جریمه و بدون رکورد مالی)
+    PENDING_PAYMENT --> EXPIRED: انقضای lazy در خواندن/نوشتن (مهلت تمام‌شده)
     PENDING_PAYMENT --> CONFIRMED: تأیید پس از پرداخت (در حال پیاده‌سازی)
     [*] --> CONFIRMED: reschedule (نوبت جایگزین) / ردیف قدیمی
     [*] --> PENDING
@@ -111,7 +117,7 @@ stateDiagram-v2
     CONFIRMED --> COMPLETED: complete (پزشک، پس از شروع)
     CANCELLED --> [*]
     COMPLETED --> [*]
-    EXPIRED --> [*]
+    EXPIRED --> [*]: کامل/جابه‌جایی/جلسه/پرداخت مجاز نیست (409 BIZ-004)
 ```
 
 نکته: `PENDING` در enum و پیش‌فرض DDL وجود دارد، اما `AppointmentMapper.toNewAppointmentFromSlot` همیشه
