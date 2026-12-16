@@ -60,4 +60,21 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             + "and p.id <> :paymentId and p.capturedAmount > 0")
     boolean existsOtherCapturedAppointmentPayment(@Param("appointmentId") Long appointmentId,
                                                   @Param("paymentId") Long paymentId);
+
+    /**
+     * Pending gateway attempts that can no longer be paid because their appointment is closed
+     * (expired or cancelled). Each id is expired in its own transaction by the expiry scheduler.
+     */
+    @Query("""
+            select p.id
+              from Payment p
+              join p.appointment a
+             where p.status = ir.ArkByte.hamyar.payment.domain.PaymentStatus.PENDING
+               and p.purpose = ir.ArkByte.hamyar.payment.domain.PaymentPurpose.APPOINTMENT
+               and p.fundingSource = ir.ArkByte.hamyar.payment.domain.PaymentFundingSource.GATEWAY
+               and a.status in (ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CANCELLED)
+             order by p.id asc
+            """)
+    java.util.List<Long> findPendingGatewayPaymentIdsForClosedAppointments(Pageable pageable);
 }

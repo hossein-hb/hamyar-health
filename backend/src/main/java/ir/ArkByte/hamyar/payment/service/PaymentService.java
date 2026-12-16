@@ -386,15 +386,16 @@ public class PaymentService {
 
     /** Internal expiry transition; repeated scheduler calls are idempotent. */
     @Transactional
-    public void expirePending(Long paymentId) {
+    public boolean expirePending(Long paymentId) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("پرداخت یافت نشد"));
         if (payment.getStatus() != PaymentStatus.PENDING) {
-            return;
+            return false;
         }
         payment.expire();
         paymentRepository.save(payment);
         writeLog(payment, PaymentLogEvent.EXPIRED, "SYSTEM", "Pending payment expired.", "{}");
+        return true;
     }
 
     public PaymentResponse getPayment(Long paymentId, Long callerId, boolean admin) {
