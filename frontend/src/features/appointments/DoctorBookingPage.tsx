@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -28,6 +28,7 @@ import {
 } from '@mui/icons-material';
 import {
   appointmentService,
+  AppointmentPreview,
   AvailabilitySlot,
   DoctorProfile,
   SlotStatus,
@@ -35,6 +36,8 @@ import {
 } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
+import { formatDateTime, formatToman } from '../tickets/ticketLabels';
+import { appointmentSessionTypeLabel, currencyLabel } from './appointmentLabels';
 
 /** The slot window loaded per doctor, matching the endpoint's own 14-day default. */
 const SLOT_WINDOW_DAYS = 14;
@@ -63,6 +66,12 @@ const timeLabel = (startAt: string): string =>
 const statusOf = (slot: AvailabilitySlot): SlotStatus =>
   slot.status ?? (slot.isBookable === false || slot.isBooked ? 'BOOKED' : 'AVAILABLE');
 
+const hasFee = (fee: number | string | null | undefined): boolean => {
+  if (fee === null || fee === undefined || fee === '') return false;
+  const value = Number(fee);
+  return Number.isFinite(value) && value > 0;
+};
+
 const slotLabel = (slot: AvailabilitySlot, selected: boolean): string => {
   const time = timeLabel(slot.startAt);
   switch (statusOf(slot)) {
@@ -77,7 +86,11 @@ const slotLabel = (slot: AvailabilitySlot, selected: boolean): string => {
   }
 };
 
-export default function DoctorBookingPage() {
+interface DoctorBookingPageProps {
+  onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
+}
+
+export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps = {}) {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('');
@@ -93,7 +106,11 @@ export default function DoctorBookingPage() {
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON'>('VIRTUAL');
+  const [preview, setPreview] = useState<AppointmentPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const previewingRef = useRef(false);
   const [booking, setBooking] = useState(false);
+  const bookingRef = useRef(false);
   const [bookingSuccess, setBookingSuccess] = useState('');
   const [dialogError, setDialogError] = useState('');
 
@@ -129,6 +146,7 @@ export default function DoctorBookingPage() {
     setLoadingSlots(true);
     setSlots([]);
     setSelectedSlotId(null);
+    setPreview(null);
     try {
       const data = await appointmentService.getDoctorSlots(doctorId, {
         from: date,
@@ -145,7 +163,7 @@ export default function DoctorBookingPage() {
   }, []);
 
   const handleSelectDay = (date: string) => {
-    if (!activeDoctor) return;
+    if (!activeDoctor || previewing || booking) return;
     setSelectedDate(date);
     setDialogError('');
     loadDaySlots(activeDoctor.id, date);
@@ -157,6 +175,8 @@ export default function DoctorBookingPage() {
     setSelectedDate('');
     setSlots([]);
     setSelectedSlotId(null);
+    setPreview(null);
+    setSessionType(hasFee(doctor.virtualFee) ? 'VIRTUAL' : hasFee(doctor.inPersonFee) ? 'IN_PERSON' : 'VIRTUAL');
     setBookingSuccess('');
     setDialogError('');
     setLoadingSlots(true);
@@ -192,19 +212,76 @@ export default function DoctorBookingPage() {
     }
   };
 
-  const handleConfirmBooking = async () => {
-    if (!activeDoctor || !selectedSlotId || booking) return;
-    setBooking(true);
+  const handleSelectSlot = (slotId: number) => {
+    if (previewing || booking) return;
+    setSelectedSlotId(slotId);
+    setPreview(null);
+    setDialogError('');
+  };
+
+  const handleSessionTypeChange = (nextType: 'VIRTUAL' | 'IN_PERSON') => {
+    if (previewing || booking) return;
+    setSessionType(nextType);
+    setPreview(null);
+    setDialogError('');
+  };
+
+  const selectedFeeAvailable = activeDoctor
+    ? sessionType === 'VIRTUAL'
+      ? hasFee(activeDoctor.virtualFee)
+      : hasFee(activeDoctor.inPersonFee)
+    : false;
+
+  const handlePreview = async () => {
+    if (!activeDoctor || !selectedSlotId || previewingRef.current || bookingRef.current) return;
+    if (!selectedFeeAvailable) {
+      setPreview(null);
+      setDialogError('پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است');
+      return;
+    }
+    previewingRef.current = true;
+    setPreviewing(true);
     setDialogError('');
     try {
-      await appointmentService.bookAppointment({
+      const result = await appointmentService.previewAppointment({
         doctorId: activeDoctor.id,
         slotId: selectedSlotId,
         sessionType
       });
-      setBookingSuccess('نوبت شما با موفقیت ثبت شد.');
-      setActiveDoctor(null);
+      setPreview(result);
     } catch (err: unknown) {
+      setPreview(null);
+      setDialogError(extractErrorMessage(err, 'خطا در دریافت پیش‌نمایش نوبت.'));
+      if (selectedDate) await loadDaySlots(activeDoctor.id, selectedDate);
+    } finally {
+      previewingRef.current = false;
+      setPreviewing(false);
+    }
+  };
+
+  const handleConfirmBooking = async () => {
+    if (!activeDoctor || !selectedSlotId || !preview || bookingRef.current) return;
+    bookingRef.current = true;
+    setBooking(true);
+    setDialogError('');
+    try {
+      const booked = await appointmentService.bookAppointment({
+        doctorId: activeDoctor.id,
+        slotId: selectedSlotId,
+        sessionType
+      });
+      setBookingSuccess(
+        booked?.status === 'PENDING_PAYMENT'
+          ? `نوبت ثبت شد و در انتظار پرداخت است. مهلت پرداخت: ${formatDateTime(booked.paymentExpiresAt)}`
+          : 'نوبت شما ثبت شد.'
+      );
+      setPreview(null);
+      setActiveDoctor(null);
+      if (onNavigate && booked?.id) {
+        onNavigate('appointment-detail', { id: booked.id });
+      }
+    } catch (err: unknown) {
+      setPreview(null);
       setDialogError(extractErrorMessage(err, 'خطا در ثبت نوبت.'));
       // Another patient may have taken the window between the list and the confirmation: reload
       // the day so the screen shows the real state instead of a slot that can no longer be booked.
@@ -212,6 +289,7 @@ export default function DoctorBookingPage() {
         await loadDaySlots(activeDoctor.id, selectedDate);
       }
     } finally {
+      bookingRef.current = false;
       setBooking(false);
     }
   };
@@ -303,6 +381,26 @@ export default function DoctorBookingPage() {
                       )}
                     </Stack>
 
+                    <Stack spacing={0.5}>
+                      <Typography variant="body2" data-testid={`doctor-in-person-fee-${doc.id}`}>
+                        تعرفه ویزیت حضوری:{' '}
+                        {hasFee(doc.inPersonFee)
+                          ? formatToman(doc.inPersonFee)
+                          : 'تعرفه ثبت نشده — غیرقابل رزرو'}
+                      </Typography>
+                      <Typography variant="body2" data-testid={`doctor-virtual-fee-${doc.id}`}>
+                        تعرفه ویزیت مجازی:{' '}
+                        {hasFee(doc.virtualFee)
+                          ? formatToman(doc.virtualFee)
+                          : 'تعرفه ثبت نشده — غیرقابل رزرو'}
+                      </Typography>
+                      {doc.currency && (
+                        <Typography variant="caption" color="text.secondary">
+                          واحد پول: {currencyLabel(doc.currency)}
+                        </Typography>
+                      )}
+                    </Stack>
+
                     {/* First bookable window, computed by the backend for the doctor list. */}
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary' }}>
                       <BookIcon fontSize="small" />
@@ -323,9 +421,12 @@ export default function DoctorBookingPage() {
                       variant="contained"
                       startIcon={<BookIcon />}
                       onClick={() => openBookingDialog(doc)}
+                      disabled={!hasFee(doc.inPersonFee) && !hasFee(doc.virtualFee)}
                       fullWidth
                     >
-                      مشاهده زمان‌ها و رزرو
+                      {hasFee(doc.inPersonFee) || hasFee(doc.virtualFee)
+                        ? 'مشاهده زمان‌ها و رزرو'
+                        : 'تعرفه‌ای برای رزرو ثبت نشده'}
                     </Button>
                   </Stack>
                 </CardContent>
@@ -345,12 +446,30 @@ export default function DoctorBookingPage() {
               <Select
                 value={sessionType}
                 label="نوع ویزیت"
-                onChange={(e) => setSessionType(e.target.value as 'VIRTUAL' | 'IN_PERSON')}
+                disabled={previewing || booking}
+                onChange={(e) => handleSessionTypeChange(e.target.value as 'VIRTUAL' | 'IN_PERSON')}
               >
-                <MenuItem value="VIRTUAL">ویزیت مجازی (آنلاین)</MenuItem>
-                <MenuItem value="IN_PERSON">مراجعه حضوری</MenuItem>
+                <MenuItem value="VIRTUAL" disabled={!hasFee(activeDoctor?.virtualFee)}>
+                  {hasFee(activeDoctor?.virtualFee)
+                    ? `ویزیت مجازی (آنلاین) — ${formatToman(activeDoctor?.virtualFee)}`
+                    : 'ویزیت مجازی (آنلاین) — تعرفه ثبت نشده (غیرقابل رزرو)'}
+                </MenuItem>
+                <MenuItem value="IN_PERSON" disabled={!hasFee(activeDoctor?.inPersonFee)}>
+                  {hasFee(activeDoctor?.inPersonFee)
+                    ? `مراجعه حضوری — ${formatToman(activeDoctor?.inPersonFee)}`
+                    : 'مراجعه حضوری — تعرفه ثبت نشده (غیرقابل رزرو)'}
+                </MenuItem>
               </Select>
             </FormControl>
+
+            {activeDoctor && (
+              <Typography variant="body2" color="text.secondary" data-testid="selected-session-fee">
+                تعرفه اعلام‌شده پزشک برای {appointmentSessionTypeLabel(sessionType)}:{' '}
+                {selectedFeeAvailable
+                  ? formatToman(sessionType === 'VIRTUAL' ? activeDoctor.virtualFee : activeDoctor.inPersonFee)
+                  : 'تعرفه ثبت نشده — غیرقابل رزرو'}
+              </Typography>
+            )}
 
             {days.length > 0 && (
               <Box>
@@ -364,6 +483,7 @@ export default function DoctorBookingPage() {
                       size="small"
                       label={dayLabel(day)}
                       clickable
+                      disabled={previewing || booking}
                       color={selectedDate === day ? 'primary' : 'default'}
                       variant={selectedDate === day ? 'filled' : 'outlined'}
                       onClick={() => handleSelectDay(day)}
@@ -403,9 +523,9 @@ export default function DoctorBookingPage() {
                           icon={selected ? <SelectedIcon /> : undefined}
                           color={selected ? 'primary' : status === 'AVAILABLE' ? 'success' : 'default'}
                           variant={selected ? 'filled' : 'outlined'}
-                          clickable={status === 'AVAILABLE'}
-                          disabled={status !== 'AVAILABLE'}
-                          onClick={status === 'AVAILABLE' ? () => setSelectedSlotId(slot.id) : undefined}
+                          clickable={status === 'AVAILABLE' && !previewing && !booking}
+                          disabled={status !== 'AVAILABLE' || previewing || booking}
+                          onClick={status === 'AVAILABLE' ? () => handleSelectSlot(slot.id) : undefined}
                           aria-label={slotLabel(slot, selected)}
                           sx={status === 'AVAILABLE' ? undefined : { textDecoration: 'line-through' }}
                         />
@@ -415,17 +535,58 @@ export default function DoctorBookingPage() {
                 </Stack>
               )}
             </Box>
+
+            {preview && (
+              <Card variant="outlined" data-testid="booking-preview">
+                <CardContent>
+                  <Stack spacing={1}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                      پیش‌نمایش نوبت
+                    </Typography>
+                    <Typography variant="body2">
+                      پزشک: {preview.doctor?.name}
+                    </Typography>
+                    <Typography variant="body2">
+                      تاریخ و ساعت: {formatDateTime(preview.slot?.startAt)}
+                    </Typography>
+                    <Typography variant="body2">
+                      نوع ویزیت: {appointmentSessionTypeLabel(preview.sessionType)}
+                    </Typography>
+                    <Typography variant="body2" data-testid="preview-price" sx={{ fontWeight: 700 }}>
+                      مبلغ قابل پرداخت: {formatToman(preview.priceAmount)}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      واحد پول: {currencyLabel(preview.priceCurrency)}
+                    </Typography>
+                    <Typography variant="body2" data-testid="preview-timeout">
+                      مهلت پرداخت پس از ثبت نوبت:{' '}
+                      {Number(preview.paymentTimeoutMinutes).toLocaleString('fa-IR')} دقیقه
+                    </Typography>
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setActiveDoctor(null)} disabled={booking}>انصراف</Button>
-          <Button
-            variant="contained"
-            disabled={!selectedSlotId || booking || loadingSlots}
-            onClick={handleConfirmBooking}
-          >
-            {booking ? 'در حال ثبت...' : 'تأیید و رزرو نوبت'}
-          </Button>
+          <Button onClick={() => setActiveDoctor(null)} disabled={booking || previewing}>انصراف</Button>
+          {preview ? (
+            <Button
+              variant="contained"
+              disabled={booking || previewing}
+              onClick={handleConfirmBooking}
+            >
+              {booking ? 'در حال ثبت...' : 'تأیید و رزرو نوبت'}
+            </Button>
+          ) : (
+            <Button
+              variant="contained"
+              disabled={!selectedSlotId || !selectedFeeAvailable || previewing || booking || loadingSlots}
+              onClick={handlePreview}
+            >
+              {previewing ? 'در حال دریافت پیش‌نمایش...' : 'مشاهده پیش‌نمایش و ادامه'}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
     </Stack>

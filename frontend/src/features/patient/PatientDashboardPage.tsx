@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Button, Card, CardContent, Chip, Grid, Stack, Typography } from '@mui/material';
-import { Add as AddIcon, CalendarMonth as ScheduleIcon, LocalHospital as DoctorIcon, MedicalServices as AssessmentIcon } from '@mui/icons-material';
+import { AccountBalanceWallet as WalletIcon, Add as AddIcon, CalendarMonth as ScheduleIcon, LocalHospital as DoctorIcon, MedicalServices as AssessmentIcon } from '@mui/icons-material';
 import { appointmentService, AppointmentSummary } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
+import { appointmentSessionTypeLabel, appointmentStatusColor, appointmentStatusLabel } from '../appointments/appointmentLabels';
 
 interface PatientDashboardPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
@@ -41,9 +42,10 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
         {[
           { title: 'نوبت‌دهی پزشک', description: 'رزرو نوبت حضوری یا مجازی', action: 'جستجوی پزشک', screen: 'doctors-list', icon: <DoctorIcon color="secondary" fontSize="large" /> },
           { title: 'ارزیابی علائم', description: 'پیشنهاد تخصص پزشکی مناسب', action: 'شروع ارزیابی', screen: 'initial-assessment', icon: <AssessmentIcon color="warning" fontSize="large" /> },
-          { title: 'برنامه روزانه', description: 'مشاهده نوبت‌های پزشکی', action: 'مشاهده برنامه', screen: 'my-schedule', icon: <ScheduleIcon color="success" fontSize="large" /> }
+          { title: 'برنامه روزانه', description: 'مشاهده نوبت‌های پزشکی', action: 'مشاهده برنامه', screen: 'my-schedule', icon: <ScheduleIcon color="success" fontSize="large" /> },
+          { title: 'کیف پول', description: 'مشاهده موجودی و شارژ کیف پول', action: 'کیف پول من', screen: 'wallet', icon: <WalletIcon color="primary" fontSize="large" /> }
         ].map((item) => (
-          <Grid key={item.screen} size={{ xs: 12, sm: 6, md: 4 }}>
+          <Grid key={item.screen} size={{ xs: 12, sm: 6, md: 3 }}>
             <Card sx={{ height: '100%' }}><CardContent><Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
               {item.icon}<Typography variant="h6" sx={{ fontWeight: 700 }}>{item.title}</Typography>
               <Typography variant="body2" color="text.secondary">{item.description}</Typography>
@@ -63,9 +65,12 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
           {appointments.length === 0 ? <EmptyState title="نوبتی ثبت نشده است" /> : <Stack spacing={1.5}>
             {appointments.map((a) => <Box key={a.id} sx={{ p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
               <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{a.doctor?.name || a.doctorName || `نوبت #${a.id}`}</Typography>
-                <Typography variant="caption" color="text.secondary">{new Date(a.startAt).toLocaleString('fa-IR')} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}</Typography></Box>
+                <Typography variant="caption" color="text.secondary">{new Date(a.startAt).toLocaleString('fa-IR')} — {appointmentSessionTypeLabel(a.sessionType)}</Typography></Box>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Chip size="small" label={a.status} color={a.status === 'CONFIRMED' ? 'success' : a.status === 'CANCELLED' ? 'error' : 'default'} />
+                <Chip size="small" label={appointmentStatusLabel(a.status)} color={appointmentStatusColor(a.status)} />
+                <Button size="small" onClick={() => onNavigate('appointment-detail', { id: a.id })}>
+                  {a.status === 'PENDING_PAYMENT' ? 'جزئیات و پرداخت' : 'جزئیات'}
+                </Button>
                 <TicketReportButton onNavigate={onNavigate} appointmentId={a.id} />
               </Stack>
             </Box>)}

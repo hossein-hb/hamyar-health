@@ -27,7 +27,8 @@ import {
   VerifiedUser as VerifiedIcon,
   Block as RejectedIcon,
   Info as InfoIcon,
-  DoneAll as DoneAllIcon
+  DoneAll as DoneAllIcon,
+  ErrorOutlined as ExpiredIcon
 } from '@mui/icons-material';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import {
@@ -52,6 +53,7 @@ const NOTIFICATION_TYPE_META: Record<
   APPOINTMENT_RESCHEDULED: { label: 'تغییر زمان نوبت', color: 'warning', icon: <BookedIcon /> },
   APPOINTMENT_CANCELLED: { label: 'لغو نوبت', color: 'error', icon: <CancelledIcon /> },
   APPOINTMENT_COMPLETED: { label: 'پایان نوبت', color: 'info', icon: <BookedIcon /> },
+  APPOINTMENT_PAYMENT_EXPIRED: { label: 'پایان مهلت پرداخت', color: 'error', icon: <ExpiredIcon /> },
   REMINDER_DUE: { label: 'یادآوری', color: 'warning', icon: <ReminderIcon /> },
   DOCTOR_VERIFIED: { label: 'تأیید پزشک', color: 'success', icon: <VerifiedIcon /> },
   DOCTOR_REJECTED: { label: 'رد درخواست پزشک', color: 'error', icon: <RejectedIcon /> },
@@ -106,11 +108,13 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
           previous.map((entry) => (entry.id === item.id ? { ...entry, isRead: true } : entry))
         );
       } catch {
-        // A failed read receipt must not block opening the referenced ticket.
+        // A failed read receipt must not block opening the referenced item.
       }
     }
     if (item.type === 'TICKET_UPDATED' && item.entityType === 'TICKET' && item.entityId) {
       onNavigate('ticket-detail', { id: item.entityId });
+    } else if (item.entityType === 'APPOINTMENT' && item.entityId) {
+      onNavigate('appointment-detail', { id: item.entityId });
     }
   };
 
@@ -194,6 +198,8 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
                   item.type === 'TICKET_UPDATED' &&
                   item.entityType === 'TICKET' &&
                   Boolean(item.entityId);
+                const opensAppointment =
+                  item.entityType === 'APPOINTMENT' && Boolean(item.entityId);
                 return (
                   <Box key={item.id}>
                     {index > 0 && <Divider component="li" />}
@@ -239,6 +245,11 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
                               {opensTicket && (
                                 <Typography variant="caption" color="primary.main" sx={{ fontWeight: 600 }}>
                                   برای مشاهده جزئیات تیکت کلیک کنید.
+                                </Typography>
+                              )}
+                              {!opensTicket && opensAppointment && (
+                                <Typography variant="caption" color="primary.main" sx={{ fontWeight: 600 }}>
+                                  برای مشاهده جزئیات نوبت کلیک کنید.
                                 </Typography>
                               )}
                             </Stack>

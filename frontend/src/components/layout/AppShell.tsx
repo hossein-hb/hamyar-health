@@ -37,7 +37,8 @@ import {
   Api as ApiIcon,
   SmartToy as AssistantIcon,
   ConfirmationNumber as TicketIcon,
-  Notifications as NotificationsIcon
+  Notifications as NotificationsIcon,
+  AccountBalanceWallet as WalletIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 
@@ -79,6 +80,7 @@ export function AppShell({
   const patientNavItems: NavItem[] = [
     { id: 'patient-dashboard', label: 'داشبورد سلامت', icon: <DashboardIcon /> },
     { id: 'my-schedule', label: 'برنامه روزانه من', icon: <ScheduleIcon /> },
+    { id: 'wallet', label: 'کیف پول', icon: <WalletIcon /> },
     { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'doctors-list', label: 'جستجو و نوبت‌دهی پزشک', icon: <DoctorIcon /> },
     { id: 'assistant', label: 'دستیار هوشمند نوبت‌دهی', icon: <AssistantIcon /> },
@@ -142,6 +144,10 @@ export function AppShell({
               ? ['tickets-list', 'ticket-new', 'ticket-detail'].includes(activeScreen)
               : item.id === 'admin-tickets'
               ? ['admin-tickets', 'admin-ticket-detail'].includes(activeScreen)
+              : item.id === 'my-schedule'
+              ? ['my-schedule', 'appointment-detail'].includes(activeScreen)
+              : item.id === 'doctors-list'
+              ? ['doctors-list', 'appointment-booking', 'appointment-summary'].includes(activeScreen)
               : activeScreen === item.id;
           return (
             <ListItem key={item.id} disablePadding sx={{ mb: 0.5 }}>

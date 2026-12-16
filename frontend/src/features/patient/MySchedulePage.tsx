@@ -4,6 +4,7 @@ import { appointmentService, AppointmentSummary } from '../../services/appointme
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
+import { appointmentSessionTypeLabel, appointmentStatusColor, appointmentStatusLabel } from '../appointments/appointmentLabels';
 
 interface MySchedulePageProps {
   onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
@@ -58,13 +59,18 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
     {loading ? <LoadingState /> : appointments.length === 0 ? <EmptyState title="نوبتی برای این روز ثبت نشده است" description="برای این تاریخ نوبت پزشکی فعالی وجود ندارد." /> :
       <Stack spacing={2}>{appointments.map((a) => <Card key={a.id}><CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
         <Box><Typography variant="subtitle1" sx={{ fontWeight: 700 }}>نوبت پزشکی: {a.doctor?.name || a.doctorName || `#${a.id}`}</Typography>
-          <Typography variant="body2" color="text.secondary">ساعت {new Date(a.startAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}</Typography></Box>
+          <Typography variant="body2" color="text.secondary">ساعت {new Date(a.startAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })} — {appointmentSessionTypeLabel(a.sessionType)}</Typography></Box>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Chip label={a.status} color="secondary" size="small" />
+          <Chip label={appointmentStatusLabel(a.status)} color={appointmentStatusColor(a.status)} size="small" />
+          <Button size="small" onClick={() => onNavigate?.('appointment-detail', { id: a.id })}>
+            {a.status === 'PENDING_PAYMENT' ? 'جزئیات و پرداخت' : 'جزئیات'}
+          </Button>
           <TicketReportButton onNavigate={onNavigate} appointmentId={a.id} />
         </Stack>
-        <Button size="small" onClick={() => handleReschedule(a.id)}>تغییر زمان</Button>
-        {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
+        {!['PENDING_PAYMENT', 'EXPIRED', 'CANCELLED', 'COMPLETED'].includes(a.status) && (
+          <Button size="small" onClick={() => handleReschedule(a.id)}>تغییر زمان</Button>
+        )}
+        {(a.status === 'PENDING' || a.status === 'PENDING_PAYMENT' || a.status === 'CONFIRMED') && (
           <Button size="small" color="error" onClick={() => handleCancel(a.id)}>لغو</Button>
         )}
       </CardContent></Card>)}</Stack>}

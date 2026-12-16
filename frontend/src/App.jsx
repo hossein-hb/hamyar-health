@@ -15,6 +15,8 @@ import MySchedulePage from './features/patient/MySchedulePage';
 import RemindersPage from './features/reminders/RemindersPage';
 import ApiExplorerPage from './features/api/ApiExplorerPage';
 import DoctorBookingPage from './features/appointments/DoctorBookingPage';
+import AppointmentDetailPage from './features/appointments/AppointmentDetailPage';
+import WalletPage from './features/wallet/WalletPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPricingPage from './features/doctor/DoctorPricingPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
@@ -41,6 +43,8 @@ const protectedScreens = new Set([
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
+  'appointment-detail',
+  'wallet',
   'doctor-dashboard',
   'doctor-availability',
   'doctor-pricing',
@@ -68,6 +72,7 @@ const paths = {
   'doctors-list': '/doctors',
   'appointment-booking': '/appointments/book',
   'appointment-summary': '/appointments/summary',
+  wallet: '/wallet',
   'doctor-dashboard': '/doctor',
   'doctor-availability': '/doctor/availability',
   'doctor-pricing': '/doctor/pricing',
@@ -92,6 +97,8 @@ const patientAllowedScreens = new Set([
   'doctors-list',
   'appointment-booking',
   'appointment-summary',
+  'appointment-detail',
+  'wallet',
   'initial-assessment',
   'assessment-result',
   'assistant',
@@ -169,6 +176,20 @@ const resolveRoute = (pathname, search = '', state = null) => {
       });
       return { screen: 'admin-tickets', params };
     }
+    if (exact[0] === 'wallet') {
+      const params = {};
+      const query = new URLSearchParams(search || '');
+      const stateValue =
+        state && typeof state === 'object' && state.returnAppointmentId !== undefined
+          ? state.returnAppointmentId
+          : null;
+      const raw = query.get('returnAppointmentId') ?? stateValue;
+      const id = Number(raw);
+      if (raw !== null && raw !== undefined && raw !== '' && Number.isSafeInteger(id) && id > 0) {
+        params.returnAppointmentId = id;
+      }
+      return { screen: 'wallet', params };
+    }
     return { screen: exact[0], params: {} };
   }
   const adminDetailMatch = pathname.match(/^\/admin\/tickets\/(\d+)$/);
@@ -180,6 +201,13 @@ const resolveRoute = (pathname, search = '', state = null) => {
         params.returnQuery = state.returnQuery;
       }
       return { screen: 'admin-ticket-detail', params };
+    }
+  }
+  const appointmentDetailMatch = pathname.match(/^\/appointments\/(\d+)$/);
+  if (appointmentDetailMatch) {
+    const id = Number(appointmentDetailMatch[1]);
+    if (Number.isSafeInteger(id) && id > 0) {
+      return { screen: 'appointment-detail', params: { id } };
     }
   }
   const detailMatch = pathname.match(/^\/tickets\/(\d+)$/);
@@ -218,6 +246,23 @@ const buildPath = (screenId, params = {}) => {
     });
     const qs = query.toString();
     return `/tickets/new${qs ? `?${qs}` : ''}`;
+  }
+  if (screenId === 'appointment-detail') {
+    return params.id !== undefined && params.id !== null
+      ? `/appointments/${params.id}`
+      : '/doctors';
+  }
+  if (screenId === 'wallet') {
+    const query = new URLSearchParams();
+    if (
+      params.returnAppointmentId !== undefined &&
+      params.returnAppointmentId !== null &&
+      params.returnAppointmentId !== ''
+    ) {
+      query.set('returnAppointmentId', String(params.returnAppointmentId));
+    }
+    const qs = query.toString();
+    return `/wallet${qs ? `?${qs}` : ''}`;
   }
   return paths[screenId] || '/not-found';
 };
@@ -473,7 +518,23 @@ export default function App() {
       case 'doctors-list':
       case 'appointment-booking':
       case 'appointment-summary':
-        return <DoctorBookingPage />;
+        return <DoctorBookingPage onNavigate={navigate} />;
+      case 'appointment-detail':
+        return currentUser?.role === 'PATIENT' || currentUser?.role === 'ELDERLY' ? (
+          <AppointmentDetailPage
+            appointmentId={Number(routeParams.id)}
+            onNavigate={navigate}
+          />
+        ) : null;
+      case 'wallet':
+        return currentUser?.role === 'PATIENT' || currentUser?.role === 'ELDERLY' ? (
+          <WalletPage
+            returnAppointmentId={
+              routeParams.returnAppointmentId ? Number(routeParams.returnAppointmentId) : undefined
+            }
+            onNavigate={navigate}
+          />
+        ) : null;
       case 'doctor-dashboard':
         return <DoctorDashboardPage initialSection="overview" onNavigate={navigate} />;
       case 'doctor-availability':
