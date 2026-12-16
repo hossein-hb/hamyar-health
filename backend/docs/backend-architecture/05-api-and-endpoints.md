@@ -349,6 +349,18 @@ allocation/تأیید/اعلان نمی‌سازد.
 `expireDueForSlot`/`expireDueForPatient`/`expireDueForDoctor`). خواندن‌های اسلات، اولین زمان آزاد،
 `nearby` و `preview` با شرط زمان‌دار `payment_expires_at > now` نگه‌داشتن سررسیدشده را آزاد می‌بینند.
 
+Scheduler انقضا (`AppointmentPaymentExpiryScheduler`): به‌صورت دوره‌ای با `fixedDelay` از
+`hamyar.appointment.payment-expiry.scan-interval-ms` (پیش‌فرض ۳۰ ثانیه) و `batch-size` (پیش‌فرض ۵۰)
+اجرا می‌شود و با `hamyar.appointment.payment-expiry.enabled=false` کاملاً غیرفعال می‌شود. نوبت‌های
+`PENDING_PAYMENT` سررسیدشده را در تراکنش جداگانه و با قفل `FOR UPDATE SKIP LOCKED` به `EXPIRED`
+می‌برد؛ سپس برای هر نوبت `EXPIRED` که هنوز اعلان نگرفته (چه با Scheduler و چه با انقضای lazy) دقیقاً
+یک اعلان درون‌برنامه‌ای `APPOINTMENT_PAYMENT_EXPIRED` برای بیمار با `entityType=APPOINTMENT` و
+`entityId=appointmentId` می‌سازد و `payment_expiry_notified_at` را ست می‌کند. متن اعلان («مهلت پرداخت
+نوبت تمام شد» / لغو رزرو با ذکر نام پزشک و امکان رزرو دوباره) قیمت یا اطلاعات مالی ندارد و به پزشک
+اعلانی فرستاده نمی‌شود. پرداخت‌های `PENDING` درگاه برای نوبت‌های `EXPIRED`/`CANCELLED` هم در همین
+دوره با `PaymentService.expirePending` منقضی می‌شوند؛ callback موفق دیررس همچنان از مسیر
+`refundLateCollection` کل مبلغ را برمی‌گرداند و allocation/تأیید/اعلان نمی‌سازد.
+
 ### ردیابی ب — `GET /doctors` (جست‌وجو)
 
 1. `DoctorController.search` مقدار `DoctorSearchParams` را با `@Valid @ModelAttribute` و `Pageable` را با

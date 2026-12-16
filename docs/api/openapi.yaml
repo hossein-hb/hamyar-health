@@ -5995,9 +5995,11 @@ paths:
         slot. The booked appointment is `PENDING_PAYMENT` and stores the current doctor
         fee as its price snapshot plus its `paymentExpiresAt` deadline. Its virtual
         session, reminder and `APPOINTMENT_BOOKED` notification are deferred until
-        payment confirms the appointment (the payment confirmation step is still being
-        implemented). A due `PENDING_PAYMENT` hold on the slot or the patient is expired
-        lazily before the slot check, so its slot can be booked again; an open hold still
+        payment confirms the appointment (wallet payment or a successful mock-gateway
+        callback). A due `PENDING_PAYMENT` hold on the slot or the patient is expired
+        lazily before the slot check, and the payment-expiry scheduler (`V41`) also expires
+        due holds in the background and sends one `APPOINTMENT_PAYMENT_EXPIRED`
+        notification to the patient; the slot can then be booked again. An open hold still
         answers `409 BIZ-002`.
 
         Any authenticated role; only the owner can confirm the proposal.
@@ -12097,12 +12099,12 @@ paths:
         `hamyar.appointment.payment-timeout-minutes` (15 minutes by default), and the
         slot stays held while the appointment is `PENDING_PAYMENT`. `reminderIds` is
         empty: the virtual session, appointment reminders and `APPOINTMENT_BOOKED`
-        notifications are deferred until payment confirms the appointment. The payment
-        confirmation step is still being implemented, so bookings stay in
-        `PENDING_PAYMENT` for now. A `PENDING_PAYMENT` hold whose `paymentExpiresAt` has
-        passed is expired lazily to `EXPIRED` before the slot and patient checks (even
-        without a scheduler), which releases its slot; an open hold still blocks the slot
-        with `409 BIZ-002`.
+        notifications are deferred until payment confirms the appointment. A
+        `PENDING_PAYMENT` hold whose `paymentExpiresAt` has passed is expired lazily to
+        `EXPIRED` before the slot and patient checks, and the background payment-expiry
+        scheduler also expires due holds and sends one `APPOINTMENT_PAYMENT_EXPIRED`
+        notification to the patient (not the doctor); either way the slot is released.
+        An open hold still blocks the slot with `409 BIZ-002`.
 
         Any authenticated role. The client never sends a price. `assessmentId` must be
         the caller's own; sharing a summary without an assessment is rejected.
@@ -16668,8 +16670,9 @@ paths:
       summary: List the own notifications
       description: |
         The caller's in-app feed, newest first, as a page envelope. Notifications are
-        created by the appointment and reminder flows and by the admin decisions on a
-        doctor profile.
+        created by the appointment and reminder flows, by appointment payment expiry
+        (`APPOINTMENT_PAYMENT_EXPIRED`, patient only, with `entityType=APPOINTMENT` and
+        `entityId=appointmentId`) and by the admin decisions on a doctor profile.
 
         Any authenticated role; only the caller's own notifications are returned.
       operationId: listNotifications
@@ -21485,7 +21488,10 @@ paths:
         A past-due `PENDING_PAYMENT` hold is first moved to `EXPIRED` and then rejected with
         `409 BIZ-004` (`مهلت پرداخت این نوبت تمام شده است`); no wallet debit happens. `EXPIRED`
         returns the same message; `CANCELLED` and `COMPLETED` return their own `409 BIZ-004`
-        messages. A legacy `CONFIRMED` appointment with no payment history is still payable
+        messages. The background payment-expiry scheduler expires due holds to `EXPIRED` and
+        creates exactly one patient notification `APPOINTMENT_PAYMENT_EXPIRED` with
+        `entityType=APPOINTMENT` and `entityId=appointmentId` (no doctor notification, no
+        price data). A legacy `CONFIRMED` appointment with no payment history is still payable
         without changing status or re-running finalization. A duplicate attempt for an
         appointment that already has a payment attempt returns `409 BIZ-004` and never debits
         twice. Insufficient wallet balance keeps the existing `422 BIZ-010` error and leaves
@@ -24438,6 +24444,7 @@ components:
           - APPOINTMENT_BOOKED
           - APPOINTMENT_RESCHEDULED
           - APPOINTMENT_CANCELLED
+          - APPOINTMENT_PAYMENT_EXPIRED
           - APPOINTMENT_COMPLETED
           - DOCTOR_VERIFIED
           - DOCTOR_REJECTED

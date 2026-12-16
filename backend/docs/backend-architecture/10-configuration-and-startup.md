@@ -98,6 +98,9 @@ sequenceDiagram
 | `hamyar.pricing.min-fee-toman` | `10000` | حداقل تعرفهٔ پزشک به تومان صحیح؛ از طریق `PricingProperties` خوانده می‌شود و در `DoctorPricingResponse.minFee` برمی‌گردد |
 | `hamyar.pricing.max-fee-toman` | `10000000` | حداکثر تعرفهٔ پزشک به تومان صحیح؛ از طریق `PricingProperties` خوانده می‌شود و در `DoctorPricingResponse.maxFee` برمی‌گردد |
 | `hamyar.appointment.payment-timeout-minutes` | `15` | مهلت پرداخت نوبت `PENDING_PAYMENT` به دقیقه؛ از طریق `AppointmentPaymentProperties` خوانده می‌شود و در `AppointmentPreviewResponse.paymentTimeoutMinutes` برمی‌گردد. باید مثبت باشد؛ مقدار صفر یا منفی هنگام راه‌اندازی خطا می‌دهد |
+| `hamyar.appointment.payment-expiry.enabled` | `true` | فعال/غیرفعال‌کردن کامل Scheduler انقضای مهلت پرداخت؛ با `false` کامپوننت Scheduler ساخته نمی‌شود و هیچ job زمان‌بندی‌شده‌ای اجرا نمی‌شود. در `application.properties` تست به‌صورت پیش‌فرض `false` است تا تست‌ها اجرای خودکار نداشته باشند |
+| `hamyar.appointment.payment-expiry.scan-interval-ms` | `30000` | فاصلهٔ `fixedDelay` اجرای Scheduler به میلی‌ثانیه؛ از طریق `AppointmentPaymentExpiryProperties` bind می‌شود و باید مثبت باشد؛ صفر یا منفی هنگام راه‌اندازی خطا می‌دهد |
+| `hamyar.appointment.payment-expiry.batch-size` | `50` | حداکثر تعداد نوبت/پرداخت هر فاز در هر دور Scheduler؛ باید مثبت باشد؛ صفر یا منفی هنگام راه‌اندازی خطا می‌دهد |
 | `spring.data.redis.host/port/password/database` | `${REDIS_*}` | بدون پیش‌فرض |
 | `spring.jpa.show-sql` | فقط `dev=true`؛ `prod=false` | در تنظیمات مشترک خاموش است |
 | `hamyar.auth.cookie-secure` / `cookie-same-site` | `dev=false/Lax`؛ `prod=true/Lax` | کوکی‌های نشست در همهٔ محیط‌ها `HttpOnly` هستند |

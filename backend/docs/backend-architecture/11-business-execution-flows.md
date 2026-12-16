@@ -83,12 +83,14 @@ sequenceDiagram
   `EXPIRED` یا `CANCELLED` هم همان مسیر بدون allocation/تأیید/اعلان اجرا می‌شود. callback تکراری
   (پرداخت `APPROVED`/`PARTIALLY_REFUNDED`/`REFUNDED`) فقط تأیید idempotent برمی‌گرداند. `approve` اداری
   همچنان `409 BIZ-004` است.
-- **پرداخت PENDING درگاه هنگام لغو یا انقضا**: پرداخت دست‌نخورده `PENDING` می‌ماند (لغو `PENDING_PAYMENT`
-  بدون رکورد مالی است و انقضا فقط نوبت را `EXPIRED` می‌کند)؛ چون `initiateAppointment` روی
-  `EXPIRED`/`CANCELLED` رد می‌شود و `payAppointmentFromWallet` هم هر تلاش قبلی پرداخت را رد می‌کند،
-  پرداخت رقیب ساخته نمی‌شود. اگر بعداً callback موفق برسد، `refundLateCollection` کل مبلغ را برمی‌گرداند.
-  تنها ریسک باقی‌مانده این است که تا زمان رسیدن callback یا مرحلهٔ ۶ (Scheduler و `expirePending`)، ردیف
-  پرداخت `PENDING` باقی می‌ماند؛ این مورد عمداً در این مرحله به Scheduler وصل نشد.
+- **پرداخت PENDING درگاه هنگام لغو یا انقضا**: لغو `PENDING_PAYMENT` بدون رکورد مالی است و انقضا فقط
+  نوبت را `EXPIRED` می‌کند؛ چون `initiateAppointment` روی `EXPIRED`/`CANCELLED` رد می‌شود و
+  `payAppointmentFromWallet` هم هر تلاش قبلی پرداخت را رد می‌کند، پرداخت رقیب ساخته نمی‌شود. Scheduler
+  انقضا در فاز سوم پرداخت‌های `PENDING` درگاه را برای نوبت‌های `EXPIRED` یا `CANCELLED` با
+  `PaymentService.expirePending` (قفل ردیف پرداخت و گذار idempotent به `EXPIRED`) منقضی می‌کند. اگر بعداً
+  callback موفق برسد، چون `PaymentStatus.EXPIRED` هم در `processCallback` حالت قابل‌دریافت است،
+  `refundLateCollection` کل مبلغ را در صف بازپرداخت شبیه‌سازی‌شده می‌گذارد و allocation/تأیید/اعلان
+  نمی‌سازد.
 - **حذف اسلات**: `AppointmentRepository.deleteExpiredForSlot` فقط نوبت‌های `EXPIRED` بدون هیچ رکورد
   وابسته (پرداخت با هر وضعیت، allocation، دفتر پزشک/پلتفرم، cancellation، refund از طریق payment،
   reminder، جلسهٔ مجازی، تیکت، پیشنهاد، نظر، مدرک، نسخه، اعلان یا نوبت جابه‌جاشده) را حذف می‌کند.
@@ -96,6 +98,49 @@ sequenceDiagram
   دارای رکورد وابسته باشد اسلات حذف نمی‌شود و `409 BIZ-004` با پیام «این بازه دارای نوبت منقضی با سابقه
   مالی یا رکورد وابسته است و قابل حذف نیست» برمی‌گردد. دلیل انتخاب: امن‌تر از حذف نرم است، تاریخچهٔ مالی
   را حفظ می‌کند و با الگوی ۴۰۹ فعلی اسلات سازگار است.
+
+---
+
+## ۱۱.۱.۲ Scheduler انقضای مهلت پرداخت و اعلان یک‌باره
+
+**کلاس‌ها:** `AppointmentPaymentExpiryScheduler` → `AppointmentPaymentExpiryService` →
+`AppointmentPaymentExpiryProcessor`، `AppointmentRepository`، `PaymentRepository`،
+`PaymentService.expirePending`، `NotificationService.notifyAppointment`.
+
+- **پیکربندی:** `hamyar.appointment.payment-expiry.enabled` (پیش‌فرض `true`)،
+  `scan-interval-ms` (پیش‌فرض `30000`) و `batch-size` (پیش‌فرض `50`) از طریق
+  `AppointmentPaymentExpiryProperties`. مقدار غیرمثبت interval یا batch هنگام راه‌اندازی خطا می‌دهد.
+  `AppointmentPaymentExpiryScheduler` با `@ConditionalOnProperty` فقط وقتی ساخته می‌شود که `enabled`
+  برابر `true` باشد (یا تعیین نشده باشد)؛ بنابراین `enabled=false` کل job را حذف می‌کند.
+- **فاز ۱ — انقضا:** `AppointmentPaymentExpiryService.runOnce()` با `Clock` تزریق‌شده،
+  `findDuePendingPaymentIds(now, PageRequest.of(0, batch-size))` را با ترتیب `payment_expires_at, id`
+  می‌خواند. هر شناسه در فراخوانی جداگانهٔ `AppointmentPaymentExpiryProcessor.expireDue` با
+  `@Transactional(REQUIRES_NEW)` پردازش می‌شود: ابتدا ردیف نوبت با `SELECT ... FOR UPDATE SKIP LOCKED`
+  قفل می‌شود (پس ردیف قفل‌شده توسط پرداخت هم‌زمان در این دور رد و در دور بعد بررسی می‌شود)، سپس وضعیت و
+  مهلت دوباره بررسی می‌شود و فقط اگر هنوز `PENDING_PAYMENT` و `payment_expires_at <= now` باشد با
+  `Appointment.expire()` به `EXPIRED` می‌رود. ترتیب قفل نوبت‌اول با `PaymentService` سازگار است و
+  deadlock ایجاد نمی‌کند.
+- **فاز ۲ — اعلان:** `findExpiredPendingNotificationIds(PageRequest.of(0, batch-size))` نوبت‌های
+  `EXPIRED` با `payment_expires_at IS NOT NULL` و `payment_expiry_notified_at IS NULL` را می‌خواند؛
+  شامل نوبت‌های منقضی‌شده با Scheduler و منقضی‌شده با انقضای lazy. هر شناسه در تراکنش جداگانهٔ
+  `notifyExpired` قفل `FOR UPDATE SKIP LOCKED` می‌گیرد، دوباره شرط‌ها را بررسی می‌کند، برای بیمار
+  `notifyAppointment(patient, APPOINTMENT_PAYMENT_EXPIRED, "مهلت پرداخت نوبت تمام شد", body, appointmentId, startAt)`
+  را صدا می‌زند و `payment_expiry_notified_at = now` را در همان تراکنش ذخیره می‌کند. `entityType`
+  برابر `APPOINTMENT` و `entityId` شناسهٔ نوبت است؛ به پزشک اعلانی نمی‌رود و متن شامل قیمت نیست.
+  اگر ساخت اعلان خطا بدهد، تراکنش همان نوبت rollback می‌شود (اعلان و marker با هم) و دور بعد دوباره
+  تلاش می‌کند؛ خطای یک نوبت بقیه را متوقف نمی‌کند و لاگ فقط شناسه و نوع خطا دارد.
+- **فاز ۳ — پرداخت درگاه:** `findPendingGatewayPaymentIdsForClosedAppointments` پرداخت‌های `PENDING`
+  درگاه با هدف `APPOINTMENT` برای نوبت‌های `EXPIRED`/`CANCELLED` را با `batch-size` می‌خواند و برای هر
+  کدام `PaymentService.expirePending` را در تراکنش خودش صدا می‌زند؛ lock پرداخت، گذار idempotent و
+  خطای یک ردیف ایزوله است. callback دیررس همان مسیر کامل refund بالا را طی می‌کند.
+- **ایمنی چندنمونه‌ای و idempotency:** قفل ردیف + بررسی دوبارهٔ وضعیت/مهلت/marker در هر تراکنش باعث
+  می‌شود دو instance هم‌زمان هر نوبت را فقط یک‌بار منقضی کنند و دقیقاً یک اعلان بسازند؛ دورهای بعدی یا
+  خالی یا بدون تغییر هستند. خطاها در سطح هر ردیف مدیریت می‌شوند و دور بعدی را متوقف نمی‌کنند. لاگ
+  خلاصهٔ `info` فقط وقتی چاپ می‌شود که حداقل یک انقضا/اعلان/پرداخت انجام شده باشد.
+- **داده‌های قدیمی:** migration `V41` برای ردیف‌های `EXPIRED` موجود `payment_expiry_notified_at` را
+  برابر `COALESCE(updated_at, now())` می‌گذارد تا نوبت‌های منقضی‌شدهٔ قدیمی پس از ارتقا ناگهان اعلان
+  نگیرند؛ سایر ستون‌های آن‌ها تغییر نمی‌کند. ایندکس جزئی
+  `ix_appt_payment_expiry_notify` فقط ردیف‌های نیازمند اعلان را پوشش می‌دهد.
 
 ---
 
