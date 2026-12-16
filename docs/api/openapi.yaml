@@ -4329,6 +4329,98 @@ paths:
                           example: must be a future date
       security:
       - bearerAuth: []
+  /doctors/me/pricing:
+    get:
+      tags:
+      - Doctors
+      summary: Read own consultation prices
+      description: |
+        Doctor-only. Fees are whole Toman (IRT) and must lie between the configured
+        `minFee` and `maxFee` inclusive; a null fee means that session type cannot be
+        booked. The response echoes both limits so the client can validate before saving.
+
+        Requires `ROLE_DOCTOR`; a patient receives `403 AUTH-011`.
+      operationId: getOwnDoctorPricing
+      responses:
+        "200":
+          description: The doctor's configured prices and limits.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DoctorPricingResponse"
+        "403":
+          description: '`AUTH-011` the caller is not a doctor.'
+        "404":
+          description: '`RES-001` the caller has no doctor profile.'
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Doctors
+      summary: Set own consultation prices
+      description: |
+        Doctor-only. Replaces both fees. Each fee is either null (disables booking that
+        session type) or a whole Toman amount between the configured `minFee` and
+        `maxFee` inclusive. Zero, negative, fractional and out-of-range amounts are
+        rejected with `422 VAL-010` and `fieldErrors`; the Persian field message states
+        the minimum and maximum. Changing fees affects new bookings only; the price
+        snapshot of existing appointments is immutable. Fee changes are recorded in the
+        audit log with the actor and the old/new values.
+
+        Requires `ROLE_DOCTOR`; a patient receives `403 AUTH-011`.
+      operationId: updateOwnDoctorPricing
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DoctorPricingRequest"
+        required: true
+      responses:
+        "200":
+          description: Updated pricing in whole Toman (IRT) with the accepted limits.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DoctorPricingResponse"
+        "400":
+          description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
+            \ a parameter has the wrong type, or a required query parameter is missing."
+        "401":
+          description: "Missing, invalid, expired or revoked access token (`AUTH-002`)."
+        "403":
+          description: '`AUTH-011` the caller is not a doctor.'
+        "404":
+          description: '`RES-001` the caller has no doctor profile.'
+        "422":
+          description: "`VAL-010` a fee is not a whole Toman amount between the configured\
+            \ minFee and maxFee; each rejected field is listed in `fieldErrors`."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 422
+                  code:
+                    type: string
+                    example: VAL-010
+                  message:
+                    type: string
+                    example: اطلاعات ارسالی معتبر نیست
+                  fieldErrors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                          example: inPersonFee
+                        message:
+                          type: string
+                          example: مبلغ تعرفه باید بین 10000 و 10000000 تومان باشد
+      security:
+      - bearerAuth: []
   /doctors/me/profile:
     get:
       tags:
@@ -5892,7 +5984,9 @@ paths:
       description: |
         Re-validates the slot and books it exactly like `POST /appointments`, then marks
         the proposal `CONFIRMED` and stores its `appointmentId`. When the slot was taken
-        in the meantime the proposal stays `DRAFT`, so the user can pick another slot.
+        in the meantime, or the doctor has no fee configured for the chosen session
+        type (`422 VAL-010`), the proposal stays `DRAFT`, so the user can pick another
+        slot. The booked appointment stores the current doctor fee as its price snapshot.
 
         Any authenticated role; only the owner can confirm the proposal.
       operationId: confirmProposal
@@ -11974,13 +12068,17 @@ paths:
       description: |
         Books the slot in one transaction: the slot must be open, belong to the given
         doctor, start in the future and hold no active appointment; `sessionType` is
-        required on a `BOTH` slot and must match a typed slot. A virtual booking also
-        creates its session row, and every booking creates the appointment reminders
-        (from the caller's `reminderLeadTimeMinutes`) plus an
+        required on a `BOTH` slot and must match a typed slot. The doctor must have a
+        fee configured for the resolved session type; otherwise the booking is rejected
+        with `422 VAL-010` and the message `پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است`.
+        The current fee is snapshotted on the appointment as `priceAmount` and
+        `priceCurrency`, and later fee changes do not alter existing snapshots. A virtual
+        booking also creates its session row, and every booking creates the appointment
+        reminders (from the caller's `reminderLeadTimeMinutes`) plus an
         `APPOINTMENT_BOOKED` notification for both parties.
 
-        Any authenticated role. `assessmentId` must be the caller's own; sharing a
-        summary without an assessment is rejected.
+        Any authenticated role. The client never sends a price. `assessmentId` must be
+        the caller's own; sharing a summary without an assessment is rejected.
       operationId: bookAppointment
       requestBody:
         content:
@@ -12017,7 +12115,8 @@ paths:
                 $ref: "#/components/schemas/BookAppointmentResponse"
         "422":
           description: "`BIZ-010` the slot is closed, past, belongs to another doctor,\
-            \ or the session type does not fit; also used for a foreign `assessmentId`."
+            \ or the session type does not fit; also used for a foreign `assessmentId`.\
+            \ `VAL-010` the doctor has no fee configured for the selected session type."
           content:
             '*/*':
               schema:
@@ -12394,8 +12493,11 @@ paths:
         Validates the slot and the delivery mode without writing anything and returns
         what the confirmation screen shows: doctor, time, session type, how the patient
         attends (`VIDEO` with the instant the join link becomes available, or
-        `IN_PERSON` with the clinic address), whether an assessment summary is shared
-        and the reminder lead time that will be used.
+        `IN_PERSON` with the clinic address), whether an assessment summary is shared,
+        the reminder lead time that will be used and the `priceAmount`/`priceCurrency`
+        snapshot that booking would store. A session type without a configured doctor
+        fee is rejected with `422 VAL-010` and field error `sessionType` so the patient
+        learns before booking.
 
         Any authenticated role. Booking rules are those of `POST /appointments`.
       operationId: previewAppointment
@@ -12420,7 +12522,8 @@ paths:
                 $ref: "#/components/schemas/AppointmentPreviewResponse"
         "422":
           description: "`BIZ-010` the slot belongs to another doctor, is closed or\
-            \ past, or the session type does not fit the slot."
+            \ past, or the session type does not fit the slot. `VAL-010` the doctor\
+            \ has no fee configured for the selected session type."
           content:
             '*/*':
               schema:
@@ -13989,10 +14092,13 @@ paths:
       description: |
         Moves the appointment to another slot: the old row becomes `CANCELLED` with the
         reason `RESCHEDULED` and a new appointment is created with `rescheduledFromId`
-        pointing at it, the assessment link and flags inherited, and appointment
-        reminders re-created for the new time.
+        pointing at it, the assessment link and flags inherited, the doctor's current
+        fee snapshotted as the new `priceAmount`/`priceCurrency`, and appointment
+        reminders re-created for the new time. A session type without a configured fee
+        is rejected with `422 VAL-010` before the old appointment is changed.
 
-        Patient or doctor of the appointment; the same slot rules as booking apply.
+        Patient or doctor of the appointment; the same slot rules as booking apply. The
+        client never sends a price.
       operationId: rescheduleAppointment
       parameters:
       - name: id
@@ -14030,6 +14136,7 @@ paths:
                 $ref: "#/components/schemas/AppointmentResponse"
         "422":
           description: "`BIZ-010` the slot is closed, past or of an incompatible session\
+            \ type. `VAL-010` the doctor has no fee configured for the selected session\
             \ type."
           content:
             '*/*':
@@ -17376,7 +17483,9 @@ paths:
       summary: Read a doctor's public profile
       description: |
         The public surface of one VERIFIED doctor: specialty, bio, clinic address,
-        rating and whether bookings are accepted. A `PENDING` or `REJECTED` doctor is
+        rating, whether bookings are accepted and the public consultation fees
+        (`inPersonFee`, `virtualFee`, `currency`). Only fee amounts are exposed; no
+        commission or settlement data is returned. A `PENDING` or `REJECTED` doctor is
         reported as not found, so the verification queue is not enumerable.
 
         Public: no access token required.
@@ -22619,6 +22728,18 @@ components:
           format: date-time
           description: Moment the appointment was created.
           example: 2026-11-09T12:20:00Z
+        priceAmount:
+          type: number
+          description: "Price snapshot captured at booking time in whole Toman (IRT);\
+            \ null only for legacy appointments booked before pricing snapshots."
+          nullable: true
+          example: 400000
+        priceCurrency:
+          type: string
+          description: "Currency of the price snapshot; always `IRT` (Toman); null\
+            \ only for legacy appointments."
+          nullable: true
+          example: IRT
       required:
       - assessmentShared
       - createdAt
@@ -22829,11 +22950,21 @@ components:
           items:
             type: integer
             format: int64
+        priceAmount:
+          type: number
+          description: Price snapshot captured at booking time in whole Toman (IRT).
+          example: 400000
+        priceCurrency:
+          type: string
+          description: "Currency of the price snapshot; always `IRT` (Toman)."
+          example: IRT
       required:
       - assessmentShared
       - doctor
       - endAt
       - id
+      - priceAmount
+      - priceCurrency
       - reminderIds
       - sessionType
       - startAt
@@ -23637,10 +23768,20 @@ components:
           description: "Lead time of the appointment reminder, in minutes before the\
             \ appointment."
           example: 60
+        priceAmount:
+          type: number
+          description: Consultation fee snapshot for this booking in whole Toman (IRT).
+          example: 400000
+        priceCurrency:
+          type: string
+          description: "Currency of the price snapshot; always `IRT` (Toman)."
+          example: IRT
       required:
       - assessmentShared
       - attendance
       - doctor
+      - priceAmount
+      - priceCurrency
       - reminderLeadTimeMinutes
       - sessionType
       - slot
@@ -23951,6 +24092,18 @@ components:
           format: date-time
           description: "End of the appointment (ISO-8601, UTC)."
           example: 2026-11-12T08:30:00Z
+        priceAmount:
+          type: number
+          description: "Price snapshot captured at booking time in whole Toman (IRT);\
+            \ null only for legacy appointments booked before pricing snapshots."
+          nullable: true
+          example: 400000
+        priceCurrency:
+          type: string
+          description: "Currency of the price snapshot; always `IRT` (Toman); null\
+            \ only for legacy appointments."
+          nullable: true
+          example: IRT
       required:
       - doctor
       - endAt
@@ -24304,11 +24457,89 @@ components:
         address:
           $ref: "#/components/schemas/AddressResponse"
           description: Structured clinic address used by the location filters.
+        inPersonFee:
+          type: number
+          description: "In-person consultation fee in whole Toman (IRT); null when\
+            \ not set and in-person bookings are disabled."
+          nullable: true
+          example: 500000
+        virtualFee:
+          type: number
+          description: "Virtual consultation fee in whole Toman (IRT); null when not\
+            \ set and virtual bookings are disabled."
+          nullable: true
+          example: 400000
+        currency:
+          type: string
+          description: "Currency of the consultation fees; always `IRT` (Toman)."
+          example: IRT
       required:
+      - currency
       - id
       - isAcceptingBookings
       - name
       - specialty
+    DoctorPricingRequest:
+      type: object
+      description: "Doctor's Toman consultation prices by session type. The server\
+        \ validates each non-null fee in the service against the configurable\
+        \ `hamyar.pricing.min-fee-toman` (default 10000) and `hamyar.pricing.max-fee-toman`\
+        \ (default 10000000) limits, so the bounds and the Persian field errors stay\
+        \ consistent."
+      properties:
+        inPersonFee:
+          type: number
+          description: "In-person fee in whole Toman; null disables booking this\
+            \ session type. Zero, negative, fractional and out-of-range values are\
+            \ rejected with `422 VAL-010`."
+          nullable: true
+          example: 500000
+        virtualFee:
+          type: number
+          description: "Virtual fee in whole Toman; null disables booking this session\
+            \ type. Zero, negative, fractional and out-of-range values are rejected\
+            \ with `422 VAL-010`."
+          nullable: true
+          example: 400000
+    DoctorPricingResponse:
+      type: object
+      description: "Doctor's configured consultation prices and accepted limits. Amounts\
+        \ are whole Toman (IRT), not bank settlement amounts."
+      properties:
+        doctorId:
+          type: integer
+          format: int64
+          description: Doctor id.
+          example: 12
+        inPersonFee:
+          type: number
+          description: "In-person consultation fee; null means in-person bookings\
+            \ are disabled."
+          nullable: true
+          example: 500000
+        virtualFee:
+          type: number
+          description: "Virtual consultation fee; null means virtual bookings are\
+            \ disabled."
+          nullable: true
+          example: 400000
+        currency:
+          type: string
+          description: "Currency of the fees; always `IRT` (Toman)."
+          example: IRT
+        minFee:
+          type: number
+          description: Minimum accepted fee in whole Toman from the server configuration.
+          example: 10000
+        maxFee:
+          type: number
+          description: Maximum accepted fee in whole Toman from the server configuration.
+          example: 10000000
+      required:
+      - currency
+      - doctorId
+      - maxFee
+      - minFee
     PageResponseDoctorProfileResponse:
       type: object
       properties:

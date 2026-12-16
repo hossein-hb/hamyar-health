@@ -33,7 +33,7 @@
 | `AuthController` | `/auth` | ۱۰ | Authentication |
 | `UserController` | `/users/me` | ۷ | Account |
 | `SpecialtyController` | `/specialties` | ۱ | Specialties |
-| `DoctorController` | `/doctors` | ۶ | Doctors |
+| `DoctorController` | `/doctors` | ۸ | Doctors |
 | `AvailabilitySlotController` | `/doctors` | ۷ | Doctor Availability |
 | `AppointmentController` | `/appointments` | ۸ | Appointments |
 | `SessionController` | `/appointments` | ۲ | Appointment Sessions |
@@ -103,9 +103,11 @@
 | `GET /specialties` | انتخابگر تخصص به ترتیب الفبا | عمومی | — | `List<SpecialtyResponse>` | ۲۰۰ | — |
 | `GET /doctors` | جست‌وجوی پزشکان `VERIFIED` | عمومی | `DoctorSearchParams` (`specialtyId`، `sessionType`، `name`، `date`، `provinceId`، `cityId`، `district`) + pageable | `PageResponse<DoctorProfileResponse>` | ۲۰۰ | ۴۲۲ در bind نامعتبر |
 | `GET /doctors/nearby` | پزشکان `VERIFIED` با اسلات حضوری باز در یک شعاع | عمومی | `DoctorNearbyParams` (`lat`، `lng`، `radiusKm` پیش‌فرض ۱۰، حداکثر ۱۰۰) | `List<DoctorProfileResponse>` | ۲۰۰ | ۴۲۲ `BIZ-010` مختصات/شعاع نامعتبر |
-| `GET /doctors/{id}` | پروفایل عمومی پزشک `VERIFIED` | عمومی | path `id` | `DoctorProfileResponse` | ۲۰۰ | ۴۰۴ `RES-001` |
+| `GET /doctors/{id}` | پروفایل عمومی پزشک `VERIFIED` همراه تعرفه‌های عمومی (`inPersonFee`، `virtualFee`، `currency`) | عمومی | path `id` | `DoctorProfileResponse` | ۲۰۰ | ۴۰۴ `RES-001` |
 | `GET /doctors/me/profile` | پروفایل خود شامل وضعیت تأیید، ایمیل، شماره نظام | `ROLE_DOCTOR` | — | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001` |
 | `PUT /doctors/me/profile` | به‌روزرسانی تخصص، بیو، آدرس، مختصات، پذیرش نوبت | `ROLE_DOCTOR` | `UpdateDoctorProfileRequest` | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۴ تخصص، ۴۲۲ قواعد آدرس |
+| `GET /doctors/me/pricing` | تعرفهٔ خود به تومان صحیح همراه `minFee` و `maxFee` قابل تنظیم | `ROLE_DOCTOR` | — | `DoctorPricingResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001` |
+| `PUT /doctors/me/pricing` | ذخیرهٔ تعرفه‌ها؛ `null` نوع جلسه را غیرقابل‌رزرو می‌کند؛ تغییر تعرفه در `audit_logs` با مقدار قبلی/جدید ثبت می‌شود | `ROLE_DOCTOR` | `DoctorPricingRequest{inPersonFee,virtualFee}` | `DoctorPricingResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001`، ۴۲۲ `VAL-010` غیرصحیح/خارج از محدوده |
 | `GET /doctors/me/appointments` | برنامهٔ خود پزشک | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
 | `GET /doctors/{id}/slots` | اسلات‌ها با وضعیت `AVAILABLE`/`BOOKED`/`UNAVAILABLE`/`PAST`، بدون آدرس جلسه و بدون داده بیمار | عمومی | `SlotQueryParams` (`from`، `to`، `sessionType`) + `includeUnavailable` | `List<SlotResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
 | `GET /doctors/{id}/next-available` | زودترین اسلات باز یک نوع | عمومی | `sessionType` اختیاری | `SlotResponse` | ۲۰۰ | **۲۰۴ وقتی وجود ندارد**، ۴۰۴ |
@@ -124,11 +126,11 @@
 
 | متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
 |---|---|---|---|---|---|---|
-| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار |
-| `POST /appointments` | رزرو اسلات | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران |
+| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی همراه `priceAmount`/`priceCurrency` | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار، ۴۲۲ `VAL-010` فقدان تعرفه |
+| `POST /appointments` | رزرو اسلات و ثبت snapshot قیمت | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
 | `GET /appointments` | نوبت‌های خود | هر نقش | `status` تکرارشدنی، `from`، `to`، pageable (پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۱ |
 | `GET /appointments/{id}` | جزئیات برای طرفین | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
-| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004`، ۴۲۲ |
+| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) و snapshot تعرفهٔ فعلی روی نوبت جدید | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004`، ۴۲۲ `BIZ-010`/`VAL-010` فقدان تعرفه |
 | `PATCH /appointments/{id}/cancel` | لغو تا وقتی فعال و پیش از شروع | فقط طرفین | `CancelAppointmentRequest` اختیاری | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
 | `PATCH /appointments/{id}/complete` | بستن ویزیت توسط پزشک | `ROLE_DOCTOR` + مالک | — | `AppointmentResponse` (نمای پزشک) | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نه `CONFIRMED`، ۴۲۲ هنوز شروع نشده |
 | `PUT /appointments/{id}/share-summary` | بیمار ارزیابی را وصل/قطع می‌کند | `ROLE_PATIENT` + مالک | `ShareSummaryRequest` | `AppointmentResponse` (نمای بیمار) | ۲۰۰ | ۴۰۴، ۴۲۲ `BIZ-010` ارزیابی متعلق به خودش نیست |

@@ -95,6 +95,8 @@ sequenceDiagram
 | `hamyar.cors.allowed-origin` | `http://localhost:5173` **سپس** `${HAMYAR_CORS_ALLOWED_ORIGIN}` | مقدار مؤثر: متغیر محیطی، **بدون پیش‌فرض** |
 | `hamyar.cors.allow-credentials` | `true` | `SecurityConfig` در برابر `*` همراه credentials خطا می‌دهد |
 | `hamyar.time-zone` | `Asia/Tehran` | bean `ZoneId`؛ روزهای تقویمی، تولید اسلات |
+| `hamyar.pricing.min-fee-toman` | `10000` | حداقل تعرفهٔ پزشک به تومان صحیح؛ از طریق `PricingProperties` خوانده می‌شود و در `DoctorPricingResponse.minFee` برمی‌گردد |
+| `hamyar.pricing.max-fee-toman` | `10000000` | حداکثر تعرفهٔ پزشک به تومان صحیح؛ از طریق `PricingProperties` خوانده می‌شود و در `DoctorPricingResponse.maxFee` برمی‌گردد |
 | `spring.data.redis.host/port/password/database` | `${REDIS_*}` | بدون پیش‌فرض |
 | `spring.jpa.show-sql` | فقط `dev=true`؛ `prod=false` | در تنظیمات مشترک خاموش است |
 | `hamyar.auth.cookie-secure` / `cookie-same-site` | `dev=false/Lax`؛ `prod=true/Lax` | کوکی‌های نشست در همهٔ محیط‌ها `HttpOnly` هستند |
