@@ -81,6 +81,7 @@ public class AppointmentService {
                     AppointmentStatus.PENDING_PAYMENT);
 
     private static final String RESCHEDULED_REASON = "RESCHEDULED";
+    private static final String PAYMENT_EXPIRED_MESSAGE = "مهلت پرداخت این نوبت تمام شده است";
 
     private final AppointmentRepository appointmentRepository;
     private final AvailabilitySlotRepository slotRepository;
@@ -143,6 +144,22 @@ public class AppointmentService {
     }
 
     /**
+     * Moves a due {@code PENDING_PAYMENT} appointment to {@code EXPIRED}. It does nothing while the
+     * payment window is open or for any other status, and repeating it is harmless.
+     */
+    @Transactional
+    public boolean expireIfDue(Appointment appointment, Instant now) {
+        if (appointment == null || appointment.getStatus() != AppointmentStatus.PENDING_PAYMENT
+                || appointment.getPaymentExpiresAt() == null || now == null
+                || now.isBefore(appointment.getPaymentExpiresAt())) {
+            return false;
+        }
+        appointment.expire();
+        appointmentRepository.saveAndFlush(appointment);
+        return true;
+    }
+
+    /**
      * Sprint 3: POST /appointments - books the slot as {@code PENDING_PAYMENT} with a payment
      * deadline. Virtual session, reminder and booking notifications are deferred to
      * {@link #finalizeConfirmation(Appointment)} after payment.
@@ -156,6 +173,10 @@ public class AppointmentService {
         ConsultationType sessionType = resolveType(slot, request.sessionType());
 
         Instant now = clock.instant();
+        // Expire due holds before the slot and patient checks; the slot row lock keeps this order
+        // compatible with concurrent bookings of the same slot.
+        appointmentRepository.expireDueForSlot(slot.getId(), now);
+        appointmentRepository.expireDueForPatient(patient.getId(), now);
         requireBookable(slot, now);
         BigDecimal price = requireFee(doctor, sessionType);
         if (appointmentRepository.existsPatientOverlap(patient.getId(), ACTIVE_STATUSES,
@@ -189,45 +210,58 @@ public class AppointmentService {
     }
 
     /** Sprint 3: GET /appointments - the caller's own appointments. */
+    @Transactional
     public PageResponse<AppointmentSummaryResponse> listOwn(Long userId,
                                                             Collection<AppointmentStatus> statuses,
                                                             Instant from, Instant to,
                                                             Pageable pageable) {
+        appointmentRepository.expireDueForPatient(userId, clock.instant());
         Page<Appointment> page = appointmentRepository.findAll(
                 AppointmentSpecifications.ownedBy(userId, statuses, from, to), pageable);
         return PageMapper.toPageResponse(page, appointment -> appointmentMapper.toSummary(appointment, false));
     }
 
     /** Sprint 3: GET /doctors/me/appointments - the doctor's schedule. */
+    @Transactional
     public PageResponse<AppointmentSummaryResponse> listForDoctor(Long userId, AppointmentStatus status,
                                                                   ConsultationType sessionType,
                                                                   LocalDate date, Pageable pageable) {
         Doctor doctor = requireDoctorProfile(userId);
+        Long doctorId = doctor.getId();
+        appointmentRepository.expireDueForDoctor(doctorId, clock.instant());
         Instant dayStart = date == null ? null : date.atStartOfDay(zone).toInstant();
         Instant dayEnd = date == null ? null : date.plusDays(1).atStartOfDay(zone).toInstant();
         Page<Appointment> page = appointmentRepository.findAll(
-                AppointmentSpecifications.heldByDoctor(doctor.getId(), status, sessionType, dayStart,
+                AppointmentSpecifications.heldByDoctor(doctorId, status, sessionType, dayStart,
                         dayEnd), pageable);
         return PageMapper.toPageResponse(page, appointment -> appointmentMapper.toSummary(appointment, true));
     }
 
     /** Sprint 3: GET /appointments/{id} - details for one of the two parties. */
+    @Transactional
     public AppointmentResponse get(Long userId, Long appointmentId) {
-        return view(requireParty(appointmentId, userId), userId);
+        Appointment appointment = requireParty(appointmentId, userId);
+        expireIfDue(appointment, clock.instant());
+        return view(appointment, userId);
     }
 
     /**
      * Sprint 3: PATCH /appointments/{id}/reschedule - the old appointment is cancelled with the
      * {@code RESCHEDULED} reason and a replacement is booked on the new slot (ERD D7).
      */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public AppointmentResponse reschedule(Long userId, Long appointmentId,
                                           RescheduleAppointmentRequest request) {
         Appointment previous = appointmentRepository.findByIdForPartyForUpdate(appointmentId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
         Instant now = clock.instant();
+        expireIfDue(previous, now);
+        if (previous.getStatus() == AppointmentStatus.EXPIRED) {
+            throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+        }
         requireReschedulable(previous, now);
         cancellationFinancialService.assertReschedulable(previous);
+        Long patientId = previous.getPatient().getId();
 
         AvailabilitySlot slot = slotRepository.findByIdForUpdate(request.slotId())
                 .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
@@ -237,9 +271,11 @@ public class AppointmentService {
         ConsultationType requested = request.sessionType() == null
                 ? previous.getSessionType() : request.sessionType();
         ConsultationType sessionType = resolveType(slot, requested);
+        appointmentRepository.expireDueForSlot(slot.getId(), now);
+        appointmentRepository.expireDueForPatient(patientId, now);
         requireBookable(slot, now);
         BigDecimal price = requireFee(slot.getDoctor(), sessionType);
-        if (appointmentRepository.existsPatientOverlap(previous.getPatient().getId(),
+        if (appointmentRepository.existsPatientOverlap(patientId,
                 ACTIVE_STATUSES, slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
         }
@@ -247,7 +283,7 @@ public class AppointmentService {
         User actor = requireUser(userId);
         appointmentMapper.applyCancellation(previous, new CancelAppointmentRequest(RESCHEDULED_REASON),
                 actor, now);
-        appointmentRepository.save(previous);
+        previous = appointmentRepository.save(previous);
         reminderService.cancelAppointmentReminders(previous);
         sessionService.end(previous, VirtualSessionStatus.CANCELLED);
         releaseGeneratedRoom(previous);
@@ -265,7 +301,7 @@ public class AppointmentService {
     }
 
     /** Sprint 3: PATCH /appointments/{id}/cancel - allowed while active and before the start. */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public AppointmentResponse cancel(Long userId, Long appointmentId,
                                       CancelAppointmentRequest request) {
         User actor = requireUser(userId);
@@ -283,6 +319,20 @@ public class AppointmentService {
             throw new ResourceNotFoundException("نوبت یافت نشد");
         }
         Instant now = clock.instant();
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            if (!appointment.getStartAt().isAfter(now)) {
+                throw ConflictException.invalidState("این نوبت قابل لغو نیست");
+            }
+            expireIfDue(appointment, now);
+            if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+                throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+            }
+            appointment.cancelFromPendingPayment(now, actor,
+                    request == null ? null : request.reason());
+            appointmentRepository.save(appointment);
+            auditService.recordActor(userId);
+            return view(appointment, userId);
+        }
         if (!ACTIVE_STATUSES.contains(appointment.getStatus())
                 || !appointment.getStartAt().isAfter(now)) {
             throw ConflictException.invalidState("این نوبت قابل لغو نیست");
@@ -345,7 +395,7 @@ public class AppointmentService {
     }
 
     /** ADMIN-triggered platform cancellation; the payment refund is full and has no penalty. */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public AppointmentResponse cancelByAdmin(Long adminId, Long appointmentId, String reason) {
         User admin = requireUser(adminId);
         if (admin.getRole() == null || admin.getRole().getName()
@@ -355,6 +405,19 @@ public class AppointmentService {
         Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
         Instant now = clock.instant();
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            if (!appointment.getStartAt().isAfter(now)) {
+                throw ConflictException.invalidState("این نوبت قابل لغو نیست");
+            }
+            expireIfDue(appointment, now);
+            if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+                throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+            }
+            appointment.cancelFromPendingPayment(now, admin, reason);
+            appointmentRepository.save(appointment);
+            auditService.recordActor(adminId);
+            return view(appointment, adminId);
+        }
         if (!ACTIVE_STATUSES.contains(appointment.getStatus())
                 || !appointment.getStartAt().isAfter(now)) {
             throw ConflictException.invalidState("این نوبت قابل لغو نیست");
@@ -371,7 +434,7 @@ public class AppointmentService {
     }
 
     /** ADMIN approves an emergency waiver for a doctor cancellation; patient refund is unaffected. */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public AppointmentResponse cancelWithEmergencyExemption(Long adminId, Long appointmentId, String reason) {
         User admin = requireUser(adminId);
         if (admin.getRole() == null || admin.getRole().getName()
@@ -381,6 +444,20 @@ public class AppointmentService {
         Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
         Instant now = clock.instant();
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            if (!appointment.getStartAt().isAfter(now)) {
+                throw ConflictException.invalidState("این نوبت قابل لغو نیست");
+            }
+            expireIfDue(appointment, now);
+            if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+                throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+            }
+            User doctorUser = appointment.getDoctor().getUser();
+            appointment.cancelFromPendingPayment(now, doctorUser, reason);
+            appointmentRepository.save(appointment);
+            auditService.recordActor(adminId);
+            return view(appointment, adminId);
+        }
         if (!ACTIVE_STATUSES.contains(appointment.getStatus()) || !appointment.getStartAt().isAfter(now)) {
             throw ConflictException.invalidState("این نوبت قابل لغو نیست");
         }
@@ -454,7 +531,7 @@ public class AppointmentService {
         if (!slot.getStartAt().isAfter(now)) {
             throw new BusinessRuleViolationException("زمان این بازه گذشته است");
         }
-        if (appointmentRepository.existsBySlotIdAndStatusIn(slot.getId(), ACTIVE_STATUSES)) {
+        if (appointmentRepository.existsActiveBySlotIdAt(slot.getId(), ACTIVE_STATUSES, now)) {
             throw ConflictException.slotTaken();
         }
     }

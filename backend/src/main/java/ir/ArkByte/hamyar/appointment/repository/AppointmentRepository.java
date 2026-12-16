@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.query.Param;
@@ -79,10 +80,69 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     boolean existsBySlotId(Long slotId);
 
     /**
-     * API 3.5.2 / 3.6.4: the slot is taken when a non-cancelled appointment references it
-     * ({@code 409 BIZ-002}, backed by {@code uq_appt_active_slot}).
+     * API 3.5.2 / 3.6.4: the slot is taken when an active appointment references it
+     * ({@code 409 BIZ-002}, backed by {@code uq_appt_active_slot}). A {@code PENDING_PAYMENT} hold
+     * only keeps the slot busy while its payment deadline is still in the future.
      */
-    boolean existsBySlotIdAndStatusIn(Long slotId, Collection<AppointmentStatus> statuses);
+    @Query("""
+            select case when count(a) > 0 then true else false end
+              from Appointment a
+             where a.slot.id = :slotId
+               and a.status in :statuses
+               and (a.status <> ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+                    or a.paymentExpiresAt > :now)
+            """)
+    boolean existsActiveBySlotIdAt(@Param("slotId") Long slotId,
+                                   @Param("statuses") Collection<AppointmentStatus> statuses,
+                                   @Param("now") Instant now);
+
+    /** Bulk lazy expiry of one slot's due unpaid holds; idempotent and safe under concurrency. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Appointment a
+               set a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                   a.updatedAt = :now,
+                   a.version = a.version + 1
+             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+               and a.paymentExpiresAt <= :now
+               and a.slot.id = :slotId
+            """)
+    int expireDueForSlot(@Param("slotId") Long slotId, @Param("now") Instant now);
+
+    /** Bulk lazy expiry of one patient's due unpaid holds; idempotent and safe under concurrency. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Appointment a
+               set a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                   a.updatedAt = :now,
+                   a.version = a.version + 1
+             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+               and a.paymentExpiresAt <= :now
+               and a.patient.id = :patientId
+            """)
+    int expireDueForPatient(@Param("patientId") Long patientId, @Param("now") Instant now);
+
+    /** Bulk lazy expiry of one doctor's due unpaid holds; idempotent and safe under concurrency. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Appointment a
+               set a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                   a.updatedAt = :now,
+                   a.version = a.version + 1
+             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+               and a.paymentExpiresAt <= :now
+               and a.doctor.id = :doctorId
+            """)
+    int expireDueForDoctor(@Param("doctorId") Long doctorId, @Param("now") Instant now);
+
+    /** Removes expired unpaid holds of a slot so the doctor can delete a slot they no longer hold. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            delete from Appointment a
+             where a.slot.id = :slotId
+               and a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED
+            """)
+    int deleteExpiredForSlot(@Param("slotId") Long slotId);
 
     /**
      * API 3.5.2: the patient must not already hold another overlapping booking, even with a

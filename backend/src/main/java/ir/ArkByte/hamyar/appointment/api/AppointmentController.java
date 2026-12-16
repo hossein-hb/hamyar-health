@@ -71,6 +71,7 @@ public class AppointmentController {
                     number of minutes the patient has to pay after booking.
 
                     Any authenticated role. Booking rules are those of `POST /appointments`.
+                    A due `PENDING_PAYMENT` hold does not count as occupying the slot.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The booking summary."),
@@ -95,7 +96,9 @@ public class AppointmentController {
                     `reminderIds` is empty; the virtual session, appointment reminders and
                     `APPOINTMENT_BOOKED` notifications are deferred until payment confirmation,
                     whose payment flow is still being implemented. The slot is held while the
-                    appointment is `PENDING_PAYMENT`.
+                    appointment is `PENDING_PAYMENT`. A due `PENDING_PAYMENT` hold on the slot or
+                    the patient is expired lazily to `EXPIRED` before the checks, releasing its
+                    slot even without a scheduler; an open hold still answers `409 BIZ-002`.
 
                     Any authenticated role. `assessmentId` must be the caller's own; sharing a
                     summary without an assessment is rejected.
@@ -127,9 +130,10 @@ public class AppointmentController {
     @Operation(operationId = "listOwnAppointments", summary = "List the own appointments",
             description = """
                     The caller's appointments, newest slot first by default. `status` may be
-                    repeated to filter on several states at once. The documented recipes are
-                    `?status=CONFIRMED&from=<now>` for upcoming visits and
-                    `?status=COMPLETED&status=CANCELLED&to=<now>` for the history.
+                    repeated to filter on several states at once. Due `PENDING_PAYMENT` holds of
+                    the caller are lazily expired to `EXPIRED` before the page is read. The
+                    documented recipes are `?status=CONFIRMED&from=<now>` for upcoming visits
+                    and `?status=COMPLETED&status=CANCELLED&to=<now>` for the history.
 
                     Any authenticated role; a doctor sees the appointments they hold.
                     """)
@@ -157,7 +161,8 @@ public class AppointmentController {
             description = """
                     The details of one appointment for its patient or its doctor. The clinic
                     address and the join URL are deliberately absent here: they come only from
-                    `GET /appointments/{id}/session`, inside the availability window.
+                    `GET /appointments/{id}/session`, inside the availability window. A due
+                    `PENDING_PAYMENT` hold is lazily expired to `EXPIRED` before the response.
 
                     A patient who is not part of the appointment receives `404 RES-001`.
                     """)
@@ -180,7 +185,10 @@ public class AppointmentController {
                     reason `RESCHEDULED` and a new appointment is created with `rescheduledFromId`
                     pointing at it, the assessment link and flags inherited, and appointment
                     reminders re-created for the new time. A `PENDING_PAYMENT` appointment cannot be
-                    rescheduled: cancel it and book again. The replacement appointment is created
+                    rescheduled: cancel it and book again. A due `PENDING_PAYMENT` hold is first
+                    moved to `EXPIRED` and then rejected with `409 BIZ-004` and the message
+                    `مهلت پرداخت این نوبت تمام شده است`; an `EXPIRED` appointment is rejected
+                    with `409 BIZ-004` too. The replacement appointment is created
                     `CONFIRMED` and keeps the existing reschedule session/reminder behavior. The
                     response is the new appointment and does not contain a financial refund
                     calculation. If financial history is needed, inspect the related payment with
@@ -210,8 +218,13 @@ public class AppointmentController {
             description = """
                     Cancels an appointment that is still `PENDING`, `CONFIRMED` or
                     `PENDING_PAYMENT` and starts in the future: it records `cancelledAt`, the
-                    canceller and the optional reason, then
-                    cancels the appointment's reminders and its virtual session and notifies both
+                    canceller and the optional reason. Cancelling an unpaid `PENDING_PAYMENT`
+                    hold is free of any penalty and creates no cancellation, refund or ledger
+                    record, sends no `APPOINTMENT_CANCELLED` notification and releases its slot.
+                    If its payment deadline passed, the hold is first moved to `EXPIRED` and the
+                    call fails with `409 BIZ-004` and the message
+                    `مهلت پرداخت این نوبت تمام شده است`. For other cancellable states it cancels
+                    the appointment's reminders and its virtual session and notifies both
                     parties. The body is optional. The response contains appointment state only; it
                     does not include a financial refund calculation. After cancellation, read the
                     appointment state, locate its payment through the existing payment API (for

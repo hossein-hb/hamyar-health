@@ -208,6 +208,7 @@ public class AvailabilitySlotService {
     /** Sprint 3: GET /doctors/me/slots - own slots, with the meeting URL and booking state. */
     public List<DoctorSlotResponse> listOwnSlots(Long userId, SlotQueryParams params, boolean onlyOpen) {
         Doctor doctor = requireDoctor(userId);
+        Instant now = clock.instant();
         Instant from = params == null || params.from() == null
                 ? null : params.from().atStartOfDay(zone).toInstant();
         Instant to = params == null || params.to() == null
@@ -216,7 +217,7 @@ public class AvailabilitySlotService {
         return slotRepository.findAll(AvailabilitySlotSpecifications.ownedBy(doctor.getId(), from, to,
                         onlyOpen), Sort.by("startAt").ascending()).stream()
                 .map(slot -> {
-                    boolean free = isFree(slot.getId());
+                    boolean free = isFree(slot.getId(), now);
                     return doctorMapper.toDoctorSlotResponse(slot, free, null);
                 })
                 .toList();
@@ -229,10 +230,11 @@ public class AvailabilitySlotService {
     public Optional<SlotResponse> nextAvailable(Long doctorId, ir.ArkByte.hamyar.appointment.domain.ConsultationType sessionType) {
         doctorRepository.findByIdAndVerificationStatus(doctorId, DoctorVerificationStatus.VERIFIED)
                 .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
-        List<AvailabilitySlot> candidates = slotRepository.findNextOpen(doctorId, clock.instant(),
+        Instant now = clock.instant();
+        List<AvailabilitySlot> candidates = slotRepository.findNextOpen(doctorId, now,
                 SlotTypes.serving(sessionType), PageRequest.of(0, FREE_CANDIDATE_PAGE));
         return candidates.stream()
-                .filter(slot -> isFree(slot.getId()))
+                .filter(slot -> isFree(slot.getId(), now))
                 .findFirst()
                 .map(slot -> doctorMapper.toSlotResponse(slot, SlotStatus.AVAILABLE));
     }
@@ -240,6 +242,9 @@ public class AvailabilitySlotService {
     /** Sprint 3: PUT /doctors/me/slots/{slotId} - partial edit of an own slot. */
     @Transactional
     public DoctorSlotResponse update(Long userId, Long slotId, UpdateSlotRequest request) {
+        Instant now = clock.instant();
+        // Release a due unpaid hold first so an expired deadline never locks the slot forever.
+        appointmentRepository.expireDueForSlot(slotId, now);
         AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
 
@@ -251,7 +256,7 @@ public class AvailabilitySlotService {
             throw new BusinessRuleViolationException("پایان بازه باید بعد از شروع آن باشد");
         }
 
-        boolean active = isActive(slotId);
+        boolean active = isActive(slotId, now);
         boolean structuralChange = !startAt.equals(slot.getStartAt())
                 || !endAt.equals(slot.getEndAt())
                 || sessionType != slot.getSessionType();
@@ -260,7 +265,7 @@ public class AvailabilitySlotService {
                     "این بازه نوبت فعال دارد؛ زمان و نوع جلسه قابل تغییر نیست");
         }
         if (!active && (request.startAt() != null || request.endAt() != null)
-                && !startAt.isAfter(clock.instant())) {
+                && !startAt.isAfter(now)) {
             throw new BusinessRuleViolationException("زمان شروع بازه باید در آینده باشد");
         }
         boolean willBeOpen = request.isOpen() == null ? slot.isOpen() : request.isOpen();
@@ -276,9 +281,15 @@ public class AvailabilitySlotService {
     /** Sprint 3: DELETE /doctors/me/slots/{slotId} - a booked slot cannot be removed. */
     @Transactional
     public void delete(Long userId, Long slotId) {
+        Instant now = clock.instant();
+        appointmentRepository.expireDueForSlot(slotId, now);
         AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
-        if (appointmentRepository.existsBySlotId(slot.getId())) {
+        if (isActive(slotId, now)) {
+            throw ConflictException.invalidState("این بازه دارای نوبت است و قابل حذف نیست");
+        }
+        appointmentRepository.deleteExpiredForSlot(slotId);
+        if (appointmentRepository.existsBySlotId(slotId)) {
             throw ConflictException.invalidState("این بازه دارای نوبت است و قابل حذف نیست");
         }
         slotRepository.delete(slot);
@@ -299,8 +310,8 @@ public class AvailabilitySlotService {
         return doctor;
     }
 
-    private boolean isFree(Long slotId) {
-        return !isActive(slotId);
+    private boolean isFree(Long slotId, Instant now) {
+        return !isActive(slotId, now);
     }
 
     /**
@@ -312,14 +323,14 @@ public class AvailabilitySlotService {
         if (!slot.getStartAt().isAfter(now)) {
             return SlotStatus.PAST;
         }
-        if (isActive(slot.getId())) {
+        if (isActive(slot.getId(), now)) {
             return SlotStatus.BOOKED;
         }
         return slot.isOpen() ? SlotStatus.AVAILABLE : SlotStatus.UNAVAILABLE;
     }
 
-    private boolean isActive(Long slotId) {
-        return appointmentRepository.existsBySlotIdAndStatusIn(slotId, ACTIVE_STATUSES);
+    private boolean isActive(Long slotId, Instant now) {
+        return appointmentRepository.existsActiveBySlotIdAt(slotId, ACTIVE_STATUSES, now);
     }
 
     /**

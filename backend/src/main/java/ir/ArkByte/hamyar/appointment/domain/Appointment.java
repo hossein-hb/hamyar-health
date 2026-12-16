@@ -158,14 +158,16 @@ public class Appointment {
         this.status = AppointmentStatus.EXPIRED;
     }
 
-    /** Cancels an unpaid reservation from PENDING_PAYMENT. */
-    public void cancelFromPendingPayment(Instant now) {
+    /** Cancels an unpaid reservation from PENDING_PAYMENT, recording the actor and reason. */
+    public void cancelFromPendingPayment(Instant now, User cancelledBy, String reason) {
         requirePendingPayment();
         if (now == null) {
             throw new IllegalArgumentException("now is required");
         }
         this.status = AppointmentStatus.CANCELLED;
         this.cancelledAt = now;
+        this.cancelledBy = cancelledBy;
+        this.cancellationReason = reason;
     }
 
     /** Whether the appointment is still awaiting payment and its deadline has not been reached. */

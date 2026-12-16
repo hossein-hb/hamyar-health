@@ -277,9 +277,9 @@ public class DoctorService {
 
     /**
      * Earliest bookable window of each doctor, computed by the database in one query: open, in the
-     * future and without an active appointment (PENDING, CONFIRMED or PENDING_PAYMENT). A doctor
-     * with no such window is absent
-     * from the map, which the response reports as {@code firstAvailableSlot = null}.
+     * future and without an active appointment (PENDING, CONFIRMED or an unexpired PENDING_PAYMENT
+     * hold). A doctor with no such window is absent from the map, which the response reports as
+     * {@code firstAvailableSlot = null}.
      */
     private Map<Long, Instant> firstAvailableFor(List<Doctor> doctors) {
         if (doctors.isEmpty()) {

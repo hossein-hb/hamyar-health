@@ -82,7 +82,9 @@ public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySl
                and not exists (
                      select a.id from Appointment a
                       where a.slot = s
-                        and a.status in :activeStatuses)
+                        and a.status in :activeStatuses
+                        and (a.status <> ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+                             or a.paymentExpiresAt > :now))
              group by s.doctor.id
             """)
     List<FirstAvailableSlot> findFirstAvailableSlots(@Param("doctorIds") Collection<Long> doctorIds,

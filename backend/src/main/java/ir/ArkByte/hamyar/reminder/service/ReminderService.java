@@ -196,6 +196,12 @@ public class ReminderService {
             if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
                 throw new BusinessRuleViolationException("نوبت این یادآور لغو شده است");
             }
+            if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+                throw new BusinessRuleViolationException("نوبت این یادآور منقضی شده است");
+            }
+            if (!LIVE_APPOINTMENT_STATUSES.contains(appointment.getStatus())) {
+                throw new BusinessRuleViolationException("نوبت این یادآور فعال نیست");
+            }
             if (!appointment.getStartAt().isAfter(now)) {
                 throw new BusinessRuleViolationException("نوبت این یادآور شروع شده است");
             }

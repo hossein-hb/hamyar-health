@@ -133,7 +133,7 @@ public class BookingProposalService {
     }
 
     /** Sprint 3: PUT /voice-assistant/appointments/{proposalId} - refine doctor, slot and type. */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public BookingProposalResponse update(Long userId, Long proposalId,
                                           UpdateBookingProposalRequest request) {
         BookingProposal proposal = requireDraft(userId, proposalId);
@@ -151,10 +151,12 @@ public class BookingProposalService {
             if (!slot.getDoctor().getId().equals(doctor.getId())) {
                 throw new BusinessRuleViolationException("این بازه متعلق به پزشک انتخاب‌شده نیست");
             }
+            appointmentRepository.expireDueForSlot(slot.getId(), now);
+            appointmentRepository.expireDueForPatient(userId, now);
             if (!slot.isOpen() || !slot.getStartAt().isAfter(now)) {
                 throw new BusinessRuleViolationException("این بازه قابل رزرو نیست");
             }
-            if (appointmentRepository.existsBySlotIdAndStatusIn(slot.getId(), ACTIVE_STATUSES)) {
+            if (appointmentRepository.existsActiveBySlotIdAt(slot.getId(), ACTIVE_STATUSES, now)) {
                 throw ConflictException.slotTaken();
             }
             if (request.sessionType() != null
@@ -176,7 +178,7 @@ public class BookingProposalService {
      * appointment itself is {@code PENDING_PAYMENT}; its session, reminder and notification start
      * only after payment confirmation.
      */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public BookAppointmentResponse confirm(Long userId, Long proposalId,
                                            ConfirmBookingProposalRequest request) {
         BookingProposal proposal = requireDraft(userId, proposalId);
@@ -188,7 +190,10 @@ public class BookingProposalService {
         }
         ConsultationType sessionType = proposal.getSessionType() != null
                 ? proposal.getSessionType() : concreteTypeOf(slot);
-        if (appointmentRepository.existsBySlotIdAndStatusIn(slot.getId(), ACTIVE_STATUSES)) {
+        Instant now = clock.instant();
+        appointmentRepository.expireDueForSlot(slot.getId(), now);
+        appointmentRepository.expireDueForPatient(userId, now);
+        if (appointmentRepository.existsActiveBySlotIdAt(slot.getId(), ACTIVE_STATUSES, now)) {
             throw ConflictException.slotTaken();
         }
 
@@ -256,7 +261,7 @@ public class BookingProposalService {
                     AvailabilitySlotSpecifications.open(doctor.getId(), from, to, slotType, now),
                     Sort.by("startAt").ascending());
             for (AvailabilitySlot slot : slots) {
-                if (appointmentRepository.existsBySlotIdAndStatusIn(slot.getId(), ACTIVE_STATUSES)) {
+                if (appointmentRepository.existsActiveBySlotIdAt(slot.getId(), ACTIVE_STATUSES, now)) {
                     continue;
                 }
                 result.add(new Candidate(doctor, slot));
@@ -323,8 +328,8 @@ public class BookingProposalService {
                             SlotTypes.of(sessionType), now),
                     Sort.by("startAt").ascending());
             Optional<AvailabilitySlot> free = slots.stream()
-                    .filter(slot -> !appointmentRepository.existsBySlotIdAndStatusIn(slot.getId(),
-                            ACTIVE_STATUSES))
+                    .filter(slot -> !appointmentRepository.existsActiveBySlotIdAt(slot.getId(),
+                            ACTIVE_STATUSES, now))
                     .findFirst();
             if (free.isPresent()) {
                 AvailabilitySlot slot = free.get();
