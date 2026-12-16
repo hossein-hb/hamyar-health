@@ -167,8 +167,9 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
-        // No Max-Age on purpose: Spring Security clears this cookie on logout by re-saving it with
-        // an empty value, so an expiry here would leave a live, empty XSRF-TOKEN behind.
+        // Session cookie with no Max-Age on purpose: the stateless JWT flow keeps XSRF-TOKEN
+        // alive across login, refresh/reload and logout so each mutation can send the same
+        // double-submit pair; the server does not expire this cookie on logout.
         csrfTokenRepository.setCookieCustomizer(cookie -> cookie
                 .path("/")
                 .secure(secureCookies)
