@@ -14,5 +14,6 @@ public enum NotificationType {
     DOCTOR_REJECTED,
     TEST,
     OTP,
-    TICKET_UPDATED
+    TICKET_UPDATED,
+    APPOINTMENT_PAYMENT_EXPIRED
 }

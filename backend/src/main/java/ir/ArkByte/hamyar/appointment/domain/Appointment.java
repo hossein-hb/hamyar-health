@@ -77,6 +77,10 @@ public class Appointment {
     @Column(name = "payment_expires_at")
     private Instant paymentExpiresAt;
 
+    /** When the patient was told that this unpaid hold expired; null until the notification is sent. */
+    @Column(name = "payment_expiry_notified_at")
+    private Instant paymentExpiryNotifiedAt;
+
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(name = "session_type_code", nullable = false, length = 10)

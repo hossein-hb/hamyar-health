@@ -40,6 +40,7 @@ public final class EmailTemplates {
             case APPOINTMENT_BOOKED -> "نوبت جدید در همراه‌یار";
             case APPOINTMENT_RESCHEDULED -> "تغییر زمان نوبت در همراه‌یار";
             case APPOINTMENT_CANCELLED -> "لغو نوبت در همراه‌یار";
+            case APPOINTMENT_PAYMENT_EXPIRED -> "پایان مهلت پرداخت نوبت در همراه‌یار";
             default -> "اطلاع‌رسانی همراه‌یار";
         };
         String body = "سلام،\n\n"
@@ -62,6 +63,8 @@ public final class EmailTemplates {
             case APPOINTMENT_BOOKED -> "یک نوبت جدید" + moment + " برای شما ثبت شد.";
             case APPOINTMENT_RESCHEDULED -> "زمان یک نوبت" + moment + " تغییر کرد.";
             case APPOINTMENT_CANCELLED -> "یک نوبت لغو شد.";
+            case APPOINTMENT_PAYMENT_EXPIRED -> "مهلت پرداخت یک نوبت" + moment
+                    + " تمام شد و رزرو آن لغو شد.";
             default -> "یک به‌روزرسانی در همراه‌یار ثبت شد.";
         };
     }
