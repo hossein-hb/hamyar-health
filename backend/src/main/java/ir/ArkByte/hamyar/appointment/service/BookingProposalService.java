@@ -58,7 +58,8 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 public class BookingProposalService {
 
     private static final List<AppointmentStatus> ACTIVE_STATUSES =
-            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED,
+                    AppointmentStatus.PENDING_PAYMENT);
 
     private final BookingProposalRepository proposalRepository;
     private final AppointmentRepository appointmentRepository;

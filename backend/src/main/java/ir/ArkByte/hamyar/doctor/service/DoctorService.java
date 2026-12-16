@@ -52,7 +52,8 @@ public class DoctorService {
 
     /** A window is taken while one of these statuses holds it (same rule as the booking check). */
     private static final List<AppointmentStatus> ACTIVE_STATUSES =
-            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED,
+                    AppointmentStatus.PENDING_PAYMENT);
 
     private static final double EARTH_RADIUS_KM = 6371;
     static final int MAX_NEARBY_RESULTS = 50;
@@ -226,7 +227,8 @@ public class DoctorService {
 
     /**
      * Earliest bookable window of each doctor, computed by the database in one query: open, in the
-     * future and without a PENDING/CONFIRMED appointment. A doctor with no such window is absent
+     * future and without an active appointment (PENDING, CONFIRMED or PENDING_PAYMENT). A doctor
+     * with no such window is absent
      * from the map, which the response reports as {@code firstAvailableSlot = null}.
      */
     private Map<Long, Instant> firstAvailableFor(List<Doctor> doctors) {

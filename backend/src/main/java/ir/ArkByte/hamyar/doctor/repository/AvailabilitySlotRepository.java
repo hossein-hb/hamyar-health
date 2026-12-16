@@ -71,7 +71,7 @@ public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySl
     /**
      * API 3.4.2: earliest bookable window of every given doctor in one query, so the doctor list
      * does not run one query per row. "Bookable" is the same rule as {@code SlotStatus.AVAILABLE}:
-     * open, in the future and without a PENDING/CONFIRMED appointment.
+     * open, in the future and without an active appointment passed by the caller.
      */
     @Query("""
             select s.doctor.id as doctorId, min(s.startAt) as firstStart

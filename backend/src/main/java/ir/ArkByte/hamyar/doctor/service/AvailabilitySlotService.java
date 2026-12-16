@@ -50,9 +50,10 @@ import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 @Transactional(readOnly = true)
 public class AvailabilitySlotService {
 
-    /** Statuses that keep a slot busy: PENDING and CONFIRMED appointments are active bookings. */
+    /** Statuses that keep a slot busy: PENDING, CONFIRMED and PENDING_PAYMENT hold the window. */
     private static final List<AppointmentStatus> ACTIVE_STATUSES =
-            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED,
+                    AppointmentStatus.PENDING_PAYMENT);
 
     /** Default window of the public slot list when the caller sent no {@code to}. */
     private static final int DEFAULT_PUBLIC_WINDOW_DAYS = 14;

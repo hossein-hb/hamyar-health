@@ -73,8 +73,9 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 @Transactional(readOnly = true)
 public class AppointmentService {
 
-    private static List<AppointmentStatus> ACTIVE_STATUSES =
-            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+    private static final List<AppointmentStatus> ACTIVE_STATUSES =
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED,
+                    AppointmentStatus.PENDING_PAYMENT);
 
     private static final String RESCHEDULED_REASON = "RESCHEDULED";
 

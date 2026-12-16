@@ -14,7 +14,7 @@ public enum SlotStatus {
     /** Free, open and in the future: bookable right now. */
     AVAILABLE,
 
-    /** An active (PENDING or CONFIRMED) appointment holds the window. */
+    /** An active (PENDING, CONFIRMED or PENDING_PAYMENT) appointment holds the window. */
     BOOKED,
 
     /** The doctor closed the window, so it is outside the offered hours. */
