@@ -77,7 +77,7 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
     };
   }, []);
 
-  const loadData = useCallback(async (options: { silent?: boolean } = {}) => {
+  const loadData = useCallback(async (options: { silent?: boolean } = {}): Promise<boolean> => {
     if (!options.silent) {
       setLoading(true);
       setError('');
@@ -87,14 +87,16 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
         walletService.getWallet(),
         walletService.listTransactions({ page: 0, size: 20 })
       ]);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current) return false;
       setWallet(walletData);
       setTransactions(transactionPage?.content || []);
+      return true;
     } catch (err: unknown) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current) return false;
       if (!options.silent) {
         setError(extractErrorMessage(err, 'خطا در دریافت اطلاعات کیف پول.'));
       }
+      return false;
     } finally {
       if (!options.silent && mountedRef.current) setLoading(false);
     }
@@ -119,12 +121,15 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
     setToppingUp(true);
     try {
       const initiated = await walletService.topUp(validation.amount);
-      if (!initiated?.gatewayUrl) {
+      if (!initiated?.gatewayUrl || !initiated?.paymentId) {
         throw new Error('نشانی تکمیل شارژ از سرور دریافت نشد.');
       }
-      await walletService.completeTopUp(initiated.gatewayUrl);
-      await loadData({ silent: true });
+      await walletService.completeTopUp(initiated);
+      const refreshed = await loadData({ silent: true });
       if (!mountedRef.current) return;
+      if (!refreshed) {
+        throw new Error('اطلاعات کیف پول پس از شارژ به‌روزرسانی نشد. لطفاً دوباره تلاش کنید.');
+      }
       setTopUpSuccess('کیف پول با موفقیت شارژ شد.');
       setAmountInput('');
     } catch (err: unknown) {

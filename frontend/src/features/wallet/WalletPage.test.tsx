@@ -14,7 +14,7 @@ vi.mock('../../services/apiClient', () => {
       this.code = code;
     }
   }
-  return { apiRequest: vi.fn(), ApiError };
+  return { API_BASE_URL: '/api', apiRequest: vi.fn(), ApiError };
 });
 
 const mockedApiRequest = vi.mocked(apiRequest);
@@ -92,6 +92,15 @@ describe('WalletPage', () => {
           gatewayUrl: 'http://localhost:8080/payments/callback?paymentId=77&authority=a&success=true'
         } as never;
       }
+      if (url === '/payments/77') {
+        return {
+          id: 77,
+          status: 'APPROVED',
+          purpose: 'WALLET_TOP_UP',
+          amount: '300000.00',
+          currency: 'IRT'
+        } as never;
+      }
       return {} as never;
     });
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
@@ -115,6 +124,72 @@ describe('WalletPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('wallet-balance').textContent).toBe(formatToman(400000));
     });
+    expect(mockedApiRequest).toHaveBeenCalledWith('/payments/77');
+  });
+
+  it('does not show top-up success when the callback is acknowledged but the payment is not approved', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url === '/wallet') return { ...wallet, balance: '100000.00' } as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url === '/wallet/topup' && options?.method === 'POST') {
+        return {
+          paymentId: 78,
+          status: 'PENDING',
+          amount: '300000.00',
+          currency: 'IRT',
+          gatewayUrl: 'http://localhost:8080/payments/callback?paymentId=78&authority=a&success=true'
+        } as never;
+      }
+      if (url === '/payments/78') {
+        return { id: 78, status: 'PENDING', purpose: 'WALLET_TOP_UP' } as never;
+      }
+      return {} as never;
+    });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<WalletPage />);
+    await screen.findByTestId('wallet-balance');
+    fireEvent.change(screen.getByLabelText('مبلغ شارژ (تومان)'), { target: { value: '300000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'شارژ کیف پول' }));
+
+    expect(
+      await screen.findByText('شارژ کیف پول توسط سرور تأیید نشد. لطفاً وضعیت کیف پول را دوباره بررسی کنید.')
+    ).toBeDefined();
+    expect(screen.queryByText('کیف پول با موفقیت شارژ شد.')).toBeNull();
+    expect(screen.getByTestId('wallet-balance').textContent).toBe(formatToman(100000));
+  });
+
+  it('rejects a gateway URL on another host without sending credentials', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url === '/wallet') return { ...wallet, balance: '100000.00' } as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url === '/wallet/topup' && options?.method === 'POST') {
+        return {
+          paymentId: 79,
+          status: 'PENDING',
+          amount: '300000.00',
+          currency: 'IRT',
+          gatewayUrl: 'https://evil.example/payments/callback?paymentId=79&success=true'
+        } as never;
+      }
+      return {} as never;
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<WalletPage />);
+    await screen.findByTestId('wallet-balance');
+    fireEvent.change(screen.getByLabelText('مبلغ شارژ (تومان)'), { target: { value: '300000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'شارژ کیف پول' }));
+
+    expect(await screen.findByText('نشانی تکمیل شارژ با این سامانه سازگار نیست.')).toBeDefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText('کیف پول با موفقیت شارژ شد.')).toBeNull();
   });
 
   it('validates the top-up amount and does not submit an invalid value', async () => {
