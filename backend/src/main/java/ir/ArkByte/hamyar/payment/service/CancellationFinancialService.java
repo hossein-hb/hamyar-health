@@ -112,7 +112,7 @@ public class CancellationFinancialService {
                 .orElseGet(() -> cancellations.saveAndFlush(new AppointmentCancellation(appointment, payment,
                         CancellationActor.SYSTEM, null, null, null, null, ZERO, null, ZERO,
                         new BigDecimal("30.00"), new BigDecimal("70.00"), ZERO, ZERO,
-                        payment.getAmount(), "Late gateway collection after cancellation", null, null, null)));
+                        payment.getAmount(), "Late gateway collection after appointment cancellation or expiry", null, null, null)));
         if (cancellation.getPayment() != null && !cancellation.getPayment().getId().equals(payment.getId())) {
             throw ConflictException.invalidState("لغو نوبت به پرداخت دیگری متصل است");
         }

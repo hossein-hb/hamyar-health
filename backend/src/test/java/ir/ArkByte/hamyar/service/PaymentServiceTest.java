@@ -17,6 +17,8 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import jakarta.persistence.EntityManager;
@@ -34,6 +36,7 @@ import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.payment.domain.PaymentLog;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.payment.service.AppointmentAllocationService;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
@@ -71,6 +74,7 @@ class PaymentServiceTest {
     @Mock private CommissionPolicyService commissionPolicyService;
     @Mock private AppointmentAllocationService appointmentAllocationService;
     @Mock private CancellationFinancialService cancellationFinancialService;
+    @Mock private AppointmentService appointmentService;
     @Mock private EntityManager entityManager;
 
     private PaymentService paymentService;
@@ -82,7 +86,8 @@ class PaymentServiceTest {
         paymentService = new PaymentService(paymentRepository, logRepository, userRepository,
                 walletService, new PaymentMapper(), gateway,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), appointmentRepository,
-                commissionPolicyService, appointmentAllocationService, cancellationFinancialService, entityManager);
+                commissionPolicyService, appointmentAllocationService, cancellationFinancialService,
+                appointmentService, entityManager);
         user = TestFixtures.user(USER_ID, RoleName.PATIENT);
         payment = new Payment(user, new BigDecimal("50000.00"), "Wallet top-up", "MOCK");
         TestFixtures.setField(payment, "id", PAYMENT_ID);
@@ -93,6 +98,62 @@ class PaymentServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(paymentRepository.findForCallbackById(PAYMENT_ID)).thenReturn(Optional.of(payment));
         lenient().when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        lenient().when(appointmentService.expireIfDue(any(Appointment.class), any(Instant.class)))
+                .thenAnswer(invocation -> {
+                    Appointment target = invocation.getArgument(0);
+                    if (target.getStatus() == ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+                            && target.getPaymentExpiresAt() != null
+                            && !TestFixtures.NOW.isBefore(target.getPaymentExpiresAt())) {
+                        target.expire();
+                        return true;
+                    }
+                    return false;
+                });
+    }
+
+    private Appointment appointmentPaymentFixture(
+            ir.ArkByte.hamyar.appointment.domain.AppointmentStatus status, Instant expiresAt) {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.setStatus(status);
+        appointment.setPaymentExpiresAt(expiresAt);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        return appointment;
+    }
+
+    private CommissionPolicy stubWalletPayment(Appointment appointment, Payment existingPayment) {
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        lenient().when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        lenient().when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any()))
+                .thenReturn(existingPayment == null ? List.of() : List.of(existingPayment));
+        lenient().when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        lenient().when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
+            Payment created = invocation.getArgument(0);
+            TestFixtures.setField(created, "id", PAYMENT_ID);
+            return created;
+        });
+        return policy;
+    }
+
+    private Payment appointmentGatewayPayment(Appointment appointment, CommissionPolicy policy) {
+        Doctor doctor = appointment.getDoctor();
+        Payment appointmentPayment = new Payment(user, new BigDecimal("500000.00"),
+                "Appointment", "MOCK", appointment, doctor, policy, new BigDecimal("10.00"),
+                new BigDecimal("450000.00"), new BigDecimal("50000.00"));
+        TestFixtures.setField(appointmentPayment, "id", PAYMENT_ID);
+        appointmentPayment.applyGatewayInit(AUTHORITY, null, "/payments/callback");
+        when(paymentRepository.findForCallbackById(PAYMENT_ID)).thenReturn(Optional.of(appointmentPayment));
+        when(paymentRepository.findByIdForUpdate(PAYMENT_ID)).thenReturn(Optional.of(appointmentPayment));
+        when(appointmentRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(appointment));
+        when(gateway.verify(eq(appointmentPayment), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, "mock-ref", "Verified"));
+        return appointmentPayment;
     }
 
     @Test
@@ -238,8 +299,274 @@ class PaymentServiceTest {
         verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
                 "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
         verify(appointmentAllocationService).allocate(created);
+        verify(appointmentService, never()).finalizeConfirmation(appointment);
         verify(gateway, never()).initiate(any());
         verify(walletService, never()).credit(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("wallet payment confirms a pending-payment appointment and finalizes post-payment effects")
+    void walletPaymentConfirmsPendingPaymentAppointment() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW.plusSeconds(900));
+        stubWalletPayment(appointment, null);
+        when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PaymentResponse response = paymentService.payAppointmentFromWallet(USER_ID, 50L);
+
+        assertEquals(PaymentStatus.APPROVED, response.status());
+        assertEquals(50L, response.appointmentId());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CONFIRMED,
+                response.appointmentStatus());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CONFIRMED,
+                appointment.getStatus());
+        assertEquals(null, appointment.getPaymentExpiresAt());
+        verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
+                "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
+        verify(appointmentAllocationService).allocate(any(Payment.class));
+        verify(appointmentService).finalizeConfirmation(appointment);
+    }
+
+    @Test
+    @DisplayName("wallet payment after the payment window expires the appointment and keeps the wallet untouched")
+    void walletPaymentAfterDeadlineExpiresAndRejects() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW);
+        stubWalletPayment(appointment, null);
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("مهلت پرداخت این نوبت تمام شده است", exception.getMessage());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED, appointment.getStatus());
+        verify(appointmentService).expireIfDue(appointment, TestFixtures.NOW);
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(appointmentService, never()).finalizeConfirmation(any());
+    }
+
+    @Test
+    @DisplayName("wallet payment rejects EXPIRED, CANCELLED and COMPLETED appointments")
+    void walletPaymentRejectsClosedAppointments() {
+        var statuses = List.of(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CANCELLED,
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.COMPLETED);
+        var expectedMessages = List.of(
+                "مهلت پرداخت این نوبت تمام شده است",
+                "این نوبت لغو شده است و امکان پرداخت وجود ندارد",
+                "این نوبت تکمیل شده است و امکان پرداخت وجود ندارد");
+        for (int i = 0; i < statuses.size(); i++) {
+            Appointment appointment = appointmentPaymentFixture(statuses.get(i), TestFixtures.NOW);
+            stubWalletPayment(appointment, null);
+
+            ConflictException exception = assertThrows(ConflictException.class,
+                    () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+            assertEquals("BIZ-004", exception.getCode());
+            assertEquals(expectedMessages.get(i), exception.getMessage());
+        }
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(appointmentService, never()).finalizeConfirmation(any());
+    }
+
+    @Test
+    @DisplayName("insufficient wallet balance keeps the appointment pending payment for a later retry")
+    void insufficientBalanceKeepsPendingPaymentHold() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW.plusSeconds(900));
+        stubWalletPayment(appointment, null);
+        doThrow(new BusinessRuleViolationException("موجودی کیف پول برای این برداشت کافی نیست"))
+                .when(walletService).debit(eq(USER_ID), eq(new BigDecimal("500000.00")),
+                        eq("APPOINTMENT_PAYMENT"), eq(PAYMENT_ID), any());
+
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        assertEquals("BIZ-010", exception.getCode());
+        assertEquals("موجودی کیف پول برای این برداشت کافی نیست", exception.getMessage());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                appointment.getStatus());
+        assertEquals(TestFixtures.NOW.plusSeconds(900), appointment.getPaymentExpiresAt());
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(appointmentService, never()).finalizeConfirmation(any());
+    }
+
+    @Test
+    @DisplayName("retrying a wallet payment after an existing attempt is a clear 409 and never debits twice")
+    void duplicateWalletPaymentIsRejectedWithoutDebit() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW.plusSeconds(900));
+        Payment existing = new Payment(user, new BigDecimal("500000.00"), "existing", "INTERNAL_WALLET",
+                appointment, appointment.getDoctor(), null, null, null, null,
+                ir.ArkByte.hamyar.payment.domain.PaymentFundingSource.WALLET);
+        stubWalletPayment(appointment, existing);
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("برای این نوبت قبلاً تلاش پرداخت ثبت شده است", exception.getMessage());
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(appointmentService, never()).finalizeConfirmation(any());
+    }
+
+    @Test
+    @DisplayName("wallet payment propagates a finalize failure so the transaction rolls back")
+    void walletPaymentPropagatesFinalizeFailure() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW.plusSeconds(900));
+        stubWalletPayment(appointment, null);
+        when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+        doThrow(new IllegalStateException("finalize failed"))
+                .when(appointmentService).finalizeConfirmation(appointment);
+
+        assertThrows(IllegalStateException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
+                "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
+        verify(appointmentAllocationService).allocate(any(Payment.class));
+        verify(appointmentService).finalizeConfirmation(appointment);
+    }
+
+    @Test
+    @DisplayName("gateway initiation rejects EXPIRED, CANCELLED and COMPLETED appointments")
+    void gatewayInitiationRejectsClosedAppointments() {
+        var statuses = List.of(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CANCELLED,
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.COMPLETED);
+        for (var status : statuses) {
+            Appointment appointment = appointmentPaymentFixture(status, TestFixtures.NOW);
+            when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+            when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                    .thenReturn(Optional.of(appointment));
+
+            ConflictException exception = assertThrows(ConflictException.class,
+                    () -> paymentService.initiateAppointment(USER_ID, 50L));
+
+            assertEquals("BIZ-004", exception.getCode());
+        }
+        verify(gateway, never()).initiate(any());
+    }
+
+    @Test
+    @DisplayName("gateway initiation after the deadline expires the appointment and answers 409")
+    void gatewayInitiationAfterDeadlineExpires() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> paymentService.initiateAppointment(USER_ID, 50L));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("مهلت پرداخت این نوبت تمام شده است", exception.getMessage());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED, appointment.getStatus());
+        verify(gateway, never()).initiate(any());
+    }
+
+    @Test
+    @DisplayName("gateway callback within the window approves, allocates and confirms the appointment")
+    void gatewayCallbackWithinWindowConfirmsAppointment() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW.plusSeconds(900));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        Payment appointmentPayment = appointmentGatewayPayment(appointment, policy);
+        when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var result = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(result.accepted());
+        assertEquals(PaymentStatus.APPROVED, appointmentPayment.getStatus());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CONFIRMED, appointment.getStatus());
+        verify(appointmentAllocationService).allocate(appointmentPayment);
+        verify(appointmentService).finalizeConfirmation(appointment);
+        verify(cancellationFinancialService, never()).refundLateCollection(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("gateway callback after the deadline expires the appointment and refunds the full amount")
+    void gatewayCallbackAfterDeadlineExpiresAndRefunds() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW);
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        Payment appointmentPayment = appointmentGatewayPayment(appointment, policy);
+
+        var result = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(result.accepted());
+        assertEquals(PaymentStatus.APPROVED, appointmentPayment.getStatus());
+        assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED, appointment.getStatus());
+        verify(cancellationFinancialService).refundLateCollection(appointmentPayment, appointment,
+                TestFixtures.NOW);
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(appointmentService, never()).finalizeConfirmation(any());
+    }
+
+    @Test
+    @DisplayName("gateway callback on an EXPIRED or CANCELLED appointment refunds the full amount")
+    void gatewayCallbackOnExpiredOrCancelledRefunds() {
+        var statuses = List.of(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CANCELLED);
+        for (var status : statuses) {
+            Appointment appointment = appointmentPaymentFixture(status, TestFixtures.NOW);
+            CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                    TestFixtures.user(99L, RoleName.ADMIN));
+            Payment appointmentPayment = appointmentGatewayPayment(appointment, policy);
+
+            var result = paymentService.processCallback(PAYMENT_ID,
+                    java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+            assertTrue(result.accepted());
+            assertEquals(PaymentStatus.APPROVED, appointmentPayment.getStatus());
+            verify(cancellationFinancialService).refundLateCollection(appointmentPayment, appointment,
+                    TestFixtures.NOW);
+        }
+        verify(appointmentAllocationService, never()).allocate(any());
+        verify(appointmentService, never()).finalizeConfirmation(any());
+    }
+
+    @Test
+    @DisplayName("repeated successful appointment callback is idempotent and confirms only once")
+    void repeatedGatewayCallbackDoesNotConfirmTwice() {
+        Appointment appointment = appointmentPaymentFixture(
+                ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT,
+                TestFixtures.NOW.plusSeconds(900));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        Payment appointmentPayment = appointmentGatewayPayment(appointment, policy);
+        when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var first = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+        var repeated = paymentService.processCallback(PAYMENT_ID,
+                java.util.Map.of("authority", AUTHORITY, "success", "true"));
+
+        assertTrue(first.accepted());
+        assertTrue(repeated.accepted());
+        verify(appointmentAllocationService, org.mockito.Mockito.times(1)).allocate(appointmentPayment);
+        verify(appointmentService, org.mockito.Mockito.times(1)).finalizeConfirmation(appointment);
+        verify(cancellationFinancialService, never()).refundLateCollection(any(), any(), any());
     }
 
     @Test

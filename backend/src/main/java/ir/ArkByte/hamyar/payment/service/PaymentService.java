@@ -3,6 +3,7 @@ package ir.ArkByte.hamyar.payment.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.List;
@@ -20,6 +21,7 @@ import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
 import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
 import ir.ArkByte.hamyar.payment.domain.PaymentFundingSource;
@@ -56,6 +58,7 @@ public class PaymentService {
     private static final String PAYMENT_REFERENCE = "PAYMENT";
     private static final String APPOINTMENT_WALLET_REFERENCE = "APPOINTMENT_PAYMENT";
     private static final String CALLBACK_URL = "/payments/callback";
+    private static final String PAYMENT_EXPIRED_MESSAGE = "مهلت پرداخت این نوبت تمام شده است";
 
     private final PaymentRepository paymentRepository;
     private final PaymentLogRepository logRepository;
@@ -68,6 +71,7 @@ public class PaymentService {
     private final CommissionPolicyService commissionPolicyService;
     private final AppointmentAllocationService appointmentAllocationService;
     private final CancellationFinancialService cancellationFinancialService;
+    private final AppointmentService appointmentService;
 
     private final EntityManager entityManager;
 
@@ -78,6 +82,7 @@ public class PaymentService {
                           CommissionPolicyService commissionPolicyService,
                           AppointmentAllocationService appointmentAllocationService,
                           CancellationFinancialService cancellationFinancialService,
+                          AppointmentService appointmentService,
                           EntityManager entityManager) {
         this.paymentRepository = paymentRepository;
         this.logRepository = logRepository;
@@ -90,6 +95,7 @@ public class PaymentService {
         this.commissionPolicyService = commissionPolicyService;
         this.appointmentAllocationService = appointmentAllocationService;
         this.cancellationFinancialService = cancellationFinancialService;
+        this.appointmentService = appointmentService;
         this.entityManager = entityManager;
     }
 
@@ -115,7 +121,7 @@ public class PaymentService {
     }
 
     /** Starts an appointment payment using only the appointment's immutable booking-time price. */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public PaymentInitiateResponse initiateAppointment(Long userId, Long appointmentId) {
         User patient = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
@@ -124,9 +130,18 @@ public class PaymentService {
         }
         Appointment appointment = appointmentRepository.findByIdAndPatientIdForUpdate(appointmentId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
-        if (appointment.getStatus() == ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CANCELLED
-                || appointment.getStatus() == ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.COMPLETED) {
-            throw ConflictException.invalidState("برای نوبت لغوشده یا تکمیل‌شده امکان پرداخت وجود ندارد");
+        Instant now = clock.instant();
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            if (!appointment.isPaymentWindowOpen(now)) {
+                expireIfDueForPayment(appointment, now);
+                throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+            }
+        } else if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+            throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+        } else if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
+            throw ConflictException.invalidState("این نوبت لغو شده است و امکان پرداخت وجود ندارد");
+        } else if (appointment.getStatus() == AppointmentStatus.COMPLETED) {
+            throw ConflictException.invalidState("این نوبت تکمیل شده است و امکان پرداخت وجود ندارد");
         }
         BigDecimal amount = appointment.getPriceAmount();
         if (amount == null || amount.signum() <= 0 || !"IRT".equals(appointment.getPriceCurrency())) {
@@ -157,7 +172,7 @@ public class PaymentService {
     }
 
     /** Pays an appointment from the authenticated patient's own wallet in one transaction. */
-    @Transactional
+    @Transactional(noRollbackFor = ConflictException.class)
     public PaymentResponse payAppointmentFromWallet(Long userId, Long appointmentId) {
         User patient = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
@@ -168,9 +183,18 @@ public class PaymentService {
         // The appointment lock serializes wallet payment, gateway initiation, cancellation, and callback.
         Appointment appointment = appointmentRepository.findByIdAndPatientIdForUpdate(appointmentId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
-        if (appointment.getStatus() == AppointmentStatus.CANCELLED
-                || appointment.getStatus() == AppointmentStatus.COMPLETED) {
-            throw ConflictException.invalidState("برای نوبت لغوشده یا تکمیل‌شده امکان پرداخت وجود ندارد");
+        Instant now = clock.instant();
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            if (!appointment.isPaymentWindowOpen(now)) {
+                expireIfDueForPayment(appointment, now);
+                throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+            }
+        } else if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+            throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
+        } else if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
+            throw ConflictException.invalidState("این نوبت لغو شده است و امکان پرداخت وجود ندارد");
+        } else if (appointment.getStatus() == AppointmentStatus.COMPLETED) {
+            throw ConflictException.invalidState("این نوبت تکمیل شده است و امکان پرداخت وجود ندارد");
         }
 
         // Lock all historical attempts as well: an expired/rejected gateway attempt can still report
@@ -206,6 +230,9 @@ public class PaymentService {
         appointmentAllocationService.allocate(payment);
         writeLog(payment, PaymentLogEvent.APPROVED, actor(userId, RoleName.PATIENT),
                 "Appointment wallet payment approved.", "{}");
+        if (appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            confirmAndFinalize(appointment);
+        }
         return paymentMapper.toResponse(payment);
     }
 
@@ -282,15 +309,25 @@ public class PaymentService {
                 && paymentRepository.existsOtherCapturedAppointmentPayment(appointment.getId(), paymentId)) {
             return new PaymentCallbackResponse(false, "Payment is no longer payable.");
         }
+        Instant now = clock.instant();
         if (payment.getPurpose() == PaymentPurpose.APPOINTMENT
-                && appointment.getStatus() == AppointmentStatus.CANCELLED) {
-            payment.approve(null, verification.gatewayReference(), clock.instant());
-            paymentRepository.save(payment);
-            cancellationFinancialService.refundLateCollection(payment, appointment, clock.instant());
-            writeLog(payment, PaymentLogEvent.APPROVED, "SYSTEM",
-                    "Gateway collection verified after appointment cancellation; full refund queued.",
-                    "{\"lateCollection\":true,\"refundMode\":\"SIMULATED\"}");
-            return new PaymentCallbackResponse(true, "Payment was approved and a simulated refund was queued.");
+                && appointment.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            if (appointment.isPaymentWindowOpen(now)) {
+                approveVerifiedCapture(payment, null, verification.gatewayReference(), "SYSTEM",
+                        "Gateway payment verified.");
+                confirmAndFinalize(appointment);
+                return new PaymentCallbackResponse(true, "Payment was approved.");
+            }
+            expireIfDueForPayment(appointment, now);
+            return approveAndRefundLate(payment, appointment, verification.gatewayReference(), now,
+                    "appointment expiry");
+        }
+        if (payment.getPurpose() == PaymentPurpose.APPOINTMENT
+                && (appointment.getStatus() == AppointmentStatus.EXPIRED
+                    || appointment.getStatus() == AppointmentStatus.CANCELLED)) {
+            return approveAndRefundLate(payment, appointment, verification.gatewayReference(), now,
+                    appointment.getStatus() == AppointmentStatus.EXPIRED
+                            ? "appointment expiry" : "appointment cancellation");
         }
         approveVerifiedCapture(payment, null, verification.gatewayReference(), "SYSTEM",
                 "Gateway payment verified.");
@@ -392,6 +429,34 @@ public class PaymentService {
                                 String actor, String message) {
         requirePending(payment);
         approveVerifiedCapture(payment, approvedBy, gatewayReference, actor, message);
+    }
+
+    private void confirmAndFinalize(Appointment appointment) {
+        appointment.confirmAfterPayment();
+        appointmentRepository.save(appointment);
+        appointmentService.finalizeConfirmation(appointment);
+    }
+
+    private void expireIfDueForPayment(Appointment appointment, Instant now) {
+        if (appointment.getPaymentExpiresAt() == null) {
+            appointment.expire();
+            appointmentRepository.saveAndFlush(appointment);
+            return;
+        }
+        appointmentService.expireIfDue(appointment, now);
+    }
+
+    private PaymentCallbackResponse approveAndRefundLate(Payment payment, Appointment appointment,
+                                                         String gatewayReference, Instant now,
+                                                         String reason) {
+        payment.approve(null, gatewayReference, now);
+        paymentRepository.save(payment);
+        cancellationFinancialService.refundLateCollection(payment, appointment, now);
+        writeLog(payment, PaymentLogEvent.APPROVED, "SYSTEM",
+                "Gateway collection verified after " + reason + "; full refund queued.",
+                "{\"lateCollection\":true,\"refundMode\":\"SIMULATED\"}");
+        return new PaymentCallbackResponse(true,
+                "Payment was approved and a simulated refund was queued.");
     }
 
     private void approveVerifiedCapture(Payment payment, User approvedBy, String gatewayReference,

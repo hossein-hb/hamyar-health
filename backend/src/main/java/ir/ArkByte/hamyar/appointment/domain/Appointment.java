@@ -150,6 +150,7 @@ public class Appointment {
     public void confirmAfterPayment() {
         requirePendingPayment();
         this.status = AppointmentStatus.CONFIRMED;
+        this.paymentExpiresAt = null;
     }
 
     /** Expires an unpaid reservation once its payment window has passed. */
