@@ -26,7 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Verifies V39 appointment payment-hold constraints against a real PostgreSQL database
- * (V40 extends the audit trigger guards but does not change these constraints).
+ * (V40 extends the audit trigger guards and V41 adds the expiry notification column and index;
+ * neither changes these constraints).
  * Enabled only when HAMYAR_PG_TEST_URL points to a disposable test database.
  */
 @DataJpaTest(properties = {
@@ -54,7 +55,7 @@ class AppointmentPaymentHoldPostgresIntegrationTest {
 
     @Test
     void pendingPaymentHoldsSlotAndDatabaseConstraintsStayCompatibleWithLegacyRows() {
-        assertEquals("40", flyway.info().current().getVersion().getVersion());
+        assertEquals("41", flyway.info().current().getVersion().getVersion());
         flyway.validate();
 
         assertConstraintDefinitions();
