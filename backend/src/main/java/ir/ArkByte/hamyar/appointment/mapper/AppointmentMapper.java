@@ -59,12 +59,22 @@ public class AppointmentMapper {
 
     /** Appointment detail as the patient sees it: no patient block. */
     public AppointmentResponse toPatientView(Appointment appointment) {
-        return toResponse(appointment, false);
+        return toResponse(appointment, false, List.of());
+    }
+
+    /** Appointment detail as the patient sees it with its reminder ids. */
+    public AppointmentResponse toPatientView(Appointment appointment, List<Long> reminderIds) {
+        return toResponse(appointment, false, reminderIds == null ? List.of() : reminderIds);
     }
 
     /** Appointment detail as the doctor sees it: includes the patient block. */
     public AppointmentResponse toDoctorView(Appointment appointment) {
-        return toResponse(appointment, true);
+        return toResponse(appointment, true, List.of());
+    }
+
+    /** Appointment detail as the doctor sees it with its reminder ids. */
+    public AppointmentResponse toDoctorView(Appointment appointment, List<Long> reminderIds) {
+        return toResponse(appointment, true, reminderIds == null ? List.of() : reminderIds);
     }
 
     /** Compact appointment projection for lists and the daily schedule. */
@@ -276,7 +286,8 @@ public class AppointmentMapper {
                 review.getCreatedAt());
     }
 
-    private AppointmentResponse toResponse(Appointment appointment, boolean includePatient) {
+    private AppointmentResponse toResponse(Appointment appointment, boolean includePatient,
+                                           List<Long> reminderIds) {
         User canceller = appointment.getCancelledBy();
         return new AppointmentResponse(
                 appointment.getId(),
@@ -295,6 +306,7 @@ public class AppointmentMapper {
                         : new PersonRefResponse(canceller.getId(), canceller.getFullName()),
                 appointment.getCancellationReason(),
                 appointment.getCreatedAt(),
+                reminderIds,
                 appointment.getPriceAmount(),
                 appointment.getPriceCurrency(),
                 appointment.getPaymentExpiresAt());

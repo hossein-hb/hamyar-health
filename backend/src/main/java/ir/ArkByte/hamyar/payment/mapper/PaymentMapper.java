@@ -18,6 +18,7 @@ public class PaymentMapper {
                 payment.getApprovedBy() == null ? null : payment.getApprovedBy().getId(),
                 payment.getRejectionReason(), payment.getPurpose(), payment.getFundingSource(),
                 payment.getAppointment() == null ? null : payment.getAppointment().getId(),
+                payment.getAppointment() == null ? null : payment.getAppointment().getStatus(),
                 payment.getDoctor() == null ? null : payment.getDoctor().getId(),
                 payment.getDoctorAllocationAmount(), payment.getHamyarCommissionAmount(),
                 payment.getCommissionRate());

@@ -315,6 +315,14 @@ public class ReminderService {
         return sync(appointment, false);
     }
 
+    /** Ids of the reminders attached to one appointment, newest first. */
+    public List<Long> reminderIdsForAppointment(Long appointmentId) {
+        return reminderRepository.findByAppointmentId(appointmentId).stream()
+                .map(Reminder::getId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
     /** Cancels (never deletes) the appointment reminders so the delivery history stays honest. */
     @Transactional
     public void cancelAppointmentReminders(Appointment appointment) {

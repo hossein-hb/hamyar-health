@@ -2,6 +2,7 @@ package ir.ArkByte.hamyar.appointment.api.dto;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
@@ -67,6 +68,10 @@ public record AppointmentResponse(
                 example = "2026-11-09T12:20:00Z", format = "date-time",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         Instant createdAt,
+        @Schema(description = "Ids of the appointment reminders; empty before payment confirms "
+                + "a PENDING_PAYMENT booking.", example = "[61]",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        List<Long> reminderIds,
         @Schema(description = "Price snapshot captured at booking time in whole Toman (IRT); null "
                 + "only for legacy appointments booked before pricing snapshots.",
                 example = "400000", requiredMode = Schema.RequiredMode.NOT_REQUIRED)

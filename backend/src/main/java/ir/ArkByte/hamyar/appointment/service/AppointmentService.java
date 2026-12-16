@@ -242,7 +242,10 @@ public class AppointmentService {
     public AppointmentResponse get(Long userId, Long appointmentId) {
         Appointment appointment = requireParty(appointmentId, userId);
         expireIfDue(appointment, clock.instant());
-        return view(appointment, userId);
+        boolean doctor = appointment.getDoctor().getUser().getId().equals(userId);
+        List<Long> reminderIds = reminderService.reminderIdsForAppointment(appointment.getId());
+        return doctor ? appointmentMapper.toDoctorView(appointment, reminderIds)
+                : appointmentMapper.toPatientView(appointment, reminderIds);
     }
 
     /**

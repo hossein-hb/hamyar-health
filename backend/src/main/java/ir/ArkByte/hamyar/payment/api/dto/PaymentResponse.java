@@ -3,6 +3,7 @@ package ir.ArkByte.hamyar.payment.api.dto;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
 import ir.ArkByte.hamyar.payment.domain.PaymentFundingSource;
@@ -28,6 +29,8 @@ public record PaymentResponse(
         PaymentPurpose purpose,
         @Schema(description = "Funding source for the payment; nullable when not applicable.") PaymentFundingSource fundingSource,
         Long appointmentId,
+        @Schema(description = "Current appointment status when this payment is for an appointment; null for wallet top-ups.", example = "CONFIRMED")
+        AppointmentStatus appointmentStatus,
         Long doctorId,
         @Schema(description = "Immutable doctor allocation snapshot in Toman (IRT); null for wallet top-ups.", example = "450000.00")
         BigDecimal doctorAllocationAmount,

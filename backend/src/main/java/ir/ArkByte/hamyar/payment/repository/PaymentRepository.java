@@ -17,23 +17,23 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
-    @EntityGraph(attributePaths = {"user", "approvedBy"})
+    @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Optional<Payment> findByIdAndUserId(Long id, Long userId);
 
-    @EntityGraph(attributePaths = {"user", "approvedBy"})
+    @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Page<Payment> findByUserId(Long userId, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"user", "approvedBy"})
+    @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Page<Payment> findByStatus(PaymentStatus status, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"user", "approvedBy"})
+    @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Page<Payment> findAll(Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.id = :id")
     Optional<Payment> findByIdForUpdate(@Param("id") Long id);
 
-    @EntityGraph(attributePaths = {"user", "approvedBy"})
+    @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Optional<Payment> findWithRelationsById(Long id);
 
     @EntityGraph(attributePaths = {"appointment"})
