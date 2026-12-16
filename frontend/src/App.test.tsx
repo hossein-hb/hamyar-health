@@ -209,6 +209,89 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
     expect(screen.getByRole('button', { name: 'بازگشت به لیست تیکت‌ها' })).toBeDefined();
   });
 
+  it('lets a VERIFIED doctor open /doctor/pricing from navigation', async () => {
+    window.history.pushState({}, '', '/doctor/pricing');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 3,
+      email: 'verified.doctor@hamyar.ir',
+      fullName: 'دکتر تاییدشده',
+      role: 'DOCTOR'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile').mockResolvedValue({
+      id: 3,
+      name: 'دکتر تاییدشده',
+      verificationStatus: 'VERIFIED'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnPricing').mockResolvedValue({
+      doctorId: 3,
+      inPersonFee: 500000,
+      virtualFee: null,
+      currency: 'IRT',
+      minFee: 10000,
+      maxFee: 10000000
+    });
+
+    render(<App />);
+
+    expect(await screen.findByTestId('current-in-person-fee')).toBeDefined();
+    expect(screen.getAllByText('تعرفه‌های ویزیت').length).toBeGreaterThan(0);
+    expect(appointmentService.getDoctorOwnPricing).toHaveBeenCalledWith();
+  });
+
+  it('redirects a PATIENT away from /doctor/pricing and never calls the pricing API', async () => {
+    window.history.pushState({}, '', '/doctor/pricing');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 10,
+      email: 'patient@hamyar.ir',
+      fullName: 'سارا محمدی',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
+    vi.spyOn(appointmentService, 'listMyAppointments').mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      number: 0,
+      size: 5
+    });
+    const pricingSpy = vi.spyOn(appointmentService, 'getDoctorOwnPricing');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
+    });
+    expect(window.location.pathname).toBe('/dashboard');
+    expect(pricingSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('current-in-person-fee')).toBeNull();
+  });
+
+  it('redirects an unauthenticated user away from /doctor/pricing to login', async () => {
+    window.history.pushState({}, '', '/doctor/pricing');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue(null);
+    const pricingSpy = vi.spyOn(appointmentService, 'getDoctorOwnPricing');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/login');
+    });
+    expect(pricingSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('current-in-person-fee')).toBeNull();
+  });
+
   it('redirects a PATIENT away from /admin/tickets to the patient dashboard', async () => {
     window.history.pushState({}, '', '/admin/tickets');
 
