@@ -13,10 +13,11 @@ import ir.ArkByte.hamyar.notification.domain.NotificationType;
 public record NotificationResponse(
         @Schema(description = "Notification id.", example = "301", requiredMode = Schema.RequiredMode.REQUIRED)
         Long id,
-        @Schema(description = "Kind of event that produced the notification.",
+        @Schema(description = "Kind of event that produced the notification. OTP is e-mail only and never appears in the in-app feed.",
                 example = "APPOINTMENT_BOOKED", allowableValues = {"REMINDER_DUE",
                 "APPOINTMENT_BOOKED", "APPOINTMENT_RESCHEDULED", "APPOINTMENT_CANCELLED",
-                "APPOINTMENT_COMPLETED", "DOCTOR_VERIFIED", "DOCTOR_REJECTED", "TEST"},
+                "APPOINTMENT_COMPLETED", "DOCTOR_VERIFIED", "DOCTOR_REJECTED", "TEST",
+                "OTP", "TICKET_UPDATED", "APPOINTMENT_PAYMENT_EXPIRED"},
                 requiredMode = Schema.RequiredMode.REQUIRED)
         NotificationType type,
         @Schema(description = "Short title shown in the feed.", example = "نوبت شما ثبت شد",
@@ -27,7 +28,7 @@ public record NotificationResponse(
                 requiredMode = Schema.RequiredMode.REQUIRED)
         String body,
         @Schema(description = "Kind of entity `entityId` points at, or null.", example = "APPOINTMENT",
-                allowableValues = {"REMINDER", "APPOINTMENT", "DOCTOR"},
+                allowableValues = {"REMINDER", "APPOINTMENT", "DOCTOR", "TICKET"},
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         NotificationEntityType entityType,
         @Schema(description = "Id of the referenced entity, or null.", example = "501",
