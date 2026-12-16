@@ -1,5 +1,7 @@
 # Wallet & Payment Frontend Change Impact Audit
 
+> **Historical note:** This report records the pre-Stage-7/8 audit state. The patient wallet, appointment detail, booking/payment, and notification screens now exist; see `docs/features/patient-booking-payment.md` for the current verified frontend contract and `backend/docs/wallet-payment-frontend-integration.md` for the current API guide. Statements below such as "No typed client or UI found" describe the earlier snapshot, not the current tree.
+
 **Audit mode:** read-only source inspection. The only file created for this task is this report.
 
 ## 1. Executive summary

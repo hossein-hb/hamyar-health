@@ -181,8 +181,11 @@ Failures use the common envelope:
 
 `fieldErrors` is always an array (empty when no field-specific details apply). Common statuses include `400` malformed/missing required request data, `401` unauthenticated, `403` wrong role/ownership or CSRF rejection, `404` unavailable resource, `409` domain conflict/idempotency conflict, `422` validation/business rule failure, and `503` simulated integration unavailable where documented. Use the stable `code` for client behavior; display the localized `message` as appropriate.
 
-## Frontend integration warnings
+## Frontend integration notes and Mock Gateway limitations
 
+- The patient wallet page starts top-up with `POST /wallet/topup`, follows the returned `gatewayUrl` only after validating that it is an HTTP(S) URL without credentials on the current host or configured API origin, and then reads `GET /payments/{paymentId}`. It shows success only when the persisted payment is `APPROVED` with purpose `WALLET_TOP_UP`, and then reloads `GET /wallet` and `GET /wallet/transactions`. A callback acknowledgement alone is never treated as success.
+- A wallet top-up only credits the wallet after verified capture. It does not confirm an appointment; appointment confirmation still requires `POST /payments/appointments/{appointmentId}/wallet` (or the backend gateway callback flow, which is not exposed in the patient UI).
+- The current Mock Gateway is a development/test simulation with no external network call and no real money movement. It is not production-ready. A real provider requires a server-side adapter for initiate/verify/refund, signed callback/webhook verification, idempotency and retry handling, late-refund handling, PCI/compliance controls, and a defined redirect/return and CORS contract. Do not collect card, CVV, OTP, or banking credentials in Hamyar.
 - The Mock Gateway simulates outcomes; it is not a real payment provider.
 - A successful callback acknowledgement is not a payment-state result. Re-read the payment.
 - Never ask a patient for card details, CVV, OTP, or banking credentials for wallet top-up.

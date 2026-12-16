@@ -71,3 +71,5 @@
 ## تصویر صفحه
 
 ![صفحه تعرفه‌های ویزیت](../../frontend/test-artifacts/doctor-pricing-ui.png)
+
+تصاویر بازبینی بصری Stage 9: `frontend/test-artifacts/stage9/01-doctor-pricing-desktop.png`، `02-doctor-pricing-tablet.png` و `03-doctor-pricing-mobile.png`.

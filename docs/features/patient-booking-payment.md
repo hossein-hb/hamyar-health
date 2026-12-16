@@ -63,8 +63,15 @@
 - پس از پاسخ موفق، جزئیات نوبت، موجودی کیف پول و تراکنش‌ها دوباره از سرور خوانده می‌شوند. پیام موفقیت فقط وقتی نمایش داده می‌شود که `GET /appointments/{id}` وضعیت `CONFIRMED` را برگرداند؛ در غیر این صورت نوبت همچنان در انتظار پرداخت می‌ماند و پیام بررسی دوباره نمایش داده می‌شود.
 - در صورت خطای موجودی ناکافی (`BIZ-010`)، پیام فارسی سرور نمایش داده می‌شود و دکمه «رفتن به کیف پول و شارژ» بیمار را با `returnAppointmentId={id}` به `/wallet?returnAppointmentId={id}` می‌برد.
 - در صفحه کیف پول، موجودی و تراکنش‌های اخیر از سرور نمایش داده می‌شوند. دکمه «بازگشت به نوبت» به `/appointments/{id}` برمی‌گردد و صفحه جزئیات نوبت در mount دوباره نوبت و کیف پول را از سرور می‌خواند.
-- شارژ کیف پول از همان endpoint موجود `POST /wallet/topup` با مبلغ صحیح تومان استفاده می‌کند؛ سپس نشانی `gatewayUrl` برگشتی را در پس‌زمینه دنبال می‌کند و موجودی و تراکنش‌ها را دوباره بارگذاری می‌کند. هیچ جزئیات یا انتخاب درگاه پرداخت در UI نوبت یا کیف پول نمایش داده نمی‌شود.
+- شارژ کیف پول از همان endpoint موجود `POST /wallet/topup` با مبلغ صحیح تومان استفاده می‌کند؛ سپس نشانی `gatewayUrl` برگشتی را در پس‌زمینه دنبال می‌کند. نشانی باید HTTP(S)، بدون نام کاربری/رمز و روی همین میزبان یا مبدأ API باشد؛ در غیر این صورت درخواست ارسال نمی‌شود. هیچ جزئیات یا انتخاب درگاه پرداخت در UI نوبت یا کیف پول نمایش داده نمی‌شود.
+- پاسخ عمومی callback به‌تنهایی موفقیت شارژ محسوب نمی‌شود. پس از callback، سرویس `GET /payments/{paymentId}` را می‌خواند و فقط وقتی وضعیت پرداخت `APPROVED` و هدف `WALLET_TOP_UP` باشد، موجودی و تراکنش‌ها را دوباره از سرور بارگذاری می‌کند و پیام موفقیت را نشان می‌دهد. در غیر این صورت خطای «شارژ کیف پول توسط سرور تأیید نشد» نمایش داده می‌شود و موجودی قبلی حفظ می‌شود.
+- شارژ کیف پول فقط کیف پول را شارژ می‌کند و هیچ نوبتی را تأیید نمی‌کند؛ تأیید نوبت فقط با `POST /payments/appointments/{id}/wallet` انجام می‌شود.
 - اگر مهلت پرداخت در حین شارژ کیف پول گذشته باشد، پس از بازگشت به صفحه نوبت وضعیت `EXPIRED` از سرور نمایش داده می‌شود، دکمه پرداخت وجود ندارد و هیچ درخواست پرداختی ارسال نمی‌شود.
+
+### محدودیت‌های Mock Gateway و الزامات درگاه واقعی
+
+- درگاه فعلی `MockPaymentGateway` یک شبیه‌سازی بدون تماس شبکه‌ای است و برای محیط توسعه/آزمون است؛ آماده تولید نیست. `gatewayUrl` به callback داخلی `/payments/callback` اشاره می‌کند و فقط `authority` ذخیره‌شده را بررسی می‌کند. هیچ پول واقعی جابه‌جا نمی‌شود و refund نیز شبیه‌سازی‌شده است.
+- برای درگاه واقعی باید adapter سرور برای initiate/verify/refund، تأیید امضای callback/webhook، idempotency و retry، مدیریت refund دیررس، محدودیت‌های PCI و عدم ذخیره اطلاعات کارت، و جریان redirect/return با دامنه و CORS مشخص اضافه شود. UI فعلی عمداً فقط کیف پول را برای پرداخت نوبت نشان می‌دهد و گزینه درگاه Mock را نمایش نمی‌دهد.
 
 ## وضعیت‌های نوبت و لغو
 
@@ -85,6 +92,17 @@
 - `frontend/src/features/appointments/usePaymentCountdown.test.tsx`: محاسبه از ددلاین مطلق، عدم ریست با remount، رسیدن به صفر و فراخوانی یک‌بار `onExpire`، ورودی نامعتبر/خالی و پاک‌سازی/عدم تکرار بازه.
 - `frontend/src/features/appointments/DoctorBookingPage.test.tsx`: نمایش تعرفه‌ها، تعرفه ثبت‌نشده، غیرفعال بودن گزینه بدون تعرفه، پیش‌نمایش با قیمت سرور، رزرو با `PENDING_PAYMENT` و هدایت به جزئیات، خطای پیش‌نمایش/تعارض رزرو و جلوگیری از ثبت دوباره.
 - `frontend/src/features/appointments/AppointmentDetailPage.test.tsx`: نمایش قیمت/موجودی/مهلت، پرداخت موفق و refresh تأییدشده، عدم تأیید خوش‌بینانه، موجودی ناکافی و هدایت با `returnAppointmentId`، refresh پس از بازگشت، جلوگیری از پرداخت تکراری، مهلت نامعتبر، صفر شدن شمارش و refresh محدود، لغو بدون جریمه و وضعیت‌های `CONFIRMED` تاریخی/`EXPIRED`/`CANCELLED`.
-- `frontend/src/features/wallet/WalletPage.test.tsx`: نمایش موجودی و تراکنش‌ها، شارژ با API موجود و به‌روزرسانی موجودی، اعتبارسنجی مبلغ و بازگشت به نوبت با شناسه حفظ‌شده.
+- `frontend/src/features/wallet/WalletPage.test.tsx`: نمایش موجودی و تراکنش‌ها، شارژ با API موجود و به‌روزرسانی موجودی، اعتبارسنجی مبلغ، رد شارژ تأییدنشده پس از callback، رد نشانی درگاه روی میزبان دیگر و بازگشت به نوبت با شناسه حفظ‌شده.
 - `frontend/src/features/notifications/NotificationsPage.test.tsx`: نمایش و ناوبری اعلان `APPOINTMENT_PAYMENT_EXPIRED` به نوبت صحیح در کنار رفتار قبلی تیکت.
 - `frontend/src/App.test.tsx`: دسترسی مستقیم بیمار به `/appointments/{id}`، مسیر `/wallet` با `returnAppointmentId` و بازگشت به نوبت، و هدایت پزشک از `/wallet` بدون فراخوانی API بیمار.
+
+## تصاویر بازبینی بصری (Stage 9)
+
+تصاویر واقعی مرورگر در `frontend/test-artifacts/stage9/` ذخیره شده‌اند. نمونه‌های کلیدی:
+
+- تعرفه پزشک: `01-doctor-pricing-desktop.png`، `03-doctor-pricing-mobile.png`
+- فهرست پزشکان و پیش‌نمایش: `05-booking-list-desktop.png`، `10-booking-preview-desktop.png`، `12-booking-preview-mobile.png`
+- نوبت در انتظار پرداخت و موجودی ناکافی: `13-appointment-pending-desktop.png`، `15-appointment-pending-mobile.png`، `16-appointment-insufficient-desktop.png`
+- کیف پول و شارژ: `18-wallet-desktop.png`، `20-wallet-mobile.png`، `21-wallet-topup-success-desktop.png`
+- تأیید، انقضا، لغو و نوبت تاریخی: `23-appointment-confirmed-desktop.png`، `28-appointment-expired-desktop.png`، `30-appointment-expired-mobile.png`، `33-cancel-dialog-desktop.png`، `35-appointment-cancelled-desktop.png`، `37-legacy-confirmed-desktop.png`
+- اعلان انقضا: `31-notifications-desktop.png`، `32-notifications-mobile.png`

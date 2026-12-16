@@ -4965,14 +4965,14 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: '`BIZ-010` sharing was requested without an assessment or with
             an assessment of another user.'
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -12134,14 +12134,14 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/BookAppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: "`BIZ-002` the slot is already booked, or `BIZ-003` the caller\
             \ already holds an active appointment in that window."
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/BookAppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: "`BIZ-010` the slot is closed, past, belongs to another doctor,\
             \ or the session type does not fit; also used for a foreign `assessmentId`.\
@@ -12149,7 +12149,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/BookAppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -12549,7 +12549,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentPreviewResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: "`BIZ-010` the slot belongs to another doctor, is closed or\
             \ past, or the session type does not fit the slot. `VAL-010` the doctor\
@@ -12557,7 +12557,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentPreviewResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -13847,7 +13847,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/NotificationResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -14162,7 +14162,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: "`BIZ-002` the new slot is taken, `BIZ-003` an overlapping\
             \ appointment exists, or `BIZ-004` the appointment is `PENDING_PAYMENT`,\
@@ -14170,7 +14170,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: "`BIZ-010` the slot is closed, past or of an incompatible session\
             \ type. `VAL-010` the doctor has no fee configured for the selected session\
@@ -14178,7 +14178,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -14388,19 +14388,19 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: '`BIZ-004` the appointment is not `CONFIRMED`.'
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: '`BIZ-010` the visit has not started yet.'
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -14622,7 +14622,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: '`BIZ-004` the appointment is not in a cancellable state, or its
             unpaid `PENDING_PAYMENT` deadline has passed (the hold is moved to `EXPIRED`
@@ -14630,7 +14630,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -17557,7 +17557,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/DoctorProfileResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -18087,7 +18087,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/SlotResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -19424,7 +19424,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/AppointmentResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -19685,19 +19685,19 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/SessionInfoResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: '`RES-001` the appointment does not exist.'
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/SessionInfoResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: '`BIZ-004` the appointment is cancelled or already completed.'
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/SessionInfoResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           description: "Malformed request (`VAL-001`): the JSON body cannot be read,\
             \ a parameter has the wrong type, or a required query parameter is missing."
@@ -21690,6 +21690,10 @@ components:
       type: object
       description: Patient's internal wallet balance in Toman (IRT).
       properties:
+        id:
+          type: integer
+          format: int64
+          example: 12
         balance:
           type: number
           example: 50000.00
@@ -24438,17 +24442,19 @@ components:
           example: 301
         type:
           type: string
-          description: Kind of event that produced the notification.
+          description: "Kind of event that produced the notification. OTP is e-mail only and never appears in the in-app feed."
           enum:
           - REMINDER_DUE
           - APPOINTMENT_BOOKED
           - APPOINTMENT_RESCHEDULED
           - APPOINTMENT_CANCELLED
-          - APPOINTMENT_PAYMENT_EXPIRED
           - APPOINTMENT_COMPLETED
           - DOCTOR_VERIFIED
           - DOCTOR_REJECTED
           - TEST
+          - OTP
+          - TICKET_UPDATED
+          - APPOINTMENT_PAYMENT_EXPIRED
           example: APPOINTMENT_BOOKED
         title:
           type: string
@@ -24465,6 +24471,7 @@ components:
           - REMINDER
           - APPOINTMENT
           - DOCTOR
+          - TICKET
           example: APPOINTMENT
         entityId:
           type: integer
@@ -25071,6 +25078,12 @@ components:
         address:
           $ref: "#/components/schemas/AddressResponse"
           description: Structured clinic address used by the location filters.
+        firstAvailableSlot:
+          type: string
+          format: date-time
+          description: "Start of the earliest bookable window (open, in the future and without an active appointment), or null when the doctor has none."
+          nullable: true
+          example: 2026-11-12T09:00:00Z
         inPersonFee:
           type: number
           description: "In-person consultation fee in whole Toman (IRT); null when\
@@ -25413,6 +25426,43 @@ components:
       - expectedEmergency
       - inputText
       - scenarioId
+    ErrorResponse:
+      type: object
+      description: "Standard error envelope of the API (API v2, Appendix B)."
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: "When the error was produced (ISO-8601, UTC)."
+          example: 2026-11-09T07:30:00Z
+        status:
+          type: integer
+          format: int32
+          description: "HTTP status code, repeated inside the body."
+          example: 422
+        code:
+          type: string
+          description: Stable machine-readable error code.
+          example: VAL-010
+        message:
+          type: string
+          description: User-facing Persian description of the failure.
+          example: اطلاعات ارسالی معتبر نیست
+        fieldErrors:
+          type: array
+          description: "Validation failures, empty for failures that are not about a single field."
+          items:
+            type: object
+            description: One rejected input field.
+            properties:
+              field:
+                type: string
+                description: Name of the rejected field or parameter.
+                example: remindAt
+              message:
+                type: string
+                description: Why the value was rejected.
+                example: must be a future date
   securitySchemes:
     bearerAuth:
       type: http
