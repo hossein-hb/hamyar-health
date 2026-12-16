@@ -130,7 +130,7 @@ class BookingProposalServiceTest {
     void confirmCallsExistingBookingServiceWithExactRequest() {
         when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
                 .thenReturn(Optional.of(proposal));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
 
         BookAppointmentResponse booked = new BookAppointmentResponse(501L,
                 AppointmentStatus.PENDING_PAYMENT, ConsultationType.VIRTUAL, null,
@@ -166,7 +166,7 @@ class BookingProposalServiceTest {
     void takenSlotLeavesProposalDraftWithoutBooking() {
         when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
                 .thenReturn(Optional.of(proposal));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(true);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(true);
 
         assertThrows(ConflictException.class,
                 () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
@@ -182,7 +182,7 @@ class BookingProposalServiceTest {
     void failedBookingDoesNotMarkProposalConfirmed() {
         when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
                 .thenReturn(Optional.of(proposal));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
         when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
                 .thenThrow(ConflictException.overlap("overlapping appointment"));
 
@@ -200,7 +200,7 @@ class BookingProposalServiceTest {
     void missingFeesLeaveProposalDraftWithoutBooking() {
         when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
                 .thenReturn(Optional.of(proposal));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
         when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
                 .thenThrow(new FieldValidationException("sessionType",
                         "پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است"));
@@ -219,7 +219,7 @@ class BookingProposalServiceTest {
     void repeatedConfirmationDoesNotBookTwice() {
         when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
                 .thenReturn(Optional.of(proposal));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
         BookAppointmentResponse booked = new BookAppointmentResponse(501L,
                 AppointmentStatus.PENDING_PAYMENT, ConsultationType.VIRTUAL, null,
                 slot.getStartAt(), slot.getEndAt(), true, null, List.of(),
@@ -236,5 +236,20 @@ class BookingProposalServiceTest {
         assertEquals(BookingProposalStatus.CONFIRMED, proposal.getStatus());
         assertSame(appointment, proposal.getAppointment());
         verify(appointmentService, times(1)).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
+    }
+
+    @Test
+    @DisplayName("confirmation expires due holds of the slot and patient before the slot check")
+    void confirmExpiresDueHoldsBeforeSlotCheck() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(true);
+
+        assertThrows(ConflictException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        verify(appointmentRepository).expireDueForSlot(SLOT_ID, NOW);
+        verify(appointmentRepository).expireDueForPatient(PATIENT_ID, NOW);
+        verify(appointmentService, never()).book(any(), any());
     }
 }

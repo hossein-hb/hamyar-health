@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -81,7 +83,7 @@ class AvailabilitySlotServiceTest {
         AvailabilitySlot other = TestFixtures.slot(6L, doctor);
 
         when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(5L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
         when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(mine, other));
 
@@ -94,7 +96,7 @@ class AvailabilitySlotServiceTest {
     void updateIgnoresTheSlotItself() {
         AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
         when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(5L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
         when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(mine));
 
@@ -114,9 +116,9 @@ class AvailabilitySlotServiceTest {
                 .thenReturn(Optional.of(doctor));
         when(slotRepository.findAll(any(Specification.class), any(Sort.class)))
                 .thenReturn(List.of(past, free, booked, closed));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(5L), anyList())).thenReturn(false);
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(true);
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(7L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(true);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(7L), anyList(), any())).thenReturn(false);
 
         List<SlotResponse> slots = slotService.listPublicSlots(20L, null, true);
 
@@ -135,12 +137,70 @@ class AvailabilitySlotServiceTest {
                 .thenReturn(Optional.of(doctor));
         when(slotRepository.findNextOpen(eq(20L), any(Instant.class), anyList(), any(Pageable.class)))
                 .thenReturn(List.of(booked, free));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(5L), anyList())).thenReturn(true);
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(true);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(false);
 
         Optional<SlotResponse> next = slotService.nextAvailable(20L, ConsultationType.VIRTUAL);
 
         assertEquals(6L, next.orElseThrow().id().longValue());
+    }
+
+    @Test
+    @DisplayName("a doctor can edit a slot whose unpaid hold has expired")
+    void updateAllowsSlotWithExpiredHold() {
+        AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
+        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
+        when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(mine));
+
+        slotService.update(DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(TestFixtures.NOW.plusSeconds(5 * 86400),
+                        TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null));
+
+        verify(appointmentRepository).expireDueForSlot(5L, TestFixtures.NOW);
+        verify(appointmentRepository).existsActiveBySlotIdAt(eq(5L), anyList(), eq(TestFixtures.NOW));
+    }
+
+    @Test
+    @DisplayName("a doctor cannot structurally edit a slot with an open unpaid hold")
+    void updateRejectsSlotWithOpenHold() {
+        AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
+        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> slotService.update(DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(TestFixtures.NOW.plusSeconds(5 * 86400),
+                        TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null)));
+        verify(appointmentRepository).expireDueForSlot(5L, TestFixtures.NOW);
+    }
+
+    @Test
+    @DisplayName("a doctor can delete a slot whose unpaid hold has expired")
+    void deleteAllowsSlotWithExpiredHold() {
+        AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
+        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
+        when(appointmentRepository.existsBySlotId(5L)).thenReturn(false);
+
+        slotService.delete(DOCTOR_USER_ID, 5L);
+
+        verify(appointmentRepository).expireDueForSlot(5L, TestFixtures.NOW);
+        verify(appointmentRepository).deleteExpiredForSlot(5L);
+        verify(slotRepository).delete(mine);
+    }
+
+    @Test
+    @DisplayName("a doctor cannot delete a slot with an open unpaid hold")
+    void deleteRejectsSlotWithOpenHold() {
+        AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
+        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> slotService.delete(DOCTOR_USER_ID, 5L));
+
+        verify(appointmentRepository, never()).deleteExpiredForSlot(5L);
+        verify(slotRepository, never()).delete(mine);
     }
 
     private AvailabilitySlot slotAt(long id, Instant startAt, boolean open) {

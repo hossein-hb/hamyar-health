@@ -427,6 +427,34 @@ class ReminderServiceTest {
     }
 
     @Test
+    @DisplayName("a new lead time on an expired appointment is rejected")
+    void setLeadTimeRejectsAnExpiredAppointment() {
+        Appointment appointment = appointment(NOW.plusSeconds(10 * 3600));
+        appointment.setStatus(AppointmentStatus.EXPIRED);
+        Reminder reminder = reminderOf(appointment);
+        when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
+
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
+                () -> reminderService.setLeadTime(PATIENT_ID, 4L,
+                        new UpdateReminderLeadTimeRequest(true, 0, 30)));
+        assertTrue(exception.getMessage().contains("منقضی"));
+        verify(reminderRepository, never()).save(any(Reminder.class));
+    }
+
+    @Test
+    @DisplayName("a new lead time on a completed or non-live appointment is rejected")
+    void setLeadTimeRejectsNonLiveAppointment() {
+        Appointment appointment = appointment(NOW.plusSeconds(10 * 3600));
+        appointment.setStatus(AppointmentStatus.COMPLETED);
+        Reminder reminder = reminderOf(appointment);
+        when(reminderRepository.findByIdAndUserId(4L, PATIENT_ID)).thenReturn(Optional.of(reminder));
+
+        assertThrows(BusinessRuleViolationException.class, () -> reminderService.setLeadTime(
+                PATIENT_ID, 4L, new UpdateReminderLeadTimeRequest(true, 0, 30)));
+        verify(reminderRepository, never()).save(any(Reminder.class));
+    }
+
+    @Test
     @DisplayName("a new lead time on a started appointment is rejected")
     void setLeadTimeRejectsAStartedAppointment() {
         Appointment appointment = appointment(NOW.minusSeconds(60));

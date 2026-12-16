@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -130,7 +131,7 @@ class AppointmentServiceTest {
         slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(false);
         when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
                 .thenReturn(false);
@@ -164,7 +165,7 @@ class AppointmentServiceTest {
         slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(false);
         when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
                 .thenReturn(false);
@@ -206,7 +207,7 @@ class AppointmentServiceTest {
         slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(false);
         when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
                 .thenReturn(false);
@@ -234,7 +235,7 @@ class AppointmentServiceTest {
         slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(false);
 
         FieldValidationException exception = assertThrows(FieldValidationException.class,
@@ -258,7 +259,7 @@ class AppointmentServiceTest {
         slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(false);
 
         FieldValidationException exception = assertThrows(FieldValidationException.class,
@@ -328,7 +329,7 @@ class AppointmentServiceTest {
     void alreadyBookedSlotIsRejected() {
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(true);
 
         ConflictException exception = assertThrows(ConflictException.class,
@@ -338,8 +339,8 @@ class AppointmentServiceTest {
         assertEquals("BIZ-002", exception.getCode());
         assertEquals(409, exception.getStatus().value());
         verify(appointmentRepository, never()).save(any(Appointment.class));
-        verify(appointmentRepository).existsBySlotIdAndStatusIn(eq(SLOT_ID),
-                argThat(statuses -> statuses.contains(AppointmentStatus.PENDING_PAYMENT)));
+        verify(appointmentRepository).existsActiveBySlotIdAt(eq(SLOT_ID),
+                argThat(statuses -> statuses.contains(AppointmentStatus.PENDING_PAYMENT)), any());
         verifyNoInteractions(sessionService, reminderService, notificationService);
     }
 
@@ -498,7 +499,7 @@ class AppointmentServiceTest {
         when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(false);
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
 
         appointmentService.reschedule(PATIENT_ID, 501L,
@@ -554,7 +555,7 @@ class AppointmentServiceTest {
         when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(false);
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
 
         appointmentService.reschedule(PATIENT_ID, 501L,
@@ -578,7 +579,7 @@ class AppointmentServiceTest {
         when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(false);
 
         FieldValidationException exception = assertThrows(FieldValidationException.class,
                 () -> appointmentService.reschedule(PATIENT_ID, 501L,
@@ -611,7 +612,7 @@ class AppointmentServiceTest {
         when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
         when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(false);
         when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
                 .thenReturn(true);
 
@@ -652,7 +653,7 @@ class AppointmentServiceTest {
         slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
         when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
         when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
-        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
                 .thenReturn(false);
         when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
                 .thenReturn(false);
@@ -662,5 +663,184 @@ class AppointmentServiceTest {
 
         assertEquals(List.of(), response.reminderIds());
         verifyNoInteractions(reminderService);
+    }
+
+    // ------------------------------------------------------------------ lazy payment expiry
+
+    @Test
+    @DisplayName("expireIfDue leaves an open payment window untouched")
+    void expireIfDueBeforeDeadlineDoesNothing() {
+        Appointment pending = pendingPayment(TestFixtures.NOW.plusSeconds(1));
+
+        boolean expired = appointmentService.expireIfDue(pending, TestFixtures.NOW);
+
+        org.junit.jupiter.api.Assertions.assertFalse(expired);
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, pending.getStatus());
+        verify(appointmentRepository, never()).saveAndFlush(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("expireIfDue expires a hold exactly at and after its deadline")
+    void expireIfDueAtAndAfterDeadlineExpires() {
+        Appointment atDeadline = pendingPayment(TestFixtures.NOW);
+        Appointment afterDeadline = pendingPayment(TestFixtures.NOW.minusSeconds(1));
+
+        assertTrue(appointmentService.expireIfDue(atDeadline, TestFixtures.NOW));
+        assertTrue(appointmentService.expireIfDue(afterDeadline, TestFixtures.NOW));
+
+        assertEquals(AppointmentStatus.EXPIRED, atDeadline.getStatus());
+        assertEquals(AppointmentStatus.EXPIRED, afterDeadline.getStatus());
+        verify(appointmentRepository, org.mockito.Mockito.times(2)).saveAndFlush(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("expireIfDue ignores other statuses and is idempotent")
+    void expireIfDueIgnoresOtherStatusesAndRepeatsSafely() {
+        Appointment confirmed = TestFixtures.appointment(502L, patient, doctor, slot, null);
+        confirmed.setPaymentExpiresAt(TestFixtures.NOW.minusSeconds(1));
+        Appointment expired = pendingPayment(TestFixtures.NOW.minusSeconds(1));
+
+        org.junit.jupiter.api.Assertions.assertFalse(
+                appointmentService.expireIfDue(confirmed, TestFixtures.NOW));
+        assertEquals(AppointmentStatus.CONFIRMED, confirmed.getStatus());
+
+        assertTrue(appointmentService.expireIfDue(expired, TestFixtures.NOW));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                appointmentService.expireIfDue(expired, TestFixtures.NOW));
+        assertEquals(AppointmentStatus.EXPIRED, expired.getStatus());
+        verify(appointmentRepository, org.mockito.Mockito.times(1))
+                .saveAndFlush(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("booking expires due holds of the slot and patient before the availability checks")
+    void bookExpiresDueHoldsBeforeChecks() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, null, null, null));
+
+        var ordered = inOrder(slotRepository, appointmentRepository);
+        ordered.verify(slotRepository).findByIdForUpdate(SLOT_ID);
+        ordered.verify(appointmentRepository).expireDueForSlot(SLOT_ID, TestFixtures.NOW);
+        ordered.verify(appointmentRepository).expireDueForPatient(PATIENT_ID, TestFixtures.NOW);
+        ordered.verify(appointmentRepository).existsActiveBySlotIdAt(eq(SLOT_ID), anyList(),
+                eq(TestFixtures.NOW));
+    }
+
+    @Test
+    @DisplayName("a patient cancels an unpaid hold without any financial record or notification")
+    void patientCancelsPendingPaymentWithoutFinancialOrNotification() {
+        Appointment pending = pendingPayment(TestFixtures.NOW.plusSeconds(900));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(pending));
+
+        var response = appointmentService.cancel(PATIENT_ID, 501L,
+                new CancelAppointmentRequest("انصراف"));
+
+        assertEquals(AppointmentStatus.CANCELLED, response.status());
+        assertEquals(AppointmentStatus.CANCELLED, pending.getStatus());
+        assertEquals(TestFixtures.NOW, pending.getCancelledAt());
+        assertEquals(PATIENT_ID, pending.getCancelledBy().getId().longValue());
+        assertEquals("انصراف", pending.getCancellationReason());
+        verify(appointmentRepository).save(pending);
+        verifyNoInteractions(cancellationFinancialService, notificationService, reminderService,
+                sessionService);
+    }
+
+    @Test
+    @DisplayName("the doctor cancels an unpaid hold without any financial record or notification")
+    void doctorCancelsPendingPaymentWithoutFinancialOrNotification() {
+        User doctorUser = TestFixtures.user(DOCTOR_USER_ID, RoleName.DOCTOR);
+        Appointment pending = pendingPayment(TestFixtures.NOW.plusSeconds(900));
+        when(userRepository.findById(DOCTOR_USER_ID)).thenReturn(Optional.of(doctorUser));
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(pending));
+
+        appointmentService.cancel(DOCTOR_USER_ID, 501L, new CancelAppointmentRequest("reason"));
+
+        assertEquals(AppointmentStatus.CANCELLED, pending.getStatus());
+        assertEquals(DOCTOR_USER_ID, pending.getCancelledBy().getId().longValue());
+        verifyNoInteractions(cancellationFinancialService, notificationService);
+    }
+
+    @Test
+    @DisplayName("cancelling a due unpaid hold expires it and rejects with BIZ-004")
+    void cancellingDuePendingPaymentExpiresAndRejects() {
+        Appointment pending = pendingPayment(TestFixtures.NOW);
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(pending));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> appointmentService.cancel(PATIENT_ID, 501L, new CancelAppointmentRequest(null)));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("مهلت پرداخت این نوبت تمام شده است", exception.getMessage());
+        assertEquals(AppointmentStatus.EXPIRED, pending.getStatus());
+        verify(appointmentRepository).saveAndFlush(pending);
+        verifyNoInteractions(cancellationFinancialService, notificationService);
+    }
+
+    @Test
+    @DisplayName("an admin cancels an unpaid hold without any financial record")
+    void adminCancelsPendingPaymentWithoutFinancialRecord() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        Appointment pending = pendingPayment(TestFixtures.NOW.plusSeconds(900));
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(appointmentRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(pending));
+
+        var response = appointmentService.cancelByAdmin(99L, 501L, "platform reason");
+
+        assertEquals(AppointmentStatus.CANCELLED, response.status());
+        assertEquals(99L, pending.getCancelledBy().getId().longValue());
+        assertEquals("platform reason", pending.getCancellationReason());
+        verifyNoInteractions(cancellationFinancialService, notificationService);
+    }
+
+    @Test
+    @DisplayName("rescheduling an expired appointment is rejected with BIZ-004")
+    void rescheduleRejectsExpiredAppointment() {
+        appointment.setStatus(AppointmentStatus.EXPIRED);
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> appointmentService.reschedule(PATIENT_ID, 501L,
+                        new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL)));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("مهلت پرداخت این نوبت تمام شده است", exception.getMessage());
+        verifyNoInteractions(slotRepository, cancellationFinancialService);
+    }
+
+    @Test
+    @DisplayName("completing an expired appointment is rejected with BIZ-004")
+    void completeRejectsExpiredAppointment() {
+        appointment.setStatus(AppointmentStatus.EXPIRED);
+        appointment.setStartAt(TestFixtures.NOW.minusSeconds(60));
+        when(appointmentRepository.findByIdAndDoctorUserId(501L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> appointmentService.complete(DOCTOR_USER_ID, 501L));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals(AppointmentStatus.EXPIRED, appointment.getStatus());
+    }
+
+    private Appointment pendingPayment(Instant expiresAt) {
+        Appointment pending = TestFixtures.appointment(501L, patient, doctor, slot, null);
+        pending.setStatus(AppointmentStatus.PENDING_PAYMENT);
+        pending.setPaymentExpiresAt(expiresAt);
+        return pending;
     }
 }

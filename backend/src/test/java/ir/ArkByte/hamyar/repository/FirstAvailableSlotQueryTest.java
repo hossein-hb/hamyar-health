@@ -38,7 +38,8 @@ class FirstAvailableSlotQueryTest {
     /** Noon of the seeded day; every window before it is in the past. */
     private static final Instant NOW = Instant.parse("2027-01-10T12:00:00Z");
     private static final List<AppointmentStatus> ACTIVE =
-            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED,
+                    AppointmentStatus.PENDING_PAYMENT);
 
     @Autowired
     private EntityManager entityManager;
@@ -97,6 +98,37 @@ class FirstAvailableSlotQueryTest {
         Map<Long, Instant> firstAvailable = firstAvailableFor(List.of(freeDoctor.getId()));
 
         assertTrue(firstAvailable.isEmpty());
+    }
+
+    @Test
+    @DisplayName("an open pending-payment hold keeps the slot busy while an expired one is ignored")
+    void pendingPaymentHoldIsTimeAware() {
+        Role role = entityManager.find(Role.class, (short) 1);
+        Specialty specialty = entityManager.createQuery("select s from Specialty s", Specialty.class)
+                .setMaxResults(1).getSingleResult();
+        Doctor doctor = doctor("pending-hold-doctor@example.com", "0000000014", specialty, role);
+        slotWithPendingHold(doctor, NOW.plusSeconds(3600), NOW.plusSeconds(900));
+        Instant later = NOW.plusSeconds(7200);
+        slotWithPendingHold(doctor, later, NOW.minusSeconds(60));
+        entityManager.flush();
+        entityManager.clear();
+
+        Map<Long, Instant> firstAvailable = firstAvailableFor(List.of(doctor.getId()));
+
+        assertEquals(later, firstAvailable.get(doctor.getId()));
+    }
+
+    private void slotWithPendingHold(Doctor doctor, Instant startAt, Instant expiresAt) {
+        AvailabilitySlot slot = new AvailabilitySlot(doctor, startAt, startAt.plusSeconds(1800),
+                SlotSessionType.VIRTUAL);
+        slot.setOpen(true);
+        entityManager.persist(slot);
+        Appointment appointment = new Appointment(firstPatient(), doctor, slot, startAt,
+                startAt.plusSeconds(1800), ConsultationType.VIRTUAL);
+        appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
+        appointment.snapshotPrice(new java.math.BigDecimal("100000.00"));
+        appointment.setPaymentExpiresAt(expiresAt);
+        entityManager.persist(appointment);
     }
 
     private Map<Long, Instant> firstAvailableFor(List<Long> doctorIds) {

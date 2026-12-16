@@ -39,21 +39,27 @@ class AppointmentPaymentHoldDomainTest {
     }
 
     @Test
-    void cancelFromPendingPaymentMovesToCancelledAndRecordsCancelledAt() {
+    void cancelFromPendingPaymentMovesToCancelledAndRecordsActorAndReason() {
         Appointment appointment = pendingPayment(Instant.parse("2035-01-01T09:15:00Z"));
         Instant cancelledAt = Instant.parse("2035-01-01T09:05:00Z");
+        var patient = new ir.ArkByte.hamyar.user.domain.User("p@example.com", "hash", "بیمار",
+                "0012345678", new ir.ArkByte.hamyar.user.domain.Role((short) 1,
+                        ir.ArkByte.hamyar.user.domain.RoleName.PATIENT));
 
-        appointment.cancelFromPendingPayment(cancelledAt);
+        appointment.cancelFromPendingPayment(cancelledAt, patient, "انصراف");
 
         assertEquals(AppointmentStatus.CANCELLED, appointment.getStatus());
         assertEquals(cancelledAt, appointment.getCancelledAt());
+        assertEquals(patient, appointment.getCancelledBy());
+        assertEquals("انصراف", appointment.getCancellationReason());
     }
 
     @Test
     void cancelFromPendingPaymentRejectsMissingInstant() {
         Appointment appointment = pendingPayment(Instant.parse("2035-01-01T09:15:00Z"));
 
-        assertThrows(IllegalArgumentException.class, () -> appointment.cancelFromPendingPayment(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> appointment.cancelFromPendingPayment(null, null, null));
         assertEquals(AppointmentStatus.PENDING_PAYMENT, appointment.getStatus());
     }
 
@@ -75,7 +81,8 @@ class AppointmentPaymentHoldDomainTest {
             assertEquals(status, appointment.getStatus());
 
             ConflictException cancel = assertThrows(ConflictException.class,
-                    () -> appointment.cancelFromPendingPayment(Instant.parse("2035-01-01T09:10:00Z")));
+                    () -> appointment.cancelFromPendingPayment(Instant.parse("2035-01-01T09:10:00Z"),
+                            null, null));
             assertEquals(ErrorCodes.INVALID_STATE, cancel.getCode());
             assertEquals(status, appointment.getStatus());
             assertNull(appointment.getCancelledAt());
