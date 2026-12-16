@@ -21368,8 +21368,527 @@ paths:
       security:
       - bearerAuth: []
 
+  /wallet:
+    get:
+      tags:
+      - Payments & Mock Gateway
+      summary: Get the current patient's wallet
+      description: |
+        PATIENT only. Returns the authenticated patient's wallet and creates a zero-balance
+        wallet on first access. Balance is in Toman (IRT) and remains separate from doctor
+        and platform financial accounts.
+      operationId: getCurrentWallet
+      responses:
+        "200":
+          description: Wallet balance in Toman (IRT).
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WalletResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+  /wallet/transactions:
+    get:
+      tags:
+      - Payments & Mock Gateway
+      summary: List wallet ledger entries
+      description: Returns the authenticated patient's wallet history, newest first. PATIENT only.
+      operationId: getWalletTransactions
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        schema:
+          type: string
+          default: createdAt,desc
+      responses:
+        "200":
+          description: A page of wallet ledger entries.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseWalletTransactionResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+  /wallet/topup:
+    post:
+      tags:
+      - Payments & Mock Gateway
+      summary: Start a wallet top-up
+      description: |
+        PATIENT only. Creates a PENDING WALLET_TOP_UP payment and returns a simulated Mock
+        Gateway URL. The wallet is credited only after a verified successful callback. No card,
+        CVV, OTP or banking credentials are requested.
+      operationId: topUpWallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInitiateRequest"
+      responses:
+        "201":
+          description: Pending payment and simulated gateway URL.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PaymentInitiateResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token or CSRF token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT.'
+        "422":
+          description: '`VAL-010` amount must be positive with at most two decimal places.'
+        "503":
+          description: '`SRV-002` the simulated gateway could not initialize the payment.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+  /payments/appointments/{appointmentId}/wallet:
+    post:
+      tags:
+      - Payments & Mock Gateway
+      summary: Pay an appointment from the patient's wallet
+      description: |
+        PATIENT only, for an appointment owned by the caller. No request body is accepted; the
+        amount is the immutable booking-time price snapshot and the active commission policy.
+        The endpoint locks the appointment, checks ownership and status, debits the patient's
+        internal wallet idempotently, approves the payment and posts the doctor/platform
+        allocations and ledgers in one transaction.
+
+        For a `PENDING_PAYMENT` appointment with an open window, the appointment becomes
+        `CONFIRMED` in the same transaction and `finalizeConfirmation` opens the virtual
+        session (for virtual visits), creates the reminder and sends the `APPOINTMENT_BOOKED`
+        notifications. The response carries `appointmentId` and `appointmentStatus`.
+
+        A past-due `PENDING_PAYMENT` hold is first moved to `EXPIRED` and then rejected with
+        `409 BIZ-004` (`مهلت پرداخت این نوبت تمام شده است`); no wallet debit happens. `EXPIRED`
+        returns the same message; `CANCELLED` and `COMPLETED` return their own `409 BIZ-004`
+        messages. A legacy `CONFIRMED` appointment with no payment history is still payable
+        without changing status or re-running finalization. A duplicate attempt for an
+        appointment that already has a payment attempt returns `409 BIZ-004` and never debits
+        twice. Insufficient wallet balance keeps the existing `422 BIZ-010` error and leaves
+        the appointment `PENDING_PAYMENT` with its deadline intact.
+      operationId: payAppointmentFromWallet
+      parameters:
+      - name: appointmentId
+        in: path
+        description: Appointment id owned by the authenticated patient.
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 501
+      responses:
+        "200":
+          description: Approved appointment payment and the current appointment status.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token or CSRF token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT.'
+        "404":
+          description: '`RES-001` appointment does not exist or does not belong to the caller.'
+        "409":
+          description: '`BIZ-004` payment window expired, appointment is EXPIRED/CANCELLED/COMPLETED, or a payment attempt already exists.'
+        "422":
+          description: '`BIZ-010` insufficient wallet balance, missing price snapshot, missing commission policy or ineligible doctor.'
+        "503":
+          description: '`SRV-002` a downstream service failed; the whole transaction is rolled back.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+  /payments/appointments/{appointmentId}/initiate:
+    post:
+      tags:
+      - Payments & Mock Gateway
+      summary: Initiate an appointment payment through the Mock Gateway
+      description: |
+        PATIENT only, for an appointment owned by the caller. Creates a separate APPOINTMENT
+        payment using the immutable booking-time price snapshot; no request body is accepted
+        and the client cannot set the amount or commission. Allowed only for a `PENDING_PAYMENT`
+        appointment with an open window or a legacy payable `CONFIRMED` appointment.
+
+        A past-due `PENDING_PAYMENT` hold is first moved to `EXPIRED` and then rejected with
+        `409 BIZ-004` (`مهلت پرداخت این نوبت تمام شده است`). `EXPIRED` returns the same
+        message; `CANCELLED` and `COMPLETED` return `409 BIZ-004` with their own messages.
+        A pending or approved appointment payment already present returns `409 BIZ-004`.
+
+        A verified successful callback (`GET /payments/callback`) for a `PENDING_PAYMENT`
+        appointment with an open window approves the payment, allocates the doctor/platform
+        shares, moves the appointment to `CONFIRMED` and runs finalization in one transaction.
+        A callback that arrives after the deadline first expires the appointment and then
+        refunds the full captured amount through `refundLateCollection`; callbacks on an
+        `EXPIRED` or `CANCELLED` appointment take the same full-refund path without
+        allocations. Repeated callbacks are idempotent.
+      operationId: initiateAppointmentPayment
+      parameters:
+      - name: appointmentId
+        in: path
+        description: Appointment id owned by the authenticated patient.
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 501
+      responses:
+        "201":
+          description: Appointment payment initiated on the Mock Gateway.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PaymentInitiateResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token or CSRF token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT.'
+        "404":
+          description: '`RES-001` appointment does not exist or does not belong to the caller.'
+        "409":
+          description: '`BIZ-004` payment window expired, appointment is EXPIRED/CANCELLED/COMPLETED, or a pending/approved payment exists.'
+        "422":
+          description: '`BIZ-010` missing price snapshot or no active commission policy is configured.'
+        "503":
+          description: '`SRV-002` the simulated gateway could not initialize the payment.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+  /payments/callback:
+    get:
+      tags:
+      - Payments & Mock Gateway
+      summary: Mock Gateway callback
+      description: |
+        Public mock callback. Only the stored unpredictable authority is verified; the generic
+        `accepted` acknowledgement is not proof that payment succeeded. Verified appointment
+        callbacks confirm an open `PENDING_PAYMENT` appointment; a late callback after expiry
+        or cancellation approves the capture and queues a full simulated refund through
+        `refundLateCollection` without any allocation or confirmation. Duplicate callbacks are
+        idempotent.
+      operationId: paymentCallback
+      parameters:
+      - name: paymentId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 501
+      - name: success
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - "true"
+          - "false"
+        example: "true"
+      - name: authority
+        in: query
+        required: true
+        schema:
+          type: string
+        example: opaque-authority
+      - name: gatewayReference
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Generic callback acknowledgement; unknown and invalid references are indistinguishable.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PaymentCallbackResponse"
+        "503":
+          description: '`SRV-002` the simulated gateway could not verify the callback.'
+  /payments/{id}:
+    get:
+      tags:
+      - Payments & Mock Gateway
+      summary: Get payment details
+      description: Only the payment owner or an administrator can view details. Amounts are Toman (IRT).
+      operationId: getPayment
+      parameters:
+      - name: id
+        in: path
+        description: Payment id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 501
+      responses:
+        "200":
+          description: Payment details, including appointmentId and appointmentStatus for appointment payments.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "404":
+          description: '`RES-001` payment does not exist or is not visible to the caller.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
+
 components:
   schemas:
+    PaymentStatus:
+      type: string
+      enum:
+      - PENDING
+      - APPROVED
+      - REJECTED
+      - CANCELED
+      - EXPIRED
+      - PARTIALLY_REFUNDED
+      - REFUNDED
+    PaymentPurpose:
+      type: string
+      enum:
+      - WALLET_TOP_UP
+      - APPOINTMENT
+    PaymentFundingSource:
+      type: string
+      enum:
+      - GATEWAY
+      - WALLET
+    WalletResponse:
+      type: object
+      description: Patient's internal wallet balance in Toman (IRT).
+      properties:
+        balance:
+          type: number
+          example: 50000.00
+        currency:
+          type: string
+          example: IRT
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-12-15T10:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2026-12-15T10:00:00Z
+    WalletTransactionResponse:
+      type: object
+      description: Immutable wallet ledger item; monetary amounts are Toman (IRT).
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 101
+        type:
+          type: string
+          enum:
+          - CREDIT
+          - DEBIT
+        amount:
+          type: number
+          example: 50000.00
+        balanceAfter:
+          type: number
+          example: 75000.00
+        referenceType:
+          type: string
+          example: APPOINTMENT_PAYMENT
+        referenceId:
+          type: integer
+          format: int64
+          example: 501
+        description:
+          type: string
+          example: Wallet payment for appointment 501
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-12-15T10:00:00Z
+    PageResponseWalletTransactionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/WalletTransactionResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PaymentInitiateRequest:
+      type: object
+      description: Starts a payment in Toman (IRT); for example 50000.00 means 50,000 Toman.
+      required:
+      - amount
+      properties:
+        amount:
+          type: number
+          minimum: 0.01
+          example: 50000.00
+          description: Positive amount in Toman (IRT), exact to two decimals.
+        description:
+          type: string
+          maxLength: 500
+          example: Wallet top-up
+    PaymentInitiateResponse:
+      type: object
+      description: Initiated payment and simulated gateway destination; amount is in Toman (IRT).
+      properties:
+        paymentId:
+          type: integer
+          format: int64
+          example: 501
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        amount:
+          type: number
+          example: 50000.00
+        currency:
+          type: string
+          example: IRT
+        gatewayUrl:
+          type: string
+          example: http://localhost:18080/payments/callback
+    PaymentCallbackResponse:
+      type: object
+      description: Generic mock callback acknowledgement; not proof that payment succeeded.
+      properties:
+        accepted:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Payment was approved.
+    PaymentResponse:
+      type: object
+      description: Payment details. Monetary amounts are Toman (IRT).
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 501
+        userId:
+          type: integer
+          format: int64
+          example: 10
+        amount:
+          type: number
+          example: 500000.00
+        currency:
+          type: string
+          example: IRT
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        gateway:
+          type: string
+          example: INTERNAL_WALLET
+        gatewayReference:
+          type: string
+          nullable: true
+        description:
+          type: string
+          example: پرداخت نوبت از کیف پول 501
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-12-15T10:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2026-12-15T10:00:00Z
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: 2026-12-15T10:01:00Z
+        approvedByUserId:
+          type: integer
+          format: int64
+          nullable: true
+        rejectionReason:
+          type: string
+          nullable: true
+        purpose:
+          $ref: "#/components/schemas/PaymentPurpose"
+        fundingSource:
+          $ref: "#/components/schemas/PaymentFundingSource"
+          nullable: true
+        appointmentId:
+          type: integer
+          format: int64
+          nullable: true
+          example: 501
+        appointmentStatus:
+          type: string
+          nullable: true
+          description: Current appointment status when this payment is for an appointment; null for wallet top-ups.
+          enum:
+          - PENDING
+          - CONFIRMED
+          - CANCELLED
+          - COMPLETED
+          - PENDING_PAYMENT
+          - EXPIRED
+          example: CONFIRMED
+        doctorId:
+          type: integer
+          format: int64
+          nullable: true
+          example: 30
+        doctorAllocationAmount:
+          type: number
+          nullable: true
+          example: 450000.00
+        hamyarCommissionAmount:
+          type: number
+          nullable: true
+          example: 50000.00
+        commissionRate:
+          type: number
+          nullable: true
+          example: 10.00
+      required:
+      - amount
+      - currency
+      - id
+      - purpose
+      - status
+      - userId
     CreateTicketRequest:
       type: object
       description: Body of `POST /tickets`.
@@ -22778,6 +23297,14 @@ components:
           format: date-time
           description: Moment the appointment was created.
           example: 2026-11-09T12:20:00Z
+        reminderIds:
+          type: array
+          description: Ids of the appointment reminders; empty before payment confirms a PENDING_PAYMENT booking.
+          items:
+            type: integer
+            format: int64
+          example:
+          - 61
         priceAmount:
           type: number
           description: "Price snapshot captured at booking time in whole Toman (IRT);\
@@ -22803,6 +23330,7 @@ components:
       - doctor
       - endAt
       - id
+      - reminderIds
       - sessionType
       - startAt
       - status

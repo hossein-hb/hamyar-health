@@ -115,7 +115,7 @@
 | `POST /doctors/me/slots/bulk` | تولید پنجره‌های هفتگی تکرارشونده | `ROLE_DOCTOR` | `BulkCreateSlotsRequest` | `BulkCreateSlotsResponse{createdCount,skippedConflicts}` | ۲۰۱ | ۴۰۳، ۴۲۲ بازهٔ بیش از یک سال / زمان نامعتبر |
 | `GET /doctors/me/slots` | اسلات‌های خود شامل بسته + آدرس جلسه | `ROLE_DOCTOR` | `SlotQueryParams`، `onlyOpen` (پیش‌فرض false) | `List<DoctorSlotResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
 | `PUT /doctors/me/slots/{slotId}` | ویرایش جزئی اسلات خود؛ نگه‌داشتن پرداخت سررسیدشده ابتدا منقضی می‌شود و مانع ویرایش ساختاری نیست | `ROLE_DOCTOR` | `UpdateSlotRequest` | `DoctorSlotResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نوبت فعال یا نگه‌داشتن باز / `BIZ-003` هم‌پوشانی، ۴۲۲ |
-| `DELETE /doctors/me/slots/{slotId}` | حذف اسلات؛ نگه‌داشتن پرداخت سررسیدشده منقضی و همراه اسلات حذف می‌شود، نگه‌داشتن باز یا نوبت دیگر مانع است | `ROLE_DOCTOR` | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` اسلات نوبت فعال یا نگه‌داشتن باز دارد |
+| `DELETE /doctors/me/slots/{slotId}` | حذف اسلات؛ فقط نوبت‌های `EXPIRED` که هیچ رکورد وابسته‌ای (پرداخت حتی `PENDING`/`REJECTED`/`CANCELED`، مالی، refund، cancellation، reminder، جلسهٔ مجازی، تیکت، پیشنهاد، نظر، مدرک، نسخه، اعلان یا جابه‌جایی) ندارند همراه اسلات حذف می‌شوند؛ اسلات قفل ردیف می‌شود؛ اگر نوبت `EXPIRED` رکورد وابسته داشته باشد یا نوبت فعال/نگه‌داشتن باز باشد `409 BIZ-004` برمی‌گردد | `ROLE_DOCTOR` | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` اسلات نوبت فعال، نگه‌داشتن باز یا نوبت منقضی با سابقهٔ مالی/رکورد وابسته دارد |
 
 ---
 
@@ -127,13 +127,25 @@
 | متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
 |---|---|---|---|---|---|---|
 | `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی همراه `priceAmount`/`priceCurrency` و `paymentTimeoutMinutes`؛ نگه‌داشتن سررسیدشده اسلات را اشغال حساب نمی‌کند | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار، ۴۲۲ `VAL-010` فقدان تعرفه |
-| `POST /appointments` | رزرو اسلات به صورت `PENDING_PAYMENT` با snapshot قیمت و `paymentExpiresAt` (مهلت پیش‌فرض ۱۵ دقیقه)؛ نگه‌داشتن سررسیدشدهٔ همان اسلات و بیمار پیش از بررسی‌ها منقضی می‌شود؛ بدون ساخت جلسه/یادآوری/اعلان تا تأیید پرداخت؛ اسلات تا پایان مهلت نگه داشته می‌شود | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته (نگه‌داشتن باز) / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
+| `POST /appointments` | رزرو اسلات به صورت `PENDING_PAYMENT` با snapshot قیمت و `paymentExpiresAt` (مهلت پیش‌فرض ۱۵ دقیقه)؛ نگه‌داشتن سررسیدشدهٔ همان اسلات و بیمار پیش از بررسی‌ها منقضی می‌شود؛ بدون ساخت جلسه/یادآوری/اعلان تا تأیید پرداخت؛ اسلات تا پایان مهلت نگه داشته می‌شود؛ پرداخت موفق (کیف پول یا callback درگاه) نوبت را `CONFIRMED` و `finalizeConfirmation` را اجرا می‌کند | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته (نگه‌داشتن باز) / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
 | `GET /appointments` | نوبت‌های خود؛ نگه‌داشتن‌های سررسیدشده پیش از خواندن به `EXPIRED` تبدیل می‌شوند | هر نقش | `status` تکرارشدنی، `from`، `to`، pageable (پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۱ |
-| `GET /appointments/{id}` | جزئیات برای طرفین؛ نگه‌داشتن سررسیدشدهٔ همین نوبت پیش از نمایش به `EXPIRED` تبدیل می‌شود | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
+| `GET /appointments/{id}` | جزئیات برای طرفین همراه `reminderIds`؛ نگه‌داشتن سررسیدشدهٔ همین نوبت پیش از نمایش به `EXPIRED` تبدیل می‌شود؛ پس از پرداخت `status=CONFIRMED`، `paymentExpiresAt=null` و برای مجازی اطلاعات جلسه از `GET /appointments/{id}/session` در پنجرهٔ مجاز در دسترس است | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
 | `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) و snapshot تعرفهٔ فعلی روی نوبت جدید `CONFIRMED`؛ نوبت `PENDING_PAYMENT` قابل جابه‌جایی نیست (`409 BIZ-004`)؛ نگه‌داشتن سررسیدشده اول `EXPIRED` و سپس `409 BIZ-004` با پیام «مهلت پرداخت این نوبت تمام شده است» و نوبت `EXPIRED` هم `409 BIZ-004` | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004` (از جمله `PENDING_PAYMENT`/`EXPIRED`)، ۴۲۲ `BIZ-010`/`VAL-010` فقدان تعرفه |
 | `PATCH /appointments/{id}/cancel` | لغو تا وقتی فعال و پیش از شروع؛ لغو `PENDING_PAYMENT` بدون جریمه و بدون رکورد مالی/اعلان؛ نگه‌داشتن سررسیدشده اول `EXPIRED` و سپس `409 BIZ-004` با پیام «مهلت پرداخت این نوبت تمام شده است» | فقط طرفین | `CancelAppointmentRequest` اختیاری | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
 | `PATCH /appointments/{id}/complete` | بستن ویزیت توسط پزشک | `ROLE_DOCTOR` + مالک | — | `AppointmentResponse` (نمای پزشک) | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نه `CONFIRMED`، ۴۲۲ هنوز شروع نشده |
 | `PUT /appointments/{id}/share-summary` | بیمار ارزیابی را وصل/قطع می‌کند | `ROLE_PATIENT` + مالک | `ShareSummaryRequest` | `AppointmentResponse` (نمای بیمار) | ۲۰۰ | ۴۰۴، ۴۲۲ `BIZ-010` ارزیابی متعلق به خودش نیست |
+
+### ۵.۶.۱ پرداخت نوبت و کیف پول — `payment/api/PaymentController.java` و `wallet/api/WalletController.java`
+
+| متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
+|---|---|---|---|---|---|---|
+| `GET /wallet` | کیف پول بیمار و ایجاد کیف با موجودی صفر در اولین دسترسی | `ROLE_PATIENT` | — | `WalletResponse` | ۲۰۰ | ۴۰۱، ۴۰۳ |
+| `GET /wallet/transactions` | تاریخچهٔ دفتر کیف پول | `ROLE_PATIENT` | pageable | `PageResponse<WalletTransactionResponse>` | ۲۰۰ | ۴۰۱، ۴۰۳ |
+| `POST /wallet/topup` | شروع شارژ کیف پول با درگاه Mock | `ROLE_PATIENT` | `PaymentInitiateRequest` | `PaymentInitiateResponse` | ۲۰۱ | ۴۲۲ `VAL-010`، ۵۰۳ `SRV-002` |
+| `POST /payments/appointments/{appointmentId}/wallet` | پرداخت نوبت از کیف پول؛ برای `PENDING_PAYMENT` با مهلت باز نوبت `CONFIRMED` و `finalizeConfirmation` اجرا می‌شود؛ پاسخ `appointmentId` و `appointmentStatus` دارد؛ نوبت `CONFIRMED` قدیمی بدون تغییر وضعیت و بدون finalize مجدد پذیرفته می‌شود | `ROLE_PATIENT` + مالک | — | `PaymentResponse` | ۲۰۰ | ۴۰۳، ۴۰۴، ۴۰۹ `BIZ-004` (مهلت تمام‌شده با پیام «مهلت پرداخت این نوبت تمام شده است»، `EXPIRED`، `CANCELLED`، `COMPLETED`، تلاش پرداخت تکراری)، ۴۲۲ `BIZ-010` (موجودی ناکافی یا نبود قیمت/سیاست کارمزد) |
+| `POST /payments/appointments/{appointmentId}/initiate` | شروع پرداخت نوبت با درگاه Mock؛ فقط `PENDING_PAYMENT` با مهلت باز یا `CONFIRMED` قدیمی | `ROLE_PATIENT` + مالک | — | `PaymentInitiateResponse` | ۲۰۱ | ۴۰۳، ۴۰۴، ۴۰۹ `BIZ-004` (مهلت تمام‌شده/`EXPIRED`/`CANCELLED`/`COMPLETED`/پرداخت در حال انجام یا تأییدشده)، ۴۲۲، ۵۰۳ |
+| `GET /payments/callback` | callback عمومی درگاه Mock؛ موفقیت تأییدشده نوبت `PENDING_PAYMENT` مهلت‌دار را `CONFIRMED` و finalize می‌کند؛ callback دیررس روی `EXPIRED`/`CANCELLED` کل مبلغ را از مسیر `refundLateCollection` برمی‌گرداند؛ callback تکراری idempotent است | عمومی | `paymentId`، `success`، `authority`، `gatewayReference` اختیاری | `PaymentCallbackResponse` | ۲۰۰ | ۵۰۳ `SRV-002` |
+| `GET /payments/{id}` | جزئیات پرداخت برای مالک یا مدیر | مالک یا `ROLE_ADMIN` | — | `PaymentResponse` (شامل `appointmentId` و `appointmentStatus`) | ۲۰۰ | ۴۰۱، ۴۰۴ |
 
 ---
 
@@ -318,13 +330,18 @@
    `paymentExpiresAt = Instant.now(clock) + hamyar.appointment.payment-timeout-minutes` →
    `AppointmentRepository.save` → `AuditService.recordActor`. در این مرحله هیچ جلسهٔ مجازی، یادآوری یا
    اعلان `APPOINTMENT_BOOKED` ساخته نمی‌شود؛ این اثرها در `AppointmentService.finalizeConfirmation`
-   (بعد از تأیید پرداخت، که هنوز در مرحلهٔ بعدی پیاده‌سازی می‌شود) اجرا می‌شوند.
+   بعد از تأیید پرداخت (پرداخت از کیف پول یا callback موفق درگاه، در همان تراکنش) اجرا می‌شوند.
 3. `AppointmentMapper.toBookResponse` مقدار `BookAppointmentResponse` را با `paymentExpiresAt` و
    `reminderIds` خالی می‌سازد.
 4. کنترلر آن را در `ResponseEntity.created(Location: /appointments/{id})` می‌پیچد.
 
-جریان کلی رزرو: `رزرو → PENDING_PAYMENT → پرداخت تا N دقیقه` (پیش‌فرض ۱۵ دقیقه). تأیید بعد از پرداخت
-هنوز در حال پیاده‌سازی است؛ تا آن زمان نوبت در `PENDING_PAYMENT` می‌ماند و اسلات را نگه داشته است.
+جریان کلی رزرو: `رزرو → PENDING_PAYMENT → پرداخت تا N دقیقه` (پیش‌فرض ۱۵ دقیقه).
+پرداخت موفق از کیف پول (`POST /payments/appointments/{id}/wallet`) یا callback موفق درگاه Mock نوبت را در
+همان تراکنش `CONFIRMED` می‌کند و `finalizeConfirmation` (جلسهٔ مجازی، یادآوری، اعلان `APPOINTMENT_BOOKED`
+برای بیمار و پزشک) را اجرا می‌کند. اگر مهلت گذشته باشد، ابتدا `EXPIRED` ثبت و `409 BIZ-004` با پیام
+«مهلت پرداخت این نوبت تمام شده است» برگردانده می‌شود؛ callback دیررس برای نوبت `EXPIRED` یا `CANCELLED`
+فقط کل مبلغ را از مسیر `refundLateCollection` به‌صورت بازپرداخت شبیه‌سازی‌شده در صف قرار می‌دهد و
+allocation/تأیید/اعلان نمی‌سازد.
 
 انقضای lazy: هر خواندن یا نوشتن مرتبط (رزرو، پیشنهاد رزرو، ویرایش/حذف اسلات، لغو، جابه‌جایی،
 `GET /appointments`، `GET /appointments/{id}`، `GET /doctors/me/appointments`) نگه‌داشتن‌های

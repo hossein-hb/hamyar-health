@@ -58,8 +58,44 @@ sequenceDiagram
 اثرهای جانبی در همان تراکنش: یک ردیف `appointments` در وضعیت `PENDING_PAYMENT` با snapshot قیمت و
 `payment_expires_at`، و ردیف‌های audit که تریگرها می‌نویسند. جلسهٔ مجازی، یادآوری و اعلان
 `APPOINTMENT_BOOKED` در این مرحله ساخته نمی‌شوند؛ آن‌ها در `AppointmentService.finalizeConfirmation`
-پس از تأیید پرداخت (که هنوز در حال پیاده‌سازی است) اجرا می‌شوند. اسلات تا پایان مهلت پرداخت برای این نوبت
-نگه داشته می‌شود و رزرو دوم روی همان اسلات `409 BIZ-002` می‌گیرد.
+پس از تأیید پرداخت (پرداخت از کیف پول یا callback موفق درگاه در همان تراکنش) اجرا می‌شوند. اسلات تا پایان
+مهلت پرداخت برای این نوبت نگه داشته می‌شود و رزرو دوم روی همان اسلات `409 BIZ-002` می‌گیرد.
+
+---
+
+## ۱۱.۱.۱ تأیید پس از پرداخت و callback دیررس
+
+- **پرداخت از کیف پول** (`PaymentService.payAppointmentFromWallet`): قفل ردیف نوبت با
+  `findByIdAndPatientIdForUpdate` → بررسی مالکیت → اگر `PENDING_PAYMENT` و مهلت باز است ادامه، وگرنه
+  `expireIfDue` (ذخیرهٔ `EXPIRED` با `noRollbackFor = ConflictException`) سپس `409 BIZ-004` با پیام
+  «مهلت پرداخت این نوبت تمام شده است»؛ `EXPIRED` همان پیام، `CANCELLED`/`COMPLETED` پیام اختصاصی
+  `409 BIZ-004`؛ `CONFIRMED` قدیمی بدون تغییر وضعیت و بدون finalize مجدد مجاز است → بررسی وجود هر تلاش
+  پرداخت قبلی (`409 BIZ-004`، بدون کسر دوباره) → کسر idempotent کیف پول → `approve` پرداخت → `allocate`
+  (دفاتر پزشک و پلتفرم) → برای `PENDING_PAYMENT`: `confirmAfterPayment` (پاک‌شدن `paymentExpiresAt`) و
+  `finalizeConfirmation` (جلسهٔ مجازی، یادآوری، اعلان `APPOINTMENT_BOOKED` برای بیمار و پزشک). کمبود موجودی
+  `422 BIZ-010` می‌دهد و کل تراکنش rollback می‌شود؛ نوبت `PENDING_PAYMENT` و مهلتش دست‌نخورده می‌ماند.
+- **درگاه Mock** (`initiateAppointment` / `processCallback`): `initiateAppointment` فقط `PENDING_PAYMENT`
+  با مهلت باز یا `CONFIRMED` قدیمی را می‌پذیرد؛ مهلت گذشته ابتدا `EXPIRED` و سپس `409 BIZ-004`؛
+  `EXPIRED`/`CANCELLED`/`COMPLETED` هم `409 BIZ-004`. در `processCallback` قفل نوبت پیش از قفل پرداخت
+  گرفته می‌شود؛ callback موفق برای `PENDING_PAYMENT` مهلت‌دار: `approve` + `allocate` +
+  `confirmAfterPayment` + `finalizeConfirmation` در یک تراکنش. اگر مهلت گذشته باشد نوبت اول `EXPIRED`
+  می‌شود و سپس `refundLateCollection` کل مبلغ را در صف بازپرداخت شبیه‌سازی‌شده می‌گذارد؛ برای نوبت
+  `EXPIRED` یا `CANCELLED` هم همان مسیر بدون allocation/تأیید/اعلان اجرا می‌شود. callback تکراری
+  (پرداخت `APPROVED`/`PARTIALLY_REFUNDED`/`REFUNDED`) فقط تأیید idempotent برمی‌گرداند. `approve` اداری
+  همچنان `409 BIZ-004` است.
+- **پرداخت PENDING درگاه هنگام لغو یا انقضا**: پرداخت دست‌نخورده `PENDING` می‌ماند (لغو `PENDING_PAYMENT`
+  بدون رکورد مالی است و انقضا فقط نوبت را `EXPIRED` می‌کند)؛ چون `initiateAppointment` روی
+  `EXPIRED`/`CANCELLED` رد می‌شود و `payAppointmentFromWallet` هم هر تلاش قبلی پرداخت را رد می‌کند،
+  پرداخت رقیب ساخته نمی‌شود. اگر بعداً callback موفق برسد، `refundLateCollection` کل مبلغ را برمی‌گرداند.
+  تنها ریسک باقی‌مانده این است که تا زمان رسیدن callback یا مرحلهٔ ۶ (Scheduler و `expirePending`)، ردیف
+  پرداخت `PENDING` باقی می‌ماند؛ این مورد عمداً در این مرحله به Scheduler وصل نشد.
+- **حذف اسلات**: `AppointmentRepository.deleteExpiredForSlot` فقط نوبت‌های `EXPIRED` بدون هیچ رکورد
+  وابسته (پرداخت با هر وضعیت، allocation، دفتر پزشک/پلتفرم، cancellation، refund از طریق payment،
+  reminder، جلسهٔ مجازی، تیکت، پیشنهاد، نظر، مدرک، نسخه، اعلان یا نوبت جابه‌جاشده) را حذف می‌کند.
+  `AvailabilitySlotService.delete` ابتدا ردیف اسلات را `findByIdForUpdate` قفل می‌کند؛ اگر نوبت منقضی
+  دارای رکورد وابسته باشد اسلات حذف نمی‌شود و `409 BIZ-004` با پیام «این بازه دارای نوبت منقضی با سابقه
+  مالی یا رکورد وابسته است و قابل حذف نیست» برمی‌گردد. دلیل انتخاب: امن‌تر از حذف نرم است، تاریخچهٔ مالی
+  را حفظ می‌کند و با الگوی ۴۰۹ فعلی اسلات سازگار است.
 
 ---
 
@@ -109,7 +145,7 @@ stateDiagram-v2
     [*] --> PENDING_PAYMENT: book (مهلت پرداخت)
     PENDING_PAYMENT --> CANCELLED: cancel (بدون جریمه و بدون رکورد مالی)
     PENDING_PAYMENT --> EXPIRED: انقضای lazy در خواندن/نوشتن (مهلت تمام‌شده)
-    PENDING_PAYMENT --> CONFIRMED: تأیید پس از پرداخت (در حال پیاده‌سازی)
+    PENDING_PAYMENT --> CONFIRMED: پرداخت موفق کیف پول یا callback درگاه + finalizeConfirmation
     [*] --> CONFIRMED: reschedule (نوبت جایگزین) / ردیف قدیمی
     [*] --> PENDING
     PENDING --> CANCELLED: cancel
@@ -120,9 +156,9 @@ stateDiagram-v2
     EXPIRED --> [*]: کامل/جابه‌جایی/جلسه/پرداخت مجاز نیست (409 BIZ-004)
 ```
 
-نکته: `PENDING` در enum و پیش‌فرض DDL وجود دارد، اما `AppointmentMapper.toNewAppointmentFromSlot` همیشه
-`CONFIRMED` می‌سازد و **هیچ چیزی در کد `PENDING → CONFIRMED` را انجام نمی‌دهد**. در عمل نوبت‌ها
-`CONFIRMED` متولد می‌شوند.
+نکته: `PENDING` در enum و پیش‌فرض DDL وجود دارد، اما `AppointmentService.book` پس از
+`AppointmentMapper.toNewAppointmentFromSlot` وضعیت را صریحاً روی `PENDING_PAYMENT` با `paymentExpiresAt`
+می‌گذارد؛ نوبت‌های قدیمی/جابه‌جایی‌شده همچنان `CONFIRMED` هستند.
 
 ---
 

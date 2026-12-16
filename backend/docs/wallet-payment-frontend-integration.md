@@ -50,12 +50,57 @@ Roles are `PATIENT`, `DOCTOR`, and `ADMIN`. Patient wallet endpoints are PATIENT
 
 ## Appointment payment
 
-The appointment payment amount and commission are determined by the immutable price captured when the appointment was booked and the active commission policy. The client must not send an amount or commission.
+The complete booking flow is:
 
-- Mock Gateway: `POST /payments/appointments/{appointmentId}/initiate` returns `201` and a simulated `gatewayUrl`; then follow the URL and read the resulting state from the payment API.
-- Patient wallet: `POST /payments/appointments/{appointmentId}/wallet` has no request body and returns `200` with `PaymentResponse`. The patient must own the appointment and have sufficient wallet balance.
+`POST /appointments` (201, `status=PENDING_PAYMENT`, `paymentExpiresAt`, `priceAmount`) ->
+pay from wallet or Mock Gateway before `paymentExpiresAt` -> appointment becomes `CONFIRMED`
+-> `GET /appointments/{id}` returns `CONFIRMED`, `reminderIds` and `paymentExpiresAt = null`;
+for a virtual visit the session row is opened and `GET /appointments/{id}/session` returns its
+attendance details inside the join window.
 
-A verified gateway capture or wallet-funded appointment payment records internal payment allocation, doctor earnings/debt recovery, and the platform share according to the stored policy snapshot. Patient wallet, doctor financial account, and platform financial account remain distinct. No real transfer or settlement occurs.
+The appointment payment amount and commission are determined by the immutable price captured
+when the appointment was booked and the active commission policy. The client must not send an
+amount or commission.
+
+- Patient wallet: `POST /payments/appointments/{appointmentId}/wallet` has no request body and
+  returns `200` with `PaymentResponse`. The patient must own the appointment and have sufficient
+  wallet balance. In one transaction the appointment row is locked, the wallet is debited with an
+  idempotent `APPOINTMENT_PAYMENT` reference, the payment is approved, allocations and doctor /
+  platform ledgers are posted, and for a `PENDING_PAYMENT` appointment the status becomes
+  `CONFIRMED` followed by finalization (virtual session, appointment reminder and
+  `APPOINTMENT_BOOKED` notifications for both patient and doctor). `PaymentResponse` carries
+  `appointmentId` and `appointmentStatus` (`CONFIRMED` after this flow).
+- Mock Gateway: `POST /payments/appointments/{appointmentId}/initiate` returns `201` and a
+  simulated `gatewayUrl`; then follow the URL and read the resulting state from the payment API.
+  `GET /payments/callback` verifies the stored authority. A verified callback for a
+  `PENDING_PAYMENT` appointment with an open window approves the payment, posts allocations and
+  confirms and finalizes the appointment in the same transaction.
+- A `PENDING_PAYMENT` appointment whose deadline has passed is first moved to `EXPIRED` and then
+  rejected with `409 BIZ-004` and the message `مهلت پرداخت این نوبت تمام شده است`; no money is
+  debited. `EXPIRED` returns the same error; `CANCELLED` and `COMPLETED` return their own
+  `409 BIZ-004` messages. A legacy `CONFIRMED` appointment without payment history is still
+  payable without changing status or re-running finalization.
+- A duplicate payment attempt (double click or retry after success) returns `409 BIZ-004`
+  (`برای این نوبت قبلاً تلاش پرداخت ثبت شده است`) and never debits the wallet twice.
+- Insufficient wallet balance returns the existing `422 BIZ-010` error
+  (`موجودی کیف پول برای این برداشت کافی نیست`); the transaction rolls back and the appointment
+  stays `PENDING_PAYMENT` with its original deadline, so the patient can top up and retry.
+- Late gateway callback: if the appointment is already `EXPIRED` or `CANCELLED` (or its deadline
+  passes before the callback is processed), the capture is approved and the full amount is
+  queued as a simulated refund through `refundLateCollection`; no allocation, confirmation,
+  reminder, session or `APPOINTMENT_BOOKED` notification is created. Repeated callbacks are
+  idempotent. An admin `POST /payments/{id}/approve` still answers `409 BIZ-004`.
+
+A verified gateway capture or wallet-funded appointment payment records internal payment
+allocation, doctor earnings/debt recovery, and the platform share according to the stored policy
+snapshot. Patient wallet, doctor financial account, and platform financial account remain
+distinct. No real transfer or settlement occurs.
+
+Answering `GET /payments/{id}` after a wallet appointment payment contains `appointmentId` and
+`appointmentStatus`; the same fields exist on `GET /payments` rows. Cancellation of a paid
+`CONFIRMED` appointment keeps using `CancellationFinancialService` and the active cancellation
+policy. Rescheduling a collected appointment is still rejected (`409 BIZ-004`); the supported
+change path is cancel and book again.
 
 ## Payment history and administration
 
@@ -73,7 +118,7 @@ Cancellation responses contain the appointment projection only; they do not cont
 - Patient or doctor party: `PATCH /appointments/{id}/cancel` with an optional body such as `{ "reason": "..." }`.
 - Administrator: `PATCH /appointments/admin/{id}/cancel`, also with an optional reason body.
 - Administrator emergency exemption: `PATCH /appointments/admin/{id}/emergency-exemption` with required non-blank `reason` (maximum 255 characters).
-- Patient or doctor party reschedule: `PATCH /appointments/{id}/reschedule` with the new `slotId` and optional `sessionType`.
+- Patient or doctor party reschedule: `PATCH /appointments/{id}/reschedule` with the new `slotId` and optional `sessionType`. A collected (`APPROVED`/refunded) appointment cannot be rescheduled (`409 BIZ-004`); cancel it and book again.
 
 After cancellation, inspect the returned appointment state. The patient who owns the payment can locate it through `GET /payments` and match `appointmentId`; ADMIN can locate it through `GET /admin/payments`. Then a PATIENT who owns the payment or an ADMIN can request `GET /payments/{paymentId}/refunds?page=0&size=20&sort=createdAt,desc`. DOCTOR callers cannot read patient refund history.
 
