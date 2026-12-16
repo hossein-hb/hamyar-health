@@ -42,7 +42,6 @@ import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.BookingProposalService;
-import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.appointment.service.VoiceIntentParser;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
@@ -80,7 +79,6 @@ class BookingProposalServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private AppointmentMapper appointmentMapper;
     @Mock private AppointmentService appointmentService;
-    @Mock private SessionService sessionService;
     @Mock private VoiceIntentParser intentParser;
     @Mock private SpeechToTextClient speechToTextClient;
 
@@ -95,7 +93,7 @@ class BookingProposalServiceTest {
     void setUp() {
         service = new BookingProposalService(proposalRepository, appointmentRepository,
                 slotRepository, doctorRepository, specialtyRepository, userRepository,
-                appointmentMapper, appointmentService, sessionService, intentParser,
+                appointmentMapper, appointmentService, intentParser,
                 speechToTextClient, CLOCK, ZONE);
 
         patient = TestFixtures.user(PATIENT_ID, RoleName.PATIENT);
@@ -125,7 +123,6 @@ class BookingProposalServiceTest {
         assertNull(proposal.getAppointment());
         verify(appointmentService, never()).book(any(), any());
         verify(appointmentRepository, never()).save(any());
-        verify(sessionService, never()).openIfVirtual(any());
     }
 
     @Test
@@ -136,9 +133,9 @@ class BookingProposalServiceTest {
         when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
 
         BookAppointmentResponse booked = new BookAppointmentResponse(501L,
-                AppointmentStatus.CONFIRMED, ConsultationType.VIRTUAL, null,
+                AppointmentStatus.PENDING_PAYMENT, ConsultationType.VIRTUAL, null,
                 slot.getStartAt(), slot.getEndAt(), true, null, List.of(),
-                new BigDecimal("400000"), "IRT");
+                new BigDecimal("400000"), "IRT", NOW.plusSeconds(900));
         when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
                 .thenReturn(booked);
         Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, assessment);
@@ -148,6 +145,7 @@ class BookingProposalServiceTest {
                 new ConfirmBookingProposalRequest(true));
 
         assertSame(booked, result);
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, result.status());
         ArgumentCaptor<BookAppointmentRequest> requestCaptor =
                 ArgumentCaptor.forClass(BookAppointmentRequest.class);
         verify(appointmentService, times(1)).book(eq(PATIENT_ID), requestCaptor.capture());
@@ -161,7 +159,6 @@ class BookingProposalServiceTest {
         assertEquals(BookingProposalStatus.CONFIRMED, proposal.getStatus());
         assertSame(appointment, proposal.getAppointment());
         verify(proposalRepository).save(proposal);
-        verify(sessionService).openIfVirtual(appointment);
     }
 
     @Test
@@ -178,7 +175,6 @@ class BookingProposalServiceTest {
         assertNull(proposal.getAppointment());
         verify(appointmentService, never()).book(any(), any());
         verify(proposalRepository, never()).save(any());
-        verify(sessionService, never()).openIfVirtual(any());
     }
 
     @Test
@@ -197,7 +193,6 @@ class BookingProposalServiceTest {
         assertNull(proposal.getAppointment());
         verify(appointmentService, times(1)).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
         verify(proposalRepository, never()).save(any());
-        verify(sessionService, never()).openIfVirtual(any());
     }
 
     @Test
@@ -217,7 +212,6 @@ class BookingProposalServiceTest {
         assertNull(proposal.getAppointment());
         verify(appointmentService, times(1)).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
         verify(proposalRepository, never()).save(any());
-        verify(sessionService, never()).openIfVirtual(any());
     }
 
     @Test
@@ -227,9 +221,9 @@ class BookingProposalServiceTest {
                 .thenReturn(Optional.of(proposal));
         when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
         BookAppointmentResponse booked = new BookAppointmentResponse(501L,
-                AppointmentStatus.CONFIRMED, ConsultationType.VIRTUAL, null,
+                AppointmentStatus.PENDING_PAYMENT, ConsultationType.VIRTUAL, null,
                 slot.getStartAt(), slot.getEndAt(), true, null, List.of(),
-                new BigDecimal("400000"), "IRT");
+                new BigDecimal("400000"), "IRT", NOW.plusSeconds(900));
         when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
                 .thenReturn(booked);
         Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, assessment);
@@ -242,6 +236,5 @@ class BookingProposalServiceTest {
         assertEquals(BookingProposalStatus.CONFIRMED, proposal.getStatus());
         assertSame(appointment, proposal.getAppointment());
         verify(appointmentService, times(1)).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
-        verify(sessionService, times(1)).openIfVirtual(appointment);
     }
 }

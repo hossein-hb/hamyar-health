@@ -24,7 +24,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.appointment.api.AppointmentController;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.AttendanceMethod;
+import ir.ArkByte.hamyar.appointment.api.dto.AttendanceResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.SlotTimeResponse;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
@@ -44,10 +48,11 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     private AppointmentService appointmentService;
 
     private BookAppointmentResponse booked() {
-        return new BookAppointmentResponse(501L, AppointmentStatus.CONFIRMED, ConsultationType.VIRTUAL,
+        return new BookAppointmentResponse(501L, AppointmentStatus.PENDING_PAYMENT, ConsultationType.VIRTUAL,
                 new DoctorSummaryResponse(12L, "دکتر مریم احمدی", new SpecialtyResponse(3, "Cardiology")),
                 Instant.parse("2026-11-12T09:00:00Z"), Instant.parse("2026-11-12T09:30:00Z"),
-                false, null, List.of(61L, 62L), new BigDecimal("400000"), "IRT");
+                false, null, List.of(), new BigDecimal("400000"), "IRT",
+                Instant.parse("2026-11-12T09:15:00Z"));
     }
 
     @Test
@@ -63,9 +68,32 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/appointments/501"))
                 .andExpect(jsonPath("$.id").value(501))
-                .andExpect(jsonPath("$.reminderIds[0]").value(61))
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.reminderIds").isEmpty())
                 .andExpect(jsonPath("$.priceAmount").value(400000))
-                .andExpect(jsonPath("$.priceCurrency").value("IRT"));
+                .andExpect(jsonPath("$.priceCurrency").value("IRT"))
+                .andExpect(jsonPath("$.paymentExpiresAt").value("2026-11-12T09:15:00Z"));
+    }
+
+    @Test
+    @DisplayName("3.5.1 preview includes the price snapshot and payment timeout")
+    void previewReturnsPaymentTimeoutAndPrice() throws Exception {
+        when(appointmentService.preview(eq(USER_ID), any())).thenReturn(new AppointmentPreviewResponse(
+                new DoctorSummaryResponse(12L, "دکتر مریم احمدی", new SpecialtyResponse(3, "Cardiology")),
+                new SlotTimeResponse(345L, Instant.parse("2026-11-12T09:00:00Z"),
+                        Instant.parse("2026-11-12T09:30:00Z")),
+                ConsultationType.VIRTUAL,
+                new AttendanceResponse(AttendanceMethod.VIDEO, null,
+                        Instant.parse("2026-11-12T08:45:00Z")),
+                false, 60, new BigDecimal("400000"), "IRT", 15));
+
+        mockMvc.perform(post("/appointments/preview").with(as(RoleName.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"doctorId\":12,\"slotId\":345,\"sessionType\":\"VIRTUAL\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceAmount").value(400000))
+                .andExpect(jsonPath("$.priceCurrency").value("IRT"))
+                .andExpect(jsonPath("$.paymentTimeoutMinutes").value(15));
     }
 
     @Test

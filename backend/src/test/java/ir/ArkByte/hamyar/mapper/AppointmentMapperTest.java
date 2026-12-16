@@ -68,6 +68,7 @@ class AppointmentMapperTest {
         assertEquals(true, response.assessmentShared());
         assertEquals(new BigDecimal("400000.00"), response.priceAmount());
         assertEquals("IRT", response.priceCurrency());
+        assertNull(response.paymentExpiresAt());
         TestFixtures.assertNoForbiddenComponents(response);
     }
 
@@ -90,6 +91,7 @@ class AppointmentMapperTest {
         assertNotNull(withPatient.doctor());
         assertEquals(new BigDecimal("400000.00"), withPatient.priceAmount());
         assertEquals("IRT", withPatient.priceCurrency());
+        assertNull(withPatient.paymentExpiresAt());
         TestFixtures.assertNoForbiddenComponents(withPatient);
     }
 
@@ -99,7 +101,7 @@ class AppointmentMapperTest {
                 TestFixtures.NOW.plusSeconds(900));
 
         AppointmentPreviewResponse response = mapper.toPreview(doctor, slot,
-                ConsultationType.VIRTUAL, attendance, false, 60, new BigDecimal("400000"), "IRT");
+                ConsultationType.VIRTUAL, attendance, false, 60, new BigDecimal("400000"), "IRT", 15);
 
         assertNotNull(response.doctor());
         assertEquals(345L, response.slot().id());
@@ -109,6 +111,7 @@ class AppointmentMapperTest {
         assertEquals(60, response.reminderLeadTimeMinutes());
         assertEquals(new BigDecimal("400000"), response.priceAmount());
         assertEquals("IRT", response.priceCurrency());
+        assertEquals(15, response.paymentTimeoutMinutes());
         TestFixtures.assertNoForbiddenComponents(response);
     }
 
@@ -123,7 +126,26 @@ class AppointmentMapperTest {
         assertNull(response.rescheduledFromId());
         assertEquals(new BigDecimal("400000.00"), response.priceAmount());
         assertEquals("IRT", response.priceCurrency());
+        assertNull(response.paymentExpiresAt());
         TestFixtures.assertNoForbiddenComponents(response);
+    }
+
+    @Test
+    void pendingPaymentExpiryIsMappedInViewsAndBookResponse() {
+        Instant expiresAt = TestFixtures.NOW.plusSeconds(900);
+        appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
+        appointment.setPaymentExpiresAt(expiresAt);
+
+        AppointmentResponse patientView = mapper.toPatientView(appointment);
+        AppointmentSummaryResponse summary = mapper.toSummary(appointment, false);
+        BookAppointmentResponse booked = mapper.toBookResponse(appointment, List.of());
+
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, patientView.status());
+        assertEquals(expiresAt, patientView.paymentExpiresAt());
+        assertEquals(expiresAt, summary.paymentExpiresAt());
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, booked.status());
+        assertEquals(expiresAt, booked.paymentExpiresAt());
+        assertEquals(List.of(), booked.reminderIds());
     }
 
     @Test
@@ -207,7 +229,8 @@ class AppointmentMapperTest {
         assertEquals(ConsultationType.VIRTUAL, created.getSessionType());
         assertSame(assessment, created.getAssessment());
         assertTrue(created.isShareSummaryWithDoctor());
-        assertEquals(AppointmentStatus.CONFIRMED, created.getStatus());
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, created.getStatus());
+        assertNull(created.getPaymentExpiresAt());
     }
 
     @Test
@@ -231,6 +254,8 @@ class AppointmentMapperTest {
         assertTrue(replacement.isShareSummaryWithDoctor());
         assertEquals(newSlot.getStartAt(), replacement.getStartAt());
         assertSame(newSlot.getDoctor(), replacement.getDoctor());
+        assertEquals(AppointmentStatus.CONFIRMED, replacement.getStatus());
+        assertNull(replacement.getPaymentExpiresAt());
     }
 
     @Test
