@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -39,6 +40,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
@@ -61,6 +63,8 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.AvailabilitySlotService;
+import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
 import ir.ArkByte.hamyar.payment.domain.CancellationPolicy;
 import ir.ArkByte.hamyar.payment.domain.CancellationPolicyRule;
@@ -180,6 +184,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Autowired private RefundOutboxWorker refundOutboxWorker;
     @Autowired private RefundQueryService refundQueryService;
     @Autowired private AppointmentService appointmentService;
+    @Autowired private SessionService sessionService;
+    @Autowired private AvailabilitySlotService availabilitySlotService;
     @Autowired private AuthService authService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
@@ -486,6 +492,68 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 + "and transaction_type='APPOINTMENT_EARNING'", fixture.appointment().getId()));
         assertEquals(1L, scalar("select count(*) from platform_financial_transactions where appointment_id=? "
                 + "and transaction_type='APPOINTMENT_COMMISSION'", fixture.appointment().getId()));
+    }
+
+    @Test
+    @DisplayName("wallet payment after the deadline persists EXPIRED and leaves wallet and ledgers untouched")
+    void walletPaymentAfterDeadlinePersistsExpiredWithoutDebit() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Long appointmentId = fixture.appointment().getId();
+        markPendingPayment(appointmentId, Instant.now().minusSeconds(1));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> paymentService.payAppointmentFromWallet(fixture.patient().getId(), appointmentId));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("مهلت پرداخت این نوبت تمام شده است", exception.getMessage());
+        assertEquals("EXPIRED", scalarString("select status from appointments where id=?", appointmentId));
+        assertMoney(WALLET_SEED.toPlainString(), walletBalance(fixture));
+        assertEquals(0L, scalar("select count(*) from payments where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from payment_allocations where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from doctor_financial_transactions where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from platform_financial_transactions where appointment_id=?", appointmentId));
+    }
+
+    @Test
+    @DisplayName("late successful callback after expiry queues a full simulated refund without allocations")
+    void lateSuccessfulCallbackAfterExpiryIsFullyRefundedWithoutAllocations() {
+        Fixture fixture = fixture(PRICE, BigDecimal.ZERO);
+        markPendingPayment(fixture.appointment().getId(), Instant.now().plusSeconds(900));
+        var initiated = initiateGatewayAppointment(fixture);
+        jdbc.update("update appointments set payment_expires_at=? where id=?",
+                Timestamp.from(Instant.now().minusSeconds(1)), fixture.appointment().getId());
+        String gatewayReference = "LATE-EXPIRY-CAPTURE-" + UUID.randomUUID();
+        when(paymentGateway.verify(any(Payment.class), anyMap()))
+                .thenReturn(new PaymentVerifyResult(true, true, gatewayReference, "verified"));
+        Map<String, String> callback = Map.of("authority", initiated.authority(), "success", "true");
+
+        var firstResult = paymentService.processCallback(initiated.paymentId(), callback);
+        var duplicateResult = paymentService.processCallback(initiated.paymentId(), callback);
+
+        assertTrue(firstResult.accepted());
+        assertTrue(duplicateResult.accepted());
+        assertEquals("EXPIRED", scalarString("select status from appointments where id=?",
+                fixture.appointment().getId()));
+        assertEquals("APPROVED", scalarString("select status from payments where id=?", initiated.paymentId()));
+        assertMoney(PRICE.toPlainString(), scalarMoney("select captured_amount from payments where id=?",
+                initiated.paymentId()));
+        assertMoney("0.00", scalarMoney("select amount_refunded from payments where id=?",
+                initiated.paymentId()));
+        assertMoney(PRICE.toPlainString(), scalarMoney("select refund_reserved_amount from payments where id=?",
+                initiated.paymentId()));
+        assertEquals(1L, scalar("select count(*) from refund_transactions where payment_id=? "
+                + "and amount=? and status='PENDING' and execution_mode='SIMULATED'",
+                initiated.paymentId(), PRICE));
+        assertEquals(1L, scalar("select count(*) from appointment_cancellations where appointment_id=? "
+                + "and actor_type='SYSTEM'", fixture.appointment().getId()));
+        assertEquals(0L, scalar("select count(*) from payment_allocations where appointment_id=?",
+                fixture.appointment().getId()));
+        assertEquals(0L, scalar("select count(*) from doctor_financial_transactions where appointment_id=?",
+                fixture.appointment().getId()));
+        assertEquals(0L, scalar("select count(*) from platform_financial_transactions where appointment_id=?",
+                fixture.appointment().getId()));
+        jdbc.update("update refund_transactions set status='SUCCEEDED', completed_at=now() "
+                + "where payment_id=?", initiated.paymentId());
     }
 
     @Test
@@ -1368,6 +1436,253 @@ class FinancialPostgresConcurrencyIntegrationTest {
     }
 
     @Test
+    @DisplayName("wallet payment confirms PENDING_PAYMENT, finalizes reminder and notifications, and posts ledgers")
+    void walletPaymentConfirmsPendingPaymentAndFinalizes() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        markPendingPayment(fixture.appointment().getId(), Instant.now().plusSeconds(900));
+
+        var response = paymentService.payAppointmentFromWallet(fixture.patient().getId(),
+                fixture.appointment().getId());
+
+        assertEquals(fixture.appointment().getId(), response.appointmentId());
+        assertEquals(AppointmentStatus.CONFIRMED, response.appointmentStatus());
+        assertEquals("CONFIRMED", scalarString("select status from appointments where id=?",
+                fixture.appointment().getId()));
+        assertNull(jdbc.queryForObject("select payment_expires_at from appointments where id=?",
+                Timestamp.class, fixture.appointment().getId()));
+        Long pid = paymentId(fixture);
+        assertEquals("APPROVED", scalarString("select status from payments where id=?", pid));
+        assertMoney(PRICE.toPlainString(), scalarMoney("select captured_amount from payments where id=?", pid));
+        assertMoney("500000.00", walletBalance(fixture));
+        assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
+                + "where appointment_id=?", fixture.appointment().getId()));
+        assertMoney("450000.00", doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+                platformBalance());
+        assertEquals(1L, scalar("select count(*) from reminders where appointment_id=?",
+                fixture.appointment().getId()));
+        assertEquals(2L, scalar("select count(*) from notifications where entity_type='APPOINTMENT' "
+                + "and entity_id=? and type='APPOINTMENT_BOOKED'", fixture.appointment().getId()));
+        assertEquals(1L, scalar("select count(*) from notifications where entity_type='APPOINTMENT' "
+                + "and entity_id=? and type='APPOINTMENT_BOOKED' and user_id=?",
+                fixture.appointment().getId(), fixture.patient().getId()));
+        assertEquals(1L, scalar("select count(*) from notifications where entity_type='APPOINTMENT' "
+                + "and entity_id=? and type='APPOINTMENT_BOOKED' and user_id=?",
+                fixture.appointment().getId(), fixture.doctor().getUser().getId()));
+        assertEquals(0L, scalar("select count(*) from virtual_sessions where appointment_id=?",
+                fixture.appointment().getId()));
+    }
+
+    @Test
+    @DisplayName("wallet payment of a virtual hold returns CONFIRMED, reminderIds and session info")
+    void walletPaymentOfVirtualAppointmentExposesReminderAndSessionInfo() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        var preference = preferences.findByUserId(fixture.patient().getId())
+                .orElseGet(() -> preferences.saveAndFlush(
+                        new ir.ArkByte.hamyar.user.domain.UserPreference(fixture.patient())));
+        preference.setReminderLeadTimeMinutes(5);
+        preferences.saveAndFlush(preference);
+        Instant start = Instant.now().plusSeconds(600);
+        AvailabilitySlot slot = new AvailabilitySlot(fixture.doctor(), start, start.plusSeconds(1800),
+                SlotSessionType.VIRTUAL);
+        slot.setMeetingUrl("https://meet.example.test/hamyar-virtual");
+        slot = slots.saveAndFlush(slot);
+        Appointment appointment = new Appointment(fixture.patient(), fixture.doctor(), slot,
+                slot.getStartAt(), slot.getEndAt(), ConsultationType.VIRTUAL);
+        appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
+        appointment.setPaymentExpiresAt(Instant.now().plusSeconds(900));
+        appointment.snapshotPrice(PRICE);
+        appointment = appointments.saveAndFlush(appointment);
+
+        paymentService.payAppointmentFromWallet(fixture.patient().getId(), appointment.getId());
+
+        var detail = appointmentService.get(fixture.patient().getId(), appointment.getId());
+        assertEquals(AppointmentStatus.CONFIRMED, detail.status());
+        assertEquals(ConsultationType.VIRTUAL, detail.sessionType());
+        assertEquals(1, detail.reminderIds().size());
+        assertEquals(1L, scalar("select count(*) from virtual_sessions where appointment_id=?",
+                appointment.getId()));
+        var session = sessionService.session(fixture.patient().getId(), appointment.getId());
+        assertEquals(AppointmentStatus.CONFIRMED, session.status());
+        assertEquals(ConsultationType.VIRTUAL, session.sessionType());
+        assertEquals("https://meet.example.test/hamyar-virtual", session.joinUrl());
+    }
+
+    @Test
+    @DisplayName("full flow: booking, wallet payment, cancellation policy and wallet refund with ledgers")
+    void fullBookingWalletPaymentAndCancellationRefundFlow() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        ensureCancellationPolicy(fixture.admin());
+        jdbc.update("update doctors set fee_in_person=? where id=?", PRICE, fixture.doctor().getId());
+        Instant start = Instant.now().plusSeconds(3L * 24 * 60 * 60);
+        AvailabilitySlot slot = new AvailabilitySlot(fixture.doctor(), start, start.plusSeconds(1800),
+                SlotSessionType.IN_PERSON);
+        slot.setLocationAddress("PG booking flow clinic");
+        slot = slots.saveAndFlush(slot);
+
+        var booked = appointmentService.book(fixture.patient().getId(), new BookAppointmentRequest(
+                fixture.doctor().getId(), slot.getId(), ConsultationType.IN_PERSON, null, null));
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, booked.status());
+        assertMoney(PRICE.toPlainString(), booked.priceAmount());
+
+        var paid = paymentService.payAppointmentFromWallet(fixture.patient().getId(), booked.id());
+        assertEquals(AppointmentStatus.CONFIRMED, paid.appointmentStatus());
+        assertEquals("CONFIRMED", scalarString("select status from appointments where id=?", booked.id()));
+        Long pid = scalar("select id from payments where appointment_id=?", booked.id());
+        assertMoney("450000.00", doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+                platformBalance());
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
+                + "and transaction_type='APPOINTMENT_EARNING'", booked.id()));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where appointment_id=? "
+                + "and transaction_type='APPOINTMENT_COMMISSION'", booked.id()));
+
+        var cancelled = appointmentService.cancel(fixture.patient().getId(), booked.id(),
+                new CancelAppointmentRequest("PG cancellation after wallet payment"));
+        assertEquals(AppointmentStatus.CANCELLED, cancelled.status());
+        assertMoney("950000.00", walletBalance(fixture));
+        assertMoney("450000.00", scalarMoney("select amount from refund_transactions "
+                + "where payment_id=? and status='SUCCEEDED'", pid));
+        assertEquals(1L, scalar("select count(*) from wallet_transactions where wallet_id=? "
+                + "and reference_type='APPOINTMENT_REFUND' and type='CREDIT'", fixture.wallet().getId()));
+        assertEquals(1L, scalar("select count(*) from payment_allocations where payment_id=? "
+                + "and allocation_type='DOCTOR_EARNING'", pid));
+        assertEquals(1L, scalar("select count(*) from payment_allocations where payment_id=? "
+                + "and allocation_type='HAMYAR_COMMISSION'", pid));
+        assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
+                + "and transaction_type='EARNING_REVERSAL'", booked.id()));
+        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where appointment_id=? "
+                + "and transaction_type='COMMISSION_REVERSAL'", booked.id()));
+    }
+
+    @Test
+    @DisplayName("finalize failure rolls back wallet debit, payment, allocation and appointment confirmation")
+    void walletPaymentRollsBackCompletelyWhenFinalizeFails() {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Long appointmentId = fixture.appointment().getId();
+        markPendingPayment(appointmentId, Instant.now().plusSeconds(900));
+        jdbc.execute("DROP TRIGGER IF EXISTS test_fail_reminder_insert ON reminders");
+        jdbc.execute("CREATE OR REPLACE FUNCTION test_reject_reminder_insert() RETURNS trigger "
+                + "LANGUAGE plpgsql AS $$ BEGIN IF NEW.appointment_id = " + appointmentId
+                + " THEN RAISE EXCEPTION 'injected finalize failure'; END IF; RETURN NEW; END; $$");
+        jdbc.execute("CREATE TRIGGER test_fail_reminder_insert BEFORE INSERT ON reminders "
+                + "FOR EACH ROW EXECUTE FUNCTION test_reject_reminder_insert()");
+        try {
+            assertThrows(RuntimeException.class, () -> paymentService.payAppointmentFromWallet(
+                    fixture.patient().getId(), appointmentId));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_fail_reminder_insert ON reminders");
+            jdbc.execute("DROP FUNCTION IF EXISTS test_reject_reminder_insert()");
+        }
+
+        assertEquals("PENDING_PAYMENT", scalarString("select status from appointments where id=?", appointmentId));
+        assertNotNull(jdbc.queryForObject("select payment_expires_at from appointments where id=?",
+                Timestamp.class, appointmentId));
+        assertMoney(WALLET_SEED.toPlainString(), walletBalance(fixture));
+        assertEquals(0L, scalar("select count(*) from payments where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from payment_allocations where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from doctor_financial_transactions where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from platform_financial_transactions where appointment_id=?", appointmentId));
+                assertEquals(0L, scalar("select count(*) from wallet_transactions where wallet_id=? "
+                + "and reference_type='APPOINTMENT_PAYMENT'", fixture.wallet().getId()));
+        assertEquals(0L, scalar("select count(*) from reminders where appointment_id=?", appointmentId));
+        assertEquals(0L, scalar("select count(*) from notifications where entity_type='APPOINTMENT' "
+                + "and entity_id=?", appointmentId));
+    }
+
+    @Test
+    @DisplayName("two concurrent wallet payments on one appointment confirm exactly once without deadlock")
+    void concurrentWalletPaymentsConfirmExactlyOnce() throws Exception {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        markPendingPayment(fixture.appointment().getId(), Instant.now().plusSeconds(900));
+
+        RaceResult race = race(() -> paymentService.payAppointmentFromWallet(
+                fixture.patient().getId(), fixture.appointment().getId()));
+
+        assertIndependentTransactions(race);
+        long successes = race.outcomes().stream().filter(Outcome::succeeded).count();
+        assertEquals(1L, successes, "exactly one wallet payment must succeed");
+        assertEquals(1, race.outcomes().stream().filter(outcome -> !outcome.succeeded()
+                && outcome.failure() instanceof ConflictException).count());
+        Long pid = paymentId(fixture);
+        assertEquals("APPROVED", scalarString("select status from payments where id=?", pid));
+        assertEquals("CONFIRMED", scalarString("select status from appointments where id=?",
+                fixture.appointment().getId()));
+        assertMoney("500000.00", walletBalance(fixture));
+        assertEquals(1L, scalar("select count(*) from payments where appointment_id=?",
+                fixture.appointment().getId()));
+        assertEquals(1L, scalar("select count(*) from wallet_transactions where wallet_id=? "
+                + "and reference_type='APPOINTMENT_PAYMENT' and type='DEBIT'", fixture.wallet().getId()));
+        assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
+                + "where appointment_id=?", fixture.appointment().getId()));
+        assertEquals(1L, scalar("select count(*) from reminders where appointment_id=?",
+                fixture.appointment().getId()));
+    }
+
+    @Test
+    @DisplayName("concurrent wallet payment and lazy expiry never both win and never debit an expired appointment")
+    void concurrentWalletPaymentAndExpiryNeverBothWin() throws Exception {
+        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Long appointmentId = fixture.appointment().getId();
+        markPendingPayment(appointmentId, Instant.now().plusMillis(150));
+
+        List<Outcome> outcomes = racePair(
+                () -> paymentService.payAppointmentFromWallet(fixture.patient().getId(), appointmentId),
+                () -> appointments.expireDueForPatient(fixture.patient().getId(), Instant.now()));
+
+        boolean walletSucceeded = outcomes.get(0).succeeded();
+        String status = scalarString("select status from appointments where id=?", appointmentId);
+        if (walletSucceeded) {
+            assertEquals("CONFIRMED", status);
+            Long pid = paymentId(fixture);
+            assertEquals("APPROVED", scalarString("select status from payments where id=?", pid));
+            assertMoney("500000.00", walletBalance(fixture));
+            assertEquals(1L, scalar("select count(*) from payments where appointment_id=?", appointmentId));
+            assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
+                    + "where appointment_id=?", appointmentId));
+        } else {
+            assertTrue(outcomes.get(0).failure() instanceof ConflictException);
+            assertEquals("EXPIRED", status);
+            assertMoney(WALLET_SEED.toPlainString(), walletBalance(fixture));
+            assertEquals(0L, scalar("select count(*) from payments where appointment_id=?", appointmentId));
+            assertEquals(0L, scalar("select count(*) from payment_allocations where appointment_id=?", appointmentId));
+            assertEquals(0L, scalar("select count(*) from doctor_financial_transactions where appointment_id=?", appointmentId));
+            assertEquals(0L, scalar("select count(*) from platform_financial_transactions where appointment_id=?", appointmentId));
+        }
+    }
+
+    @Test
+    @DisplayName("slot deletion removes only expired appointments without dependent records")
+    void slotDeletionLimitsExpiredRowsWithDependents() {
+        Fixture clean = fixture(PRICE, WALLET_SEED);
+        jdbc.update("update appointments set status='EXPIRED', payment_expires_at=? where id=?",
+                Timestamp.from(Instant.now().minusSeconds(60)), clean.appointment().getId());
+
+        availabilitySlotService.delete(clean.doctor().getUser().getId(), clean.appointment().getSlot().getId());
+
+        assertEquals(0L, scalar("select count(*) from appointments where id=?", clean.appointment().getId()));
+        assertEquals(0L, scalar("select count(*) from availability_slots where id=?",
+                clean.appointment().getSlot().getId()));
+
+        Fixture dependent = fixture(PRICE, WALLET_SEED);
+        markPendingPayment(dependent.appointment().getId(), Instant.now().plusSeconds(900));
+        initiateGatewayAppointment(dependent);
+        jdbc.update("update appointments set status='EXPIRED' where id=?", dependent.appointment().getId());
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> availabilitySlotService.delete(dependent.doctor().getUser().getId(),
+                        dependent.appointment().getSlot().getId()));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertTrue(exception.getMessage().contains("سابقه مالی یا رکورد وابسته"));
+        assertEquals(1L, scalar("select count(*) from appointments where id=?", dependent.appointment().getId()));
+        assertEquals(1L, scalar("select count(*) from availability_slots where id=?",
+                dependent.appointment().getSlot().getId()));
+        assertEquals(1L, scalar("select count(*) from payments where appointment_id=?",
+                dependent.appointment().getId()));
+    }
+
+    @Test
     @DisplayName("patient and doctor registration rollback fully when account provisioning fails")
     void registrationProvisioningFailuresRollbackUserProfileAndWallet() {
         String patientEmail = "rollback-patient-" + UUID.randomUUID() + "@example.test";
@@ -1420,6 +1735,45 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertEquals("PENDING", scalarString("select d.verification_status from doctors d where d.user_id=?",
                 doctorUserId));
         assertEquals(0L, scalar("select count(*) from wallets where user_id=?", doctorUserId));
+    }
+
+    private void markPendingPayment(Long appointmentId, Instant expiresAt) {
+        jdbc.update("update appointments set status='PENDING_PAYMENT', payment_expires_at=? where id=?",
+                Timestamp.from(expiresAt), appointmentId);
+    }
+
+    private List<Outcome> racePair(Runnable firstWork, Runnable secondWork) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        Future<Outcome> first = executor.submit(() -> raceTask(firstWork, ready, start, barrier));
+        Future<Outcome> second = executor.submit(() -> raceTask(secondWork, ready, start, barrier));
+        try {
+            assertTrue(ready.await(20, TimeUnit.SECONDS), "workers did not open independent transactions");
+            start.countDown();
+            return List.of(first.get(45, TimeUnit.SECONDS), second.get(45, TimeUnit.SECONDS));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS),
+                    "race workers did not terminate");
+        }
+    }
+
+    private Outcome raceTask(Runnable work, CountDownLatch ready, CountDownLatch start,
+                             CyclicBarrier barrier) {
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                ready.countDown();
+                await(start);
+                await(barrier);
+                work.run();
+            });
+            return new Outcome(true, null);
+        } catch (Throwable failure) {
+            return new Outcome(false, failure);
+        }
     }
 
     private Appointment createSecondAppointment(Fixture fixture) {
