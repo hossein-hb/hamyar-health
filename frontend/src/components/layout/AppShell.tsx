@@ -32,6 +32,7 @@ import {
   Login as LoginIcon,
   Person as PersonIcon,
   EventAvailable as AvailabilityIcon,
+  Payments as PaymentsIcon,
   NotificationsActive as ReminderIcon,
   Api as ApiIcon,
   SmartToy as AssistantIcon,
@@ -89,6 +90,7 @@ export function AppShell({
   const doctorNavItems: NavItem[] = [
     { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
     { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
+    { id: 'doctor-pricing', label: 'تعرفه‌های ویزیت', icon: <PaymentsIcon /> },
     { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'tickets-list', label: 'تیکت‌ها', icon: <TicketIcon /> },
     { id: 'notifications', label: 'اعلان‌ها', icon: <NotificationsIcon /> }

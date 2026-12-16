@@ -16,6 +16,7 @@ import RemindersPage from './features/reminders/RemindersPage';
 import ApiExplorerPage from './features/api/ApiExplorerPage';
 import DoctorBookingPage from './features/appointments/DoctorBookingPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
+import DoctorPricingPage from './features/doctor/DoctorPricingPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
 import AdminTicketListPage from './features/admin/AdminTicketListPage';
@@ -42,6 +43,7 @@ const protectedScreens = new Set([
   'appointment-summary',
   'doctor-dashboard',
   'doctor-availability',
+  'doctor-pricing',
   'admin-dashboard',
   'admin-tickets',
   'admin-ticket-detail',
@@ -68,6 +70,7 @@ const paths = {
   'appointment-summary': '/appointments/summary',
   'doctor-dashboard': '/doctor',
   'doctor-availability': '/doctor/availability',
+  'doctor-pricing': '/doctor/pricing',
   'admin-dashboard': '/admin',
   'admin-tickets': '/admin/tickets',
   'initial-assessment': '/assessment',
@@ -100,6 +103,7 @@ const patientAllowedScreens = new Set([
 const doctorAllowedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
+  'doctor-pricing',
   'reminders-list',
   'notifications',
   'tickets-list',
@@ -401,7 +405,10 @@ export default function App() {
       : 'patient';
 
   const renderScreen = () => {
-    if (currentUser?.role === 'DOCTOR' && (activeScreen === 'doctor-dashboard' || activeScreen === 'doctor-availability')) {
+    if (
+      currentUser?.role === 'DOCTOR' &&
+      (activeScreen === 'doctor-dashboard' || activeScreen === 'doctor-availability' || activeScreen === 'doctor-pricing')
+    ) {
       if (doctorStatusLoading) {
         return (
           <Box sx={{ minHeight: 320, display: 'grid', placeItems: 'center' }}>
@@ -471,6 +478,8 @@ export default function App() {
         return <DoctorDashboardPage initialSection="overview" onNavigate={navigate} />;
       case 'doctor-availability':
         return <DoctorDashboardPage initialSection="availability" onNavigate={navigate} />;
+      case 'doctor-pricing':
+        return currentUser?.role === 'DOCTOR' ? <DoctorPricingPage /> : null;
       case 'admin-dashboard':
         return <AdminDashboardPage />;
       case 'admin-tickets':
