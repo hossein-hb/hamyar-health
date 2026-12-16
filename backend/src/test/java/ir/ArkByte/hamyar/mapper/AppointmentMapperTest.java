@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -65,6 +66,8 @@ class AppointmentMapperTest {
         assertEquals(slot.getStartAt(), response.startAt());
         assertEquals(slot.getEndAt(), response.endAt());
         assertEquals(true, response.assessmentShared());
+        assertEquals(new BigDecimal("400000.00"), response.priceAmount());
+        assertEquals("IRT", response.priceCurrency());
         TestFixtures.assertNoForbiddenComponents(response);
     }
 
@@ -85,6 +88,8 @@ class AppointmentMapperTest {
         assertNull(withoutPatient.patient());
         assertNotNull(withPatient.patient());
         assertNotNull(withPatient.doctor());
+        assertEquals(new BigDecimal("400000.00"), withPatient.priceAmount());
+        assertEquals("IRT", withPatient.priceCurrency());
         TestFixtures.assertNoForbiddenComponents(withPatient);
     }
 
@@ -94,7 +99,7 @@ class AppointmentMapperTest {
                 TestFixtures.NOW.plusSeconds(900));
 
         AppointmentPreviewResponse response = mapper.toPreview(doctor, slot,
-                ConsultationType.VIRTUAL, attendance, false, 60);
+                ConsultationType.VIRTUAL, attendance, false, 60, new BigDecimal("400000"), "IRT");
 
         assertNotNull(response.doctor());
         assertEquals(345L, response.slot().id());
@@ -102,6 +107,8 @@ class AppointmentMapperTest {
         assertEquals(AttendanceMethod.VIDEO, response.attendance().method());
         assertEquals(false, response.assessmentShared());
         assertEquals(60, response.reminderLeadTimeMinutes());
+        assertEquals(new BigDecimal("400000"), response.priceAmount());
+        assertEquals("IRT", response.priceCurrency());
         TestFixtures.assertNoForbiddenComponents(response);
     }
 
@@ -114,6 +121,8 @@ class AppointmentMapperTest {
         assertEquals(List.of(61L, 62L), response.reminderIds());
         assertTrue(response.assessmentShared());
         assertNull(response.rescheduledFromId());
+        assertEquals(new BigDecimal("400000.00"), response.priceAmount());
+        assertEquals("IRT", response.priceCurrency());
         TestFixtures.assertNoForbiddenComponents(response);
     }
 

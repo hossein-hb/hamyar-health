@@ -3,6 +3,7 @@ package ir.ArkByte.hamyar.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -25,6 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewRequest;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
@@ -40,10 +44,12 @@ import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
+import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
@@ -129,8 +135,121 @@ class AppointmentServiceTest {
         assertEquals(ConsultationType.VIRTUAL, response.sessionType());
         assertEquals(20L, response.doctor().id().longValue());
         assertEquals(List.of(61L), response.reminderIds());
+        assertEquals(0, new BigDecimal("400000.00").compareTo(response.priceAmount()));
+        assertEquals("IRT", response.priceCurrency());
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+        assertEquals(0, new BigDecimal("400000.00").compareTo(saved.getValue().getPriceAmount()));
         verify(sessionService).openIfVirtual(any(Appointment.class));
         verify(reminderService).syncAppointmentReminder(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("a later doctor fee change does not alter the existing appointment snapshot")
+    void bookingSnapshotIsImmutableAfterFeeChange() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        BookAppointmentResponse response = appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+
+        doctor.setFeeVirtual(new BigDecimal("900000.00"));
+
+        assertEquals(0, new BigDecimal("400000.00")
+                .compareTo(saved.getValue().getPriceAmount()));
+        assertEquals(0, new BigDecimal("400000.00").compareTo(response.priceAmount()));
+        assertEquals("IRT", saved.getValue().getPriceCurrency());
+    }
+
+    @Test
+    @DisplayName("booking is rejected when the doctor has no virtual fee")
+    void bookingRejectsMissingVirtualFee() {
+        doctor.setFeeVirtual(null);
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+                .thenReturn(false);
+
+        FieldValidationException exception = assertThrows(FieldValidationException.class,
+                () -> appointmentService.book(PATIENT_ID,
+                        new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)));
+
+        assertEquals("VAL-010", exception.getCode());
+        assertEquals(422, exception.getStatus().value());
+        assertEquals("پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است",
+                exception.getFieldErrors().getFirst().message());
+        assertEquals("sessionType", exception.getFieldErrors().getFirst().field());
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("booking is rejected when the doctor has no in-person fee")
+    void bookingRejectsMissingInPersonFee() {
+        doctor.setFeeInPerson(null);
+        TestFixtures.setField(slot, "sessionType", SlotSessionType.IN_PERSON);
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), anyList()))
+                .thenReturn(false);
+
+        FieldValidationException exception = assertThrows(FieldValidationException.class,
+                () -> appointmentService.book(PATIENT_ID,
+                        new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.IN_PERSON, null, null)));
+
+        assertEquals("VAL-010", exception.getCode());
+        assertEquals("پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است",
+                exception.getFieldErrors().getFirst().message());
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+    }
+
+    @Test
+    @DisplayName("preview returns the fee snapshot for the selected session type")
+    void previewCarriesThePrice() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(slotRepository.findById(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(reminderService.leadTimeMinutes(PATIENT_ID)).thenReturn(60);
+
+        AppointmentPreviewResponse response = appointmentService.preview(PATIENT_ID,
+                new AppointmentPreviewRequest(20L, SLOT_ID, ConsultationType.VIRTUAL));
+
+        assertEquals(20L, response.doctor().id().longValue());
+        assertEquals(ConsultationType.VIRTUAL, response.sessionType());
+        assertEquals(60, response.reminderLeadTimeMinutes());
+        assertEquals(0, new BigDecimal("400000.00").compareTo(response.priceAmount()));
+        assertEquals("IRT", response.priceCurrency());
+    }
+
+    @Test
+    @DisplayName("preview rejects a session type without a doctor fee")
+    void previewRejectsMissingFee() {
+        doctor.setFeeVirtual(null);
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(slotRepository.findById(SLOT_ID)).thenReturn(Optional.of(slot));
+
+        FieldValidationException exception = assertThrows(FieldValidationException.class,
+                () -> appointmentService.preview(PATIENT_ID,
+                        new AppointmentPreviewRequest(20L, SLOT_ID, ConsultationType.VIRTUAL)));
+
+        assertEquals("VAL-010", exception.getCode());
+        assertEquals("پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است",
+                exception.getFieldErrors().getFirst().message());
+        verify(reminderService, never()).leadTimeMinutes(any());
     }
 
     @Test
@@ -326,7 +445,53 @@ class AppointmentServiceTest {
         assertEquals(501L, replacement.getRescheduledFrom().getId().longValue());
         assertEquals(newSlot.getStartAt(), replacement.getStartAt());
         assertEquals(AppointmentStatus.CONFIRMED, replacement.getStatus());
+        assertEquals(0, new BigDecimal("400000.00").compareTo(replacement.getPriceAmount()));
         verify(reminderService).syncAppointmentReminder(replacement);
+    }
+
+    @Test
+    @DisplayName("rescheduling snapshots the doctor's current fee on the replacement appointment")
+    void rescheduleSnapshotsCurrentFee() {
+        doctor.setFeeVirtual(new BigDecimal("700000.00"));
+        AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.reschedule(PATIENT_ID, 501L,
+                new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL));
+
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        Appointment replacement = saved.getAllValues().get(1);
+        assertEquals(0, new BigDecimal("700000.00").compareTo(replacement.getPriceAmount()));
+        assertEquals("IRT", replacement.getPriceCurrency());
+        assertEquals(0, new BigDecimal("400000.00")
+                .compareTo(saved.getAllValues().get(0).getPriceAmount()));
+    }
+
+    @Test
+    @DisplayName("rescheduling is rejected when the doctor has no fee for the new session type")
+    void rescheduleRejectsMissingFee() {
+        doctor.setFeeVirtual(null);
+        AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(6L), anyList())).thenReturn(false);
+
+        FieldValidationException exception = assertThrows(FieldValidationException.class,
+                () -> appointmentService.reschedule(PATIENT_ID, 501L,
+                        new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL)));
+
+        assertEquals("VAL-010", exception.getCode());
+        assertEquals("پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است",
+                exception.getFieldErrors().getFirst().message());
+        assertEquals(AppointmentStatus.CONFIRMED, appointment.getStatus());
+        verify(appointmentRepository, never()).save(any(Appointment.class));
     }
 
     @Test

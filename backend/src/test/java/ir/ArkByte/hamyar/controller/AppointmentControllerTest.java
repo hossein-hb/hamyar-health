@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -46,7 +47,7 @@ class AppointmentControllerTest extends WebMvcTestSupport {
         return new BookAppointmentResponse(501L, AppointmentStatus.CONFIRMED, ConsultationType.VIRTUAL,
                 new DoctorSummaryResponse(12L, "دکتر مریم احمدی", new SpecialtyResponse(3, "Cardiology")),
                 Instant.parse("2026-11-12T09:00:00Z"), Instant.parse("2026-11-12T09:30:00Z"),
-                false, null, List.of(61L, 62L));
+                false, null, List.of(61L, 62L), new BigDecimal("400000"), "IRT");
     }
 
     @Test
@@ -62,7 +63,9 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/appointments/501"))
                 .andExpect(jsonPath("$.id").value(501))
-                .andExpect(jsonPath("$.reminderIds[0]").value(61));
+                .andExpect(jsonPath("$.reminderIds[0]").value(61))
+                .andExpect(jsonPath("$.priceAmount").value(400000))
+                .andExpect(jsonPath("$.priceCurrency").value("IRT"));
     }
 
     @Test

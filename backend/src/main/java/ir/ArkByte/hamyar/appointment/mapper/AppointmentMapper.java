@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.appointment.mapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -75,7 +76,9 @@ public class AppointmentMapper {
                 doctorMapper.toSummary(appointment.getDoctor()),
                 includePatient ? toPatientSummary(appointment.getPatient()) : null,
                 appointment.getStartAt(),
-                appointment.getEndAt());
+                appointment.getEndAt(),
+                appointment.getPriceAmount(),
+                appointment.getPriceCurrency());
     }
 
     /**
@@ -89,14 +92,17 @@ public class AppointmentMapper {
                                                 ConsultationType sessionType,
                                                 AttendanceResponse attendance,
                                                 boolean assessmentShared,
-                                                int reminderLeadTimeMinutes) {
+                                                int reminderLeadTimeMinutes,
+                                                BigDecimal priceAmount, String priceCurrency) {
         return new AppointmentPreviewResponse(
                 doctorMapper.toSummary(doctor),
                 new SlotTimeResponse(slot.getId(), slot.getStartAt(), slot.getEndAt()),
                 sessionType,
                 attendance,
                 assessmentShared,
-                reminderLeadTimeMinutes);
+                reminderLeadTimeMinutes,
+                priceAmount,
+                priceCurrency);
     }
 
     /** Result of a successful booking, including the generated appointment reminder ids. */
@@ -112,7 +118,9 @@ public class AppointmentMapper {
                 isAssessmentShared(appointment),
                 appointment.getRescheduledFrom() == null
                         ? null : appointment.getRescheduledFrom().getId(),
-                reminderIds);
+                reminderIds,
+                appointment.getPriceAmount(),
+                appointment.getPriceCurrency());
     }
 
     /**
@@ -280,7 +288,9 @@ public class AppointmentMapper {
                 canceller == null ? null
                         : new PersonRefResponse(canceller.getId(), canceller.getFullName()),
                 appointment.getCancellationReason(),
-                appointment.getCreatedAt());
+                appointment.getCreatedAt(),
+                appointment.getPriceAmount(),
+                appointment.getPriceCurrency());
     }
 
     private static PatientSummaryResponse toPatientSummary(User patient) {

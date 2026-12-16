@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.appointment.api.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -43,5 +44,11 @@ public record BookAppointmentResponse(
         @Schema(description = "Ids of the reminders created for this appointment, already "
                 + "scheduled at the patient's lead time.", example = "[1301]",
                 requiredMode = Schema.RequiredMode.REQUIRED)
-        List<Long> reminderIds) {
+        List<Long> reminderIds,
+        @Schema(description = "Price snapshot captured at booking time in whole Toman (IRT).",
+                example = "400000", requiredMode = Schema.RequiredMode.REQUIRED)
+        BigDecimal priceAmount,
+        @Schema(description = "Currency of the price snapshot; always `IRT` (Toman).",
+                example = "IRT", requiredMode = Schema.RequiredMode.REQUIRED)
+        String priceCurrency) {
 }

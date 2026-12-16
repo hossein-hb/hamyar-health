@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.appointment.api.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -35,5 +36,13 @@ public record AppointmentSummaryResponse(
         @Schema(description = "End of the appointment (ISO-8601, UTC).",
                 example = "2026-11-12T08:30:00Z", format = "date-time",
                 requiredMode = Schema.RequiredMode.REQUIRED)
-        Instant endAt) {
+        Instant endAt,
+        @Schema(description = "Price snapshot captured at booking time in whole Toman (IRT); null "
+                + "only for legacy appointments booked before pricing snapshots.",
+                example = "400000", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        BigDecimal priceAmount,
+        @Schema(description = "Currency of the price snapshot; always `IRT` (Toman); null only for "
+                + "legacy appointments.", example = "IRT",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String priceCurrency) {
 }

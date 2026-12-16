@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -45,6 +46,7 @@ import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.appointment.service.VoiceIntentParser;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.integration.SpeechToTextClient;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
@@ -135,7 +137,8 @@ class BookingProposalServiceTest {
 
         BookAppointmentResponse booked = new BookAppointmentResponse(501L,
                 AppointmentStatus.CONFIRMED, ConsultationType.VIRTUAL, null,
-                slot.getStartAt(), slot.getEndAt(), true, null, List.of());
+                slot.getStartAt(), slot.getEndAt(), true, null, List.of(),
+                new BigDecimal("400000"), "IRT");
         when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
                 .thenReturn(booked);
         Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, assessment);
@@ -198,6 +201,26 @@ class BookingProposalServiceTest {
     }
 
     @Test
+    @DisplayName("a missing doctor fee fails confirmation through book without marking the proposal")
+    void missingFeesLeaveProposalDraftWithoutBooking() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
+        when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
+                .thenThrow(new FieldValidationException("sessionType",
+                        "پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است"));
+
+        assertThrows(FieldValidationException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        assertEquals(BookingProposalStatus.DRAFT, proposal.getStatus());
+        assertNull(proposal.getAppointment());
+        verify(appointmentService, times(1)).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
+        verify(proposalRepository, never()).save(any());
+        verify(sessionService, never()).openIfVirtual(any());
+    }
+
+    @Test
     @DisplayName("repeated confirmation does not create a duplicate booking")
     void repeatedConfirmationDoesNotBookTwice() {
         when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
@@ -205,7 +228,8 @@ class BookingProposalServiceTest {
         when(appointmentRepository.existsBySlotIdAndStatusIn(eq(SLOT_ID), any())).thenReturn(false);
         BookAppointmentResponse booked = new BookAppointmentResponse(501L,
                 AppointmentStatus.CONFIRMED, ConsultationType.VIRTUAL, null,
-                slot.getStartAt(), slot.getEndAt(), true, null, List.of());
+                slot.getStartAt(), slot.getEndAt(), true, null, List.of(),
+                new BigDecimal("400000"), "IRT");
         when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
                 .thenReturn(booked);
         Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, assessment);

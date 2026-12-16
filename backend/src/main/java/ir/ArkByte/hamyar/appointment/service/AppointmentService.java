@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.appointment.service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -35,6 +36,7 @@ import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
@@ -129,9 +131,10 @@ public class AppointmentService {
         Doctor doctor = requireSlotDoctor(slot, request.doctorId());
         ConsultationType sessionType = resolveType(slot, request.sessionType());
         requireBookable(slot, clock.instant());
+        BigDecimal price = requireFee(doctor, sessionType);
         return appointmentMapper.toPreview(doctor, slot, sessionType,
                 attendanceOf(slot, sessionType), false,
-                reminderService.leadTimeMinutes(userId));
+                reminderService.leadTimeMinutes(userId), price, "IRT");
     }
 
     /** Sprint 3: POST /appointments - the final booking (locked slot, reminder, notifications). */
@@ -140,11 +143,12 @@ public class AppointmentService {
         User patient = requireUser(userId);
         AvailabilitySlot slot = slotRepository.findByIdForUpdate(request.slotId())
                 .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
-        requireSlotDoctor(slot, request.doctorId());
+        Doctor doctor = requireSlotDoctor(slot, request.doctorId());
         ConsultationType sessionType = resolveType(slot, request.sessionType());
 
         Instant now = clock.instant();
         requireBookable(slot, now);
+        BigDecimal price = requireFee(doctor, sessionType);
         if (appointmentRepository.existsPatientOverlap(patient.getId(), ACTIVE_STATUSES,
                 slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
@@ -153,7 +157,7 @@ public class AppointmentService {
 
         Appointment appointment = appointmentMapper.toNewAppointmentFromSlot(patient, slot, sessionType,
                 assessment, Boolean.TRUE.equals(request.shareSummaryWithDoctor()));
-        appointment.snapshotPrice(priceFor(appointment.getDoctor(), sessionType));
+        appointment.snapshotPrice(price);
         Appointment saved = appointmentRepository.save(appointment);
         sessionService.openIfVirtual(saved);
 
@@ -215,6 +219,7 @@ public class AppointmentService {
                 ? previous.getSessionType() : request.sessionType();
         ConsultationType sessionType = resolveType(slot, requested);
         requireBookable(slot, now);
+        BigDecimal price = requireFee(slot.getDoctor(), sessionType);
         if (appointmentRepository.existsPatientOverlap(previous.getPatient().getId(),
                 ACTIVE_STATUSES, slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
@@ -229,7 +234,7 @@ public class AppointmentService {
         releaseGeneratedRoom(previous);
 
         Appointment replacement = appointmentMapper.toRescheduledAppointment(previous, slot, sessionType);
-        replacement.snapshotPrice(priceFor(replacement.getDoctor(), sessionType));
+        replacement.snapshotPrice(price);
         Appointment saved = appointmentRepository.save(replacement);
         sessionService.openIfVirtual(saved);
         reminderService.syncAppointmentReminder(saved);
@@ -462,8 +467,18 @@ public class AppointmentService {
                         "ارزیابی انتخاب‌شده متعلق به شما نیست"));
     }
 
-    private static java.math.BigDecimal priceFor(Doctor doctor, ConsultationType type) {
+    private static BigDecimal priceFor(Doctor doctor, ConsultationType type) {
         return type == ConsultationType.IN_PERSON ? doctor.getFeeInPerson() : doctor.getFeeVirtual();
+    }
+
+    /** A session type without a configured doctor fee cannot be booked or previewed (VAL-010). */
+    private static BigDecimal requireFee(Doctor doctor, ConsultationType type) {
+        BigDecimal fee = priceFor(doctor, type);
+        if (fee == null) {
+            throw new FieldValidationException("sessionType",
+                    "پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است");
+        }
+        return fee;
     }
 
     private User requireUser(Long userId) {

@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -235,6 +236,8 @@ class JaasAttendanceEndToEndAcceptanceTest {
         doctor = new Doctor(doctorUser, specialty, "E2E-LIC-" + suffix);
         doctor.setVerificationStatus(DoctorVerificationStatus.VERIFIED);
         doctor.setVerifiedAt(NOW);
+        doctor.setFeeInPerson(new BigDecimal("500000.00"));
+        doctor.setFeeVirtual(new BigDecimal("400000.00"));
         doctorRepository.save(doctor);
 
         slot = new AvailabilitySlot(doctor, START, END, SlotSessionType.VIRTUAL);

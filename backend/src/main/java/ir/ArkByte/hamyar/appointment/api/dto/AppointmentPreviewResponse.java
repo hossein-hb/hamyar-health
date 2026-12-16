@@ -1,5 +1,7 @@
 package ir.ArkByte.hamyar.appointment.api.dto;
 
+import java.math.BigDecimal;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
@@ -23,5 +25,11 @@ public record AppointmentPreviewResponse(
         boolean assessmentShared,
         @Schema(description = "Lead time of the appointment reminder, in minutes before the "
                 + "appointment.", example = "60", requiredMode = Schema.RequiredMode.REQUIRED)
-        int reminderLeadTimeMinutes) {
+        int reminderLeadTimeMinutes,
+        @Schema(description = "Consultation fee snapshot for this booking, in whole Toman (IRT).",
+                example = "400000", requiredMode = Schema.RequiredMode.REQUIRED)
+        BigDecimal priceAmount,
+        @Schema(description = "Currency of the price snapshot; always `IRT` (Toman).",
+                example = "IRT", requiredMode = Schema.RequiredMode.REQUIRED)
+        String priceCurrency) {
 }
