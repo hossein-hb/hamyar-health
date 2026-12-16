@@ -108,7 +108,7 @@
 | `PUT /doctors/me/profile` | به‌روزرسانی تخصص، بیو، آدرس، مختصات، پذیرش نوبت | `ROLE_DOCTOR` | `UpdateDoctorProfileRequest` | `DoctorOwnProfileResponse` | ۲۰۰ | ۴۰۴ تخصص، ۴۲۲ قواعد آدرس |
 | `GET /doctors/me/pricing` | تعرفهٔ خود به تومان صحیح همراه `minFee` و `maxFee` قابل تنظیم | `ROLE_DOCTOR` | — | `DoctorPricingResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001` |
 | `PUT /doctors/me/pricing` | ذخیرهٔ تعرفه‌ها؛ `null` نوع جلسه را غیرقابل‌رزرو می‌کند؛ تغییر تعرفه در `audit_logs` با مقدار قبلی/جدید ثبت می‌شود | `ROLE_DOCTOR` | `DoctorPricingRequest{inPersonFee,virtualFee}` | `DoctorPricingResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`، ۴۰۴ `RES-001`، ۴۲۲ `VAL-010` غیرصحیح/خارج از محدوده |
-| `GET /doctors/me/appointments` | برنامهٔ خود پزشک | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
+| `GET /doctors/me/appointments` | برنامهٔ خود پزشک؛ بدون فیلتر `status` نوبت‌های `PENDING_PAYMENT` هم دیده می‌شوند | `ROLE_DOCTOR` | `status`، `sessionType`، `date`، pageable (مرتب‌سازی پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۳، ۴۰۴ |
 | `GET /doctors/{id}/slots` | اسلات‌ها با وضعیت `AVAILABLE`/`BOOKED`/`UNAVAILABLE`/`PAST`، بدون آدرس جلسه و بدون داده بیمار | عمومی | `SlotQueryParams` (`from`، `to`، `sessionType`) + `includeUnavailable` | `List<SlotResponse>` | ۲۰۰ | ۴۰۴ `RES-001` |
 | `GET /doctors/{id}/next-available` | زودترین اسلات باز یک نوع | عمومی | `sessionType` اختیاری | `SlotResponse` | ۲۰۰ | **۲۰۴ وقتی وجود ندارد**، ۴۰۴ |
 | `POST /doctors/me/slots` | انتشار یک پنجره | `ROLE_DOCTOR` | `CreateSlotRequest` | `DoctorSlotResponse` | ۲۰۱ | ۴۰۳ `AUTH-011` تأییدنشده، ۴۰۹ `BIZ-003` هم‌پوشانی، ۴۲۲ past/آدرس |
@@ -126,11 +126,11 @@
 
 | متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
 |---|---|---|---|---|---|---|
-| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی همراه `priceAmount`/`priceCurrency` | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار، ۴۲۲ `VAL-010` فقدان تعرفه |
-| `POST /appointments` | رزرو اسلات و ثبت snapshot قیمت | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
+| `POST /appointments/preview` | خلاصهٔ رزرو بدون اثر جانبی همراه `priceAmount`/`priceCurrency` و `paymentTimeoutMinutes` | هر نقش | `AppointmentPreviewRequest{doctorId,slotId,sessionType}` | `AppointmentPreviewResponse` | ۲۰۰ | ۴۰۴ اسلات، ۴۲۲ `BIZ-010` پزشک نادرست/بسته/گذشته/نوع ناسازگار، ۴۲۲ `VAL-010` فقدان تعرفه |
+| `POST /appointments` | رزرو اسلات به صورت `PENDING_PAYMENT` با snapshot قیمت و `paymentExpiresAt` (مهلت پیش‌فرض ۱۵ دقیقه)؛ بدون ساخت جلسه/یادآوری/اعلان تا تأیید پرداخت؛ اسلات تا پایان مهلت نگه داشته می‌شود | هر نقش | `BookAppointmentRequest` | `BookAppointmentResponse` + `Location: /appointments/{id}` | ۲۰۱ | ۴۰۳ `AUTH-011` پزشک تأییدنشده، ۴۰۹ `BIZ-002` اسلات گرفته / `BIZ-003` هم‌پوشانی بیمار، ۴۲۲ `BIZ-010` ارزیابی متعلق به دیگران، ۴۲۲ `VAL-010` فقدان تعرفه |
 | `GET /appointments` | نوبت‌های خود | هر نقش | `status` تکرارشدنی، `from`، `to`، pageable (پیش‌فرض `startAt`) | `PageResponse<AppointmentSummaryResponse>` | ۲۰۰ | ۴۰۱ |
 | `GET /appointments/{id}` | جزئیات برای طرفین | فقط طرفین | — | `AppointmentResponse` | ۲۰۰ | ۴۰۴ اگر طرف نباشد |
-| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) و snapshot تعرفهٔ فعلی روی نوبت جدید | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004`، ۴۲۲ `BIZ-010`/`VAL-010` فقدان تعرفه |
+| `PATCH /appointments/{id}/reschedule` | جابه‌جایی به اسلات دیگر (ردیف قدیمی `CANCELLED` + دلیل `RESCHEDULED`) و snapshot تعرفهٔ فعلی روی نوبت جدید `CONFIRMED`؛ نوبت `PENDING_PAYMENT` قابل جابه‌جایی نیست (`409 BIZ-004`) | فقط طرفین | `RescheduleAppointmentRequest` | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-003`/`BIZ-004` (از جمله `PENDING_PAYMENT`)، ۴۲۲ `BIZ-010`/`VAL-010` فقدان تعرفه |
 | `PATCH /appointments/{id}/cancel` | لغو تا وقتی فعال و پیش از شروع | فقط طرفین | `CancelAppointmentRequest` اختیاری | `AppointmentResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` |
 | `PATCH /appointments/{id}/complete` | بستن ویزیت توسط پزشک | `ROLE_DOCTOR` + مالک | — | `AppointmentResponse` (نمای پزشک) | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004` نه `CONFIRMED`، ۴۲۲ هنوز شروع نشده |
 | `PUT /appointments/{id}/share-summary` | بیمار ارزیابی را وصل/قطع می‌کند | `ROLE_PATIENT` + مالک | `ShareSummaryRequest` | `AppointmentResponse` (نمای بیمار) | ۲۰۰ | ۴۰۴، ۴۲۲ `BIZ-010` ارزیابی متعلق به خودش نیست |
@@ -147,7 +147,7 @@
 | `POST /voice-assistant/appointments` (multipart، part با نام `audio`) | تبدیل گفتار سپس تحلیل | هر نقش | فایل `audio` | `VoiceBookingResponse` | ۲۰۱ | ۴۱۳ `VAL-003`، ۴۱۵ `VAL-002`، ۴۲۲، ۵۰۳ `SRV-002` |
 | `GET /voice-assistant/appointments/{proposalId}` | خواندن یک پیشنهاد؛ پیش‌نویس کهنه `EXPIRED` می‌شود | مالک | — | `BookingProposalResponse` | ۲۰۰ | ۴۰۴ |
 | `PUT /voice-assistant/appointments/{proposalId}` | اصلاح پزشک/اسلات/نوع | مالک | `UpdateBookingProposalRequest` | `BookingProposalResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-002`/`BIZ-004`، ۴۲۲ |
-| `POST /voice-assistant/appointments/{proposalId}/confirm` | رزرو اسلات پیشنهادی | مالک | `ConfirmBookingProposalRequest` اختیاری | `BookAppointmentResponse` + `Location` | ۲۰۱ | ۴۰۴، ۴۰۹، ۴۲۲ |
+| `POST /voice-assistant/appointments/{proposalId}/confirm` | رزرو اسلات پیشنهادی به صورت `PENDING_PAYMENT` (جلسه/یادآوری/اعلان تا تأیید پرداخت ساخته نمی‌شود) | مالک | `ConfirmBookingProposalRequest` اختیاری | `BookAppointmentResponse` + `Location` | ۲۰۱ | ۴۰۴، ۴۰۹، ۴۲۲ |
 | `DELETE /voice-assistant/appointments/{proposalId}` | علامت `REJECTED` روی پیشنهاد | مالک | — | — | ۲۰۴ | ۴۰۴، ۴۰۹ `BIZ-004` |
 | `POST /appointments/{id}/review` | ثبت نظر روی ویزیت تکمیل‌شده (بدون تأیید) | `ROLE_PATIENT` + مالک | `CreateReviewRequest{rating,comment}` | `ReviewResponse` | ۲۰۱ | ۴۰۴، ۴۰۹ `BIZ-001` قبلاً نظر داده، ۴۲۲ تکمیل‌نشده |
 | `GET /doctors/{id}/reviews` | نظرات تأییدشدهٔ پزشک `VERIFIED` | عمومی | pageable (پیش‌فرض `createdAt,desc`) | `PageResponse<ReviewResponse>` | ۲۰۰ | ۴۰۴ |
@@ -264,7 +264,7 @@
 | `/doctors/me/slots*` | `create`، `bulkCreate`، `listOwnSlots`، `update`، `delete` | `AvailabilitySlotService.*` | `DR`، `AVR`، `AR.existsBySlotId*` | `availability_slots`، `appointments` |
 | `/doctors/{id}/slots`، `/next-available` | `publicSlots`، `nextAvailable` | `AvailabilitySlotService.*` | `DR`، `AVR`، `AR` | `availability_slots` |
 | `/appointments/preview` | `preview` | `AppointmentService.preview` | `AVR.findById`، `UPR.findByUserId` | `availability_slots`، `user_preferences` |
-| `POST /appointments` | `book` | `AppointmentService.book` | `AVR.findByIdForUpdate`، `AR.existsPatientOverlap`، `ASR`، `AR.save`، `VSR`، `REMR` | `appointments`، `virtual_sessions`، `reminders`، `notifications` |
+| `POST /appointments` | `book` | `AppointmentService.book` | `AVR.findByIdForUpdate`، `AR.existsPatientOverlap`، `ASR`، `AR.save` | `appointments` (تا تأیید پرداخت: بدون `virtual_sessions`، `reminders` و `notifications`) |
 | `GET /appointments`، `/appointments/{id}` | `listOwn`، `get` | `AppointmentService.*` | `AR.findAll(AppointmentSpecifications.ownedBy)`، `AR.findByIdForParty` | `appointments` |
 | `/appointments/{id}/reschedule` | `reschedule` | `AppointmentService.reschedule` | `AR.findByIdForParty`، `AVR.findByIdForUpdate`، `AR.save`، `REMR`، `VSR` | `appointments`، `reminders`، `virtual_sessions` |
 | `/appointments/{id}/cancel` | `cancel` | `AppointmentService.cancel` | `AR`، `REMR`، `VSR`، `AVR` (آزادسازی اتاق) | `appointments`، `reminders`، `virtual_sessions`، `availability_slots` |
@@ -313,13 +313,17 @@
    `requireSlotDoctor` (تأییدشده + پذیرش نوبت) → `resolveType` (حالت `BOTH` نیاز به انتخاب صریح دارد) →
    `requireBookable` (باز، آینده، بدون نوبت فعال روی اسلات) →
    `AppointmentRepository.existsPatientOverlap` → `AiAssessmentRepository.findByIdAndUserId` →
-   `AppointmentMapper.toNewAppointmentFromSlot` → `AppointmentRepository.save` (وضعیت `CONFIRMED`) →
-   `SessionService.openIfVirtual` (`VirtualSessionRepository.save`) →
-   `ReminderService.syncAppointmentReminder` (`ReminderRepository`) →
-   `NotificationService.notifyAppointment` (ردیف درون‌برنامه‌ای + ایمیل best-effort) + `notify(...)` برای
-   پزشک → `AuditService.recordActor`.
-3. `AppointmentMapper.toBookResponse` مقدار `BookAppointmentResponse` را با شناسهٔ یادآوری می‌سازد.
+   `AppointmentMapper.toNewAppointmentFromSlot` (وضعیت `PENDING_PAYMENT`) → `snapshotPrice` →
+   `paymentExpiresAt = Instant.now(clock) + hamyar.appointment.payment-timeout-minutes` →
+   `AppointmentRepository.save` → `AuditService.recordActor`. در این مرحله هیچ جلسهٔ مجازی، یادآوری یا
+   اعلان `APPOINTMENT_BOOKED` ساخته نمی‌شود؛ این اثرها در `AppointmentService.finalizeConfirmation`
+   (بعد از تأیید پرداخت، که هنوز در مرحلهٔ بعدی پیاده‌سازی می‌شود) اجرا می‌شوند.
+3. `AppointmentMapper.toBookResponse` مقدار `BookAppointmentResponse` را با `paymentExpiresAt` و
+   `reminderIds` خالی می‌سازد.
 4. کنترلر آن را در `ResponseEntity.created(Location: /appointments/{id})` می‌پیچد.
+
+جریان کلی رزرو: `رزرو → PENDING_PAYMENT → پرداخت تا N دقیقه` (پیش‌فرض ۱۵ دقیقه). تأیید بعد از پرداخت
+هنوز در حال پیاده‌سازی است؛ تا آن زمان نوبت در `PENDING_PAYMENT` می‌ماند و اسلات را نگه داشته است.
 
 ### ردیابی ب — `GET /doctors` (جست‌وجو)
 

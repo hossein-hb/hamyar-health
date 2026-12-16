@@ -5986,7 +5986,11 @@ paths:
         the proposal `CONFIRMED` and stores its `appointmentId`. When the slot was taken
         in the meantime, or the doctor has no fee configured for the chosen session
         type (`422 VAL-010`), the proposal stays `DRAFT`, so the user can pick another
-        slot. The booked appointment stores the current doctor fee as its price snapshot.
+        slot. The booked appointment is `PENDING_PAYMENT` and stores the current doctor
+        fee as its price snapshot plus its `paymentExpiresAt` deadline. Its virtual
+        session, reminder and `APPOINTMENT_BOOKED` notification are deferred until
+        payment confirms the appointment (the payment confirmation step is still being
+        implemented).
 
         Any authenticated role; only the owner can confirm the proposal.
       operationId: confirmProposal
@@ -6004,8 +6008,8 @@ paths:
               $ref: "#/components/schemas/ConfirmBookingProposalRequest"
       responses:
         "201":
-          description: The booked appointment; its URL is returned in the `Location`
-            header.
+          description: The slot was booked as `PENDING_PAYMENT`; its URL is returned in
+            the `Location` header.
           headers:
             Location:
               description: "URL of the new appointment, `/appointments/{id}`."
@@ -11791,7 +11795,8 @@ paths:
       summary: List the own appointments
       description: |
         The caller's appointments, newest slot first by default. `status` may be
-        repeated to filter on several states at once. The documented recipes are
+        repeated to filter on several states at once. `?status=PENDING_PAYMENT` lists
+        bookings that are still waiting for payment. The documented recipes are
         `?status=CONFIRMED&from=<now>` for upcoming visits and
         `?status=COMPLETED&status=CANCELLED&to=<now>` for the history.
 
@@ -11811,6 +11816,8 @@ paths:
             - CONFIRMED
             - CANCELLED
             - COMPLETED
+            - PENDING_PAYMENT
+            - EXPIRED
         example: CONFIRMED
       - name: from
         in: query
@@ -12066,16 +12073,22 @@ paths:
       - Appointments
       summary: Book an appointment
       description: |
-        Books the slot in one transaction: the slot must be open, belong to the given
-        doctor, start in the future and hold no active appointment; `sessionType` is
-        required on a `BOTH` slot and must match a typed slot. The doctor must have a
-        fee configured for the resolved session type; otherwise the booking is rejected
-        with `422 VAL-010` and the message `پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است`.
+        Books the slot in one transaction as `PENDING_PAYMENT`: the slot must be open,
+        belong to the given doctor, start in the future and hold no active appointment;
+        `sessionType` is required on a `BOTH` slot and must match a typed slot. The doctor
+        must have a fee configured for the resolved session type; otherwise the booking
+        is rejected with `422 VAL-010` and the message `پزشک برای این نوع جلسه تعرفه‌ای تعیین نکرده است`.
         The current fee is snapshotted on the appointment as `priceAmount` and
-        `priceCurrency`, and later fee changes do not alter existing snapshots. A virtual
-        booking also creates its session row, and every booking creates the appointment
-        reminders (from the caller's `reminderLeadTimeMinutes`) plus an
-        `APPOINTMENT_BOOKED` notification for both parties.
+        `priceCurrency`, and later fee changes do not alter existing snapshots.
+
+        The booking flow is `book -> PENDING_PAYMENT -> pay within N minutes`:
+        `paymentExpiresAt` is set to the booking instant plus
+        `hamyar.appointment.payment-timeout-minutes` (15 minutes by default), and the
+        slot stays held while the appointment is `PENDING_PAYMENT`. `reminderIds` is
+        empty: the virtual session, appointment reminders and `APPOINTMENT_BOOKED`
+        notifications are deferred until payment confirms the appointment. The payment
+        confirmation step is still being implemented, so bookings stay in
+        `PENDING_PAYMENT` for now.
 
         Any authenticated role. The client never sends a price. `assessmentId` must be
         the caller's own; sharing a summary without an assessment is rejected.
@@ -12088,8 +12101,8 @@ paths:
         required: true
       responses:
         "201":
-          description: The appointment was booked; its URL is returned in the `Location`
-            header.
+          description: The slot was booked as `PENDING_PAYMENT`; its URL is returned in
+            the `Location` header.
           headers:
             Location:
               description: "URL of the new appointment, `/appointments/{id}`."
@@ -12494,10 +12507,11 @@ paths:
         what the confirmation screen shows: doctor, time, session type, how the patient
         attends (`VIDEO` with the instant the join link becomes available, or
         `IN_PERSON` with the clinic address), whether an assessment summary is shared,
-        the reminder lead time that will be used and the `priceAmount`/`priceCurrency`
-        snapshot that booking would store. A session type without a configured doctor
-        fee is rejected with `422 VAL-010` and field error `sessionType` so the patient
-        learns before booking.
+        the reminder lead time that will be used, the `priceAmount`/`priceCurrency`
+        snapshot that booking would store and `paymentTimeoutMinutes`, the number of
+        minutes the patient has to pay after booking. A session type without a
+        configured doctor fee is rejected with `422 VAL-010` and field error
+        `sessionType` so the patient learns before booking.
 
         Any authenticated role. Booking rules are those of `POST /appointments`.
       operationId: previewAppointment
@@ -14094,8 +14108,11 @@ paths:
         reason `RESCHEDULED` and a new appointment is created with `rescheduledFromId`
         pointing at it, the assessment link and flags inherited, the doctor's current
         fee snapshotted as the new `priceAmount`/`priceCurrency`, and appointment
-        reminders re-created for the new time. A session type without a configured fee
-        is rejected with `422 VAL-010` before the old appointment is changed.
+        reminders re-created for the new time. A `PENDING_PAYMENT` appointment cannot be
+        rescheduled (`409 BIZ-004`): cancel it and book again. The replacement
+        appointment is created `CONFIRMED` and keeps the existing session/reminder
+        behavior. A session type without a configured fee is rejected with `422 VAL-010`
+        before the old appointment is changed.
 
         Patient or doctor of the appointment; the same slot rules as booking apply. The
         client never sends a price.
@@ -14128,8 +14145,8 @@ paths:
                 $ref: "#/components/schemas/AppointmentResponse"
         "409":
           description: "`BIZ-002` the new slot is taken, `BIZ-003` an overlapping\
-            \ appointment exists, or `BIZ-004` the appointment is cancelled or already\
-            \ started."
+            \ appointment exists, or `BIZ-004` the appointment is `PENDING_PAYMENT`,\
+            \ cancelled or already started."
           content:
             '*/*':
               schema:
@@ -18307,7 +18324,9 @@ paths:
       description: |
         The appointments this doctor holds, newest slot first by default, with the
         optional `status`, `sessionType` and `date` filters. The patient identity is
-        part of each row; contact and medical details are not.
+        part of each row; contact and medical details are not. When `status` is omitted
+        the list also includes `PENDING_PAYMENT` bookings that are not yet paid; use
+        `?status=CONFIRMED` (or another filter) to narrow the schedule.
 
         Requires `ROLE_DOCTOR`.
       operationId: listOwnDoctorAppointments
@@ -18323,6 +18342,8 @@ paths:
           - CONFIRMED
           - CANCELLED
           - COMPLETED
+          - PENDING_PAYMENT
+          - EXPIRED
         example: CONFIRMED
       - name: sessionType
         in: query
@@ -22740,6 +22761,13 @@ components:
             \ only for legacy appointments."
           nullable: true
           example: IRT
+        paymentExpiresAt:
+          type: string
+          format: date-time
+          description: "Deadline by which a `PENDING_PAYMENT` appointment must be paid;\
+            \ null for confirmed, legacy or already decided appointments."
+          nullable: true
+          example: 2026-11-12T08:15:00Z
       required:
       - assessmentShared
       - createdAt
@@ -22893,7 +22921,8 @@ components:
           example: true
     BookAppointmentResponse:
       type: object
-      description: Result of `POST /appointments`.
+      description: "Result of `POST /appointments`. New bookings start as `PENDING_PAYMENT`\
+        \ with a payment deadline and no reminder yet."
       properties:
         id:
           type: integer
@@ -22910,7 +22939,7 @@ components:
           - COMPLETED
           - PENDING_PAYMENT
           - EXPIRED
-          example: CONFIRMED
+          example: PENDING_PAYMENT
         sessionType:
           type: string
           description: Concrete delivery mode.
@@ -22943,10 +22972,10 @@ components:
           example: 412
         reminderIds:
           type: array
-          description: "Ids of the reminders created for this appointment, already\
-            \ scheduled at the patient's lead time."
-          example:
-          - 1301
+          description: "Ids of the reminders created for this appointment; empty for\
+            \ a new `PENDING_PAYMENT` booking because reminders start after payment\
+            \ confirms the appointment."
+          example: []
           items:
             type: integer
             format: int64
@@ -22958,6 +22987,13 @@ components:
           type: string
           description: "Currency of the price snapshot; always `IRT` (Toman)."
           example: IRT
+        paymentExpiresAt:
+          type: string
+          format: date-time
+          description: "Deadline by which the `PENDING_PAYMENT` appointment must be paid;\
+            \ null only when no payment hold is active."
+          nullable: true
+          example: 2026-11-12T08:15:00Z
       required:
       - assessmentShared
       - doctor
@@ -23776,10 +23812,17 @@ components:
           type: string
           description: "Currency of the price snapshot; always `IRT` (Toman)."
           example: IRT
+        paymentTimeoutMinutes:
+          type: integer
+          format: int32
+          description: "Minutes allowed to pay after booking before the payment hold\
+            \ expires (`hamyar.appointment.payment-timeout-minutes`)."
+          example: 15
       required:
       - assessmentShared
       - attendance
       - doctor
+      - paymentTimeoutMinutes
       - priceAmount
       - priceCurrency
       - reminderLeadTimeMinutes
@@ -24104,6 +24147,13 @@ components:
             \ only for legacy appointments."
           nullable: true
           example: IRT
+        paymentExpiresAt:
+          type: string
+          format: date-time
+          description: "Deadline by which a `PENDING_PAYMENT` appointment must be paid;\
+            \ null for confirmed, legacy or already decided appointments."
+          nullable: true
+          example: 2026-11-12T08:15:00Z
       required:
       - doctor
       - endAt

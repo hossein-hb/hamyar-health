@@ -20,9 +20,6 @@ sequenceDiagram
     participant SR as AvailabilitySlotRepository
     participant AR as AppointmentRepository
     participant DB as PostgreSQL
-    participant SS as SessionService
-    participant RS as ReminderService
-    participant NS as NotificationService
     participant AU as AuditService
 
     C->>CT: POST /appointments {doctorId, slotId, sessionType?, assessmentId?, share?}
@@ -35,16 +32,12 @@ sequenceDiagram
     AS->>AS: requireBookable (باز؟ آینده؟ بدون نوبت فعال؟)
     AS->>AR: existsPatientOverlap(patient, ACTIVE, start, end)
     AS->>DB: AiAssessmentRepository.findByIdAndUserId (اگر assessmentId)
-    AS->>AS: AppointmentMapper.toNewAppointmentFromSlot (وضعیت CONFIRMED، کپی زمان‌های اسلات)
+    AS->>AS: AppointmentMapper.toNewAppointmentFromSlot (وضعیت PENDING_PAYMENT، کپی زمان‌های اسلات)
+    AS->>AS: snapshotPrice(price) + paymentExpiresAt = now + payment-timeout-minutes
     AS->>AR: save(appointment)
-    AS->>SS: openIfVirtual(saved)  -> INSERT virtual_sessions وقتی VIRTUAL
-    AS->>RS: syncAppointmentReminder(saved)
-    RS->>DB: INSERT reminders (remindAt = startAt - leadTime) یا لغو وقتی گذشته
-    AS->>NS: notifyAppointment(patient) -> INSERT notifications + SMTP (best effort)
-    AS->>NS: notify(doctor) -> INSERT notifications
     AS->>AU: recordActor(userId) -> set_config('hamyar.user_id', ...)
     DB-->>AS: تریگر audit، audit_logs را می‌نویسد
-    AS-->>CT: BookAppointmentResponse(+reminderIds)
+    AS-->>CT: BookAppointmentResponse(status=PENDING_PAYMENT, paymentExpiresAt, reminderIds=[])
     CT-->>C: 201 Location: /appointments/{id}
 ```
 
@@ -62,8 +55,11 @@ sequenceDiagram
 | ارزیابی متعلق به دیگری | `requireOwnAssessment` | `422 BIZ-010` |
 | دو بیمار برای یک اسلات مسابقه می‌دهند | قفل ردیف آن‌ها را سریال می‌کند؛ بازنده `BIZ-002` می‌بیند؛ محدودیت‌های exclusion دیتابیس سد نهایی هستند | `409` |
 
-اثرهای جانبی در همان تراکنش: یک ردیف `appointments`، یک ردیف `virtual_sessions` (فقط مجازی)، یک ردیف
-`reminders`، دو ردیف `notifications`، ردیف‌های audit که تریگرها می‌نویسند.
+اثرهای جانبی در همان تراکنش: یک ردیف `appointments` در وضعیت `PENDING_PAYMENT` با snapshot قیمت و
+`payment_expires_at`، و ردیف‌های audit که تریگرها می‌نویسند. جلسهٔ مجازی، یادآوری و اعلان
+`APPOINTMENT_BOOKED` در این مرحله ساخته نمی‌شوند؛ آن‌ها در `AppointmentService.finalizeConfirmation`
+پس از تأیید پرداخت (که هنوز در حال پیاده‌سازی است) اجرا می‌شوند. اسلات تا پایان مهلت پرداخت برای این نوبت
+نگه داشته می‌شود و رزرو دوم روی همان اسلات `409 BIZ-002` می‌گیرد.
 
 ---
 
@@ -72,8 +68,8 @@ sequenceDiagram
 **کلاس‌ها:** `AppointmentController.reschedule` → `AppointmentService.reschedule`.
 
 1. `findByIdForParty` → فراخوان باید بیمار یا پزشک باشد (در غیر این صورت ۴۰۴).
-2. `requireReschedulable`: وضعیت باید `PENDING`/`CONFIRMED` **و** `startAt` در آینده باشد
-   (`409 BIZ-004`).
+2. `requireReschedulable`: نوبت `PENDING_PAYMENT` رد می‌شود (`409 BIZ-004`: لغو و رزرو دوباره)؛ در غیر این صورت
+   وضعیت باید `PENDING`/`CONFIRMED` **و** `startAt` در آینده باشد (`409 BIZ-004`).
 3. قفل اسلات جدید با `findByIdForUpdate`؛ باید متعلق به **همان پزشک** باشد (`422 BIZ-010`).
 4. نوع جلسه: مقدار درخواست، وگرنه مقدار نوبت قبلی؛ `resolveType` آن را اعتبارسنجی می‌کند.
 5. `requireBookable` + `existsPatientOverlap` روی پنجرهٔ جدید.
@@ -82,7 +78,7 @@ sequenceDiagram
    `cancelledBy`، `cancellationReason = "RESCHEDULED"`.
 7. `reminderService.cancelAppointmentReminders(previous)` (یادآوری‌ها لغو می‌شوند، هرگز حذف نمی‌شوند) و
    `sessionService.end(previous, CANCELLED)`.
-8. یک نوبت **جدید** با `rescheduledFromId = previous.id` ساخته می‌شود که پیوند ارزیابی و پرچم
+8. یک نوبت **جدید** `CONFIRMED` با `rescheduledFromId = previous.id` ساخته می‌شود که پیوند ارزیابی و پرچم
    اشتراک‌گذاری را به ارث می‌برد (`toRescheduledAppointment`).
 9. یادآوری جدید، جلسهٔ مجازی جدید اگر مجازی باشد، سپس `notifyBoth(APPOINTMENT_RESCHEDULED)`،
    `auditService.recordActor`، و پاسخ همان نوبت **جدید** در نمای فراخوان است.
@@ -93,7 +89,7 @@ sequenceDiagram
 
 ## ۱۱.۳ لغو و تکمیل
 
-**لغو** (`AppointmentService.cancel`): بررسی طرف بودن → وضعیت `PENDING`/`CONFIRMED` **و** `startAt` در
+**لغو** (`AppointmentService.cancel`): بررسی طرف بودن → وضعیت `PENDING`/`CONFIRMED`/`PENDING_PAYMENT` **و** `startAt` در
 آینده، وگرنه `409 BIZ-004` → لغو در جای خود با دلیل اختیاری → لغو یادآوری‌ها → پایان جلسهٔ مجازی
 (`CANCELLED`) → اگر آدرس جلسهٔ اسلات خودکار ساخته شده بود (`MeetingUrlGenerator.isGenerated`)، با یک اتاق
 تازه جایگزین می‌شود تا بیمارِ دوباره‌رزروکننده لینک قدیمی را نگیرد → اطلاع به هر دو طرف → audit.
@@ -104,13 +100,18 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> CONFIRMED: book
+    [*] --> PENDING_PAYMENT: book (مهلت پرداخت)
+    PENDING_PAYMENT --> CANCELLED: cancel
+    PENDING_PAYMENT --> EXPIRED: انقضای مهلت (مرحله‌های ۴ و ۶)
+    PENDING_PAYMENT --> CONFIRMED: تأیید پس از پرداخت (در حال پیاده‌سازی)
+    [*] --> CONFIRMED: reschedule (نوبت جایگزین) / ردیف قدیمی
+    [*] --> PENDING
+    PENDING --> CANCELLED: cancel
     CONFIRMED --> CANCELLED: cancel / reschedule (ردیف قدیمی)
     CONFIRMED --> COMPLETED: complete (پزشک، پس از شروع)
-    PENDING --> CANCELLED: cancel
-    PENDING --> CONFIRMED: (هیچ مسیر کدی PENDING -> CONFIRMED را تنظیم نمی‌کند)
     CANCELLED --> [*]
     COMPLETED --> [*]
+    EXPIRED --> [*]
 ```
 
 نکته: `PENDING` در enum و پیش‌فرض DDL وجود دارد، اما `AppointmentMapper.toNewAppointmentFromSlot` همیشه
@@ -195,8 +196,8 @@ sequenceDiagram
     BC->>BS: confirm(userId, id, request)
     BS->>BS: requireDraft، وجود اسلات/پزشک، هنوز آزاد بودن اسلات
     BS->>AP: book(userId, BookAppointmentRequest(...))
-    AP-->>BS: BookAppointmentResponse
-    BS->>DB: proposal.status = CONFIRMED، appointment_id مقدار می‌گیرد
+    AP-->>BS: BookAppointmentResponse(status=PENDING_PAYMENT, paymentExpiresAt, reminderIds=[])
+    BS->>DB: proposal.status = CONFIRMED، appointment_id مقدار می‌گیرد (بدون ساخت جلسه/یادآوری/اعلان)
     BS-->>C: 201 Location: /appointments/{id}
 ```
 
