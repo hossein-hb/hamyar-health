@@ -36,8 +36,9 @@
         <java.version>25</java.version>
         <springdoc.version>3.2.1</springdoc.version>
         <jjwt.version>0.13.0</jjwt.version>
-        <!-- Testcontainers version pinned here; the spring-boot parent does not manage it. -->
-        <testcontainers.version>1.20.4</testcontainers.version>
+        <!-- Testcontainers version pinned here; the spring-boot parent does not manage it.
+             1.21.4 is the first 1.x release that works with Docker Engine 29 (minimum API 1.40). -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>
@@ -149,6 +150,14 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- TestRestTemplate (spring-boot-resttestclient) needs RestTemplateBuilder, which lives
+             in spring-boot-restclient after the Spring Boot 4 module split. Test scope only. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-restclient</artifactId>
             <scope>test</scope>
         </dependency>
 
