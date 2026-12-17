@@ -24,7 +24,8 @@ import {
   EventAvailable as BookIcon,
   VideoCall as VirtualIcon,
   LocalHospital as InPersonIcon,
-  CheckCircle as SelectedIcon
+  CheckCircle as SelectedIcon,
+  RateReview as ReviewsIcon
 } from '@mui/icons-material';
 import {
   appointmentService,
@@ -70,6 +71,16 @@ const hasFee = (fee: number | string | null | undefined): boolean => {
   if (fee === null || fee === undefined || fee === '') return false;
   const value = Number(fee);
   return Number.isFinite(value) && value > 0;
+};
+
+const ratingAverageOf = (doc: DoctorProfile): number | null => {
+  const value = doc.ratingAverage ?? doc.averageRating;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+};
+
+const ratingCountOf = (doc: DoctorProfile): number | null => {
+  const value = doc.ratingCount ?? doc.reviewCount;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 };
 
 const slotLabel = (slot: AvailabilitySlot, selected: boolean): string => {
@@ -366,6 +377,16 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
                       <Chip size="small" label={doc.specialty?.name || doc.specialtyName || 'متخصص'} color="primary" variant="outlined" />
                     </Box>
 
+                    {ratingAverageOf(doc) !== null && ratingCountOf(doc) !== null && (
+                      <Typography variant="body2" data-testid={`doctor-rating-${doc.id}`}>
+                        امتیاز {(ratingAverageOf(doc) as number).toLocaleString('fa-IR', {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 2
+                        })}{' '}
+                        از ۵ ({(ratingCountOf(doc) as number).toLocaleString('fa-IR')} نظر)
+                      </Typography>
+                    )}
+
                     {doc.bio && (
                       <Typography variant="body2" color="text.secondary">
                         {doc.bio}
@@ -417,6 +438,14 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
                       </Typography>
                     </Stack>
 
+                    <Button
+                      variant="outlined"
+                      startIcon={<ReviewsIcon />}
+                      onClick={() => onNavigate?.('doctor-profile', { id: doc.id })}
+                      fullWidth
+                    >
+                      مشاهده پروفایل و نظرات
+                    </Button>
                     <Button
                       variant="contained"
                       startIcon={<BookIcon />}

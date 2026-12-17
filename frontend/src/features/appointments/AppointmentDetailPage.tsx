@@ -18,6 +18,7 @@ import {
   Payment as PaymentIcon
 } from '@mui/icons-material';
 import { appointmentService, type AppointmentDetail } from '../../services/appointmentService';
+import type { UserRole } from '../../types/auth';
 import { paymentService } from '../../services/paymentService';
 import { walletService, type WalletResponse } from '../../services/walletService';
 import {
@@ -35,9 +36,11 @@ import {
   formatCountdown
 } from './appointmentLabels';
 import { isDeadlinePassed, usePaymentCountdown } from './usePaymentCountdown';
+import ReviewForm from '../reviews/ReviewForm';
 
 interface AppointmentDetailPageProps {
   appointmentId: number;
+  role?: UserRole;
   onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
 }
 
@@ -54,6 +57,7 @@ const isExpiredError = (err: unknown, message: string): boolean => {
 
 export default function AppointmentDetailPage({
   appointmentId,
+  role,
   onNavigate
 }: AppointmentDetailPageProps) {
   const [appointment, setAppointment] = useState<AppointmentDetail | null>(null);
@@ -577,6 +581,19 @@ export default function AppointmentDetailPage({
 
       {appointment.status === 'COMPLETED' && (
         <Alert severity="info">این نوبت تکمیل شده است.</Alert>
+      )}
+
+      {appointment.status === 'COMPLETED' && role === 'PATIENT' && (
+        <Card>
+          <CardContent>
+            <Stack spacing={2}>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                ثبت نظر و امتیاز
+              </Typography>
+              <ReviewForm appointmentId={appointment.id} />
+            </Stack>
+          </CardContent>
+        </Card>
       )}
 
       {appointment.status === 'PENDING' && (

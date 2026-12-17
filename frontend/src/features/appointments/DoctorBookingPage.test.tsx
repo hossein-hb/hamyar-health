@@ -374,6 +374,28 @@ describe('DoctorBookingPage', () => {
     });
   });
 
+  it('navigates to the doctor profile with the doctor id and shows ratings only when valid', async () => {
+    const ratedDoctor = {
+      ...doctorWithSlot,
+      id: 15,
+      name: 'دکتر Rated',
+      ratingAverage: 4.5,
+      ratingCount: 18
+    };
+    const unratedDoctor = { ...doctorWithoutSlot, id: 16, name: 'دکتر بدون امتیاز' };
+    mockBackend({ doctors: [ratedDoctor, unratedDoctor], daySlots: [freeSlot] });
+    const onNavigate = vi.fn();
+    render(<DoctorBookingPage onNavigate={onNavigate} />);
+
+    expect((await screen.findByTestId('doctor-rating-15')).textContent).toContain('از ۵');
+    expect(screen.getByTestId('doctor-rating-15').textContent).toContain('۱۸ نظر');
+    expect(screen.queryByTestId('doctor-rating-16')).toBeNull();
+
+    const profileButtons = screen.getAllByRole('button', { name: 'مشاهده پروفایل و نظرات' });
+    fireEvent.click(profileButtons[0]);
+    expect(onNavigate).toHaveBeenCalledWith('doctor-profile', { id: 15 });
+  });
+
   it('reloads the day after picking another date', async () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);

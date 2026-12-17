@@ -43,6 +43,8 @@ interface BackendOptions {
   confirmOnPay?: boolean;
   expireOnSecondGet?: boolean;
   paymentGate?: Promise<void>;
+  reviewResponse?: Record<string, unknown>;
+  reviewError?: unknown;
 }
 
 function createBackend(options: BackendOptions = {}) {
@@ -60,6 +62,17 @@ function createBackend(options: BackendOptions = {}) {
   mockedApiRequest.mockImplementation(
     async (url: string, init?: { method?: string; body?: unknown }) => {
       const method = init?.method ?? 'GET';
+      if (url === `/appointments/${state.appointment.id}/review` && method === 'POST') {
+        if (options.reviewError) return Promise.reject(options.reviewError);
+        return (
+          options.reviewResponse ?? {
+            id: 77,
+            rating: 5,
+            comment: null,
+            createdAt: '2026-12-17T10:00:00Z'
+          }
+        ) as never;
+      }
       if (url === `/appointments/${state.appointment.id}/cancel` && method === 'PATCH') {
         state.appointment = { ...state.appointment, status: 'CANCELLED' };
         return state.appointment as never;
@@ -411,6 +424,67 @@ describe('AppointmentDetailPage', () => {
     expect(
       mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/payments/'))
     ).toHaveLength(0);
+  });
+
+  it('shows the review form for a completed patient appointment and pending approval after submit', async () => {
+    createBackend({
+      appointment: { status: 'COMPLETED', paymentExpiresAt: null }
+    });
+    render(
+      <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
+    );
+
+    expect(await screen.findByText('ثبت نظر و امتیاز')).toBeDefined();
+    fireEvent.click(screen.getByLabelText('امتیاز ۵'));
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت نظر' }));
+
+    const pending = await screen.findByTestId('review-pending-approval');
+    expect(pending.textContent).toContain('تأیید مدیر');
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/review', {
+      method: 'POST',
+      body: { rating: 5 }
+    });
+    expect((await screen.findByTestId('appointment-status')).textContent).toBe('تکمیل‌شده');
+  });
+
+  it('does not show the review form for non-completed appointments', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null }
+    });
+    render(
+      <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
+    );
+
+    expect((await screen.findByTestId('appointment-status')).textContent).toBe('تأییدشده');
+    expect(screen.queryByText('ثبت نظر و امتیاز')).toBeNull();
+    expect(screen.queryByTestId('review-form')).toBeNull();
+    expect((screen.getByRole('button', { name: 'لغو نوبت' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+  });
+
+  it('does not show the review form to doctor or admin users', async () => {
+    createBackend({
+      appointment: { status: 'COMPLETED', paymentExpiresAt: null }
+    });
+    const doctorView = render(
+      <AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />
+    );
+    expect((await screen.findByTestId('appointment-status')).textContent).toBe('تکمیل‌شده');
+    expect(screen.queryByText('ثبت نظر و امتیاز')).toBeNull();
+    expect(screen.queryByTestId('review-form')).toBeNull();
+    doctorView.unmount();
+    cleanup();
+
+    createBackend({
+      appointment: { status: 'COMPLETED', paymentExpiresAt: null }
+    });
+    render(
+      <AppointmentDetailPage appointmentId={501} role="ADMIN" onNavigate={vi.fn()} />
+    );
+    expect((await screen.findByTestId('appointment-status')).textContent).toBe('تکمیل‌شده');
+    expect(screen.queryByText('ثبت نظر و امتیاز')).toBeNull();
+    expect(screen.queryByTestId('review-form')).toBeNull();
   });
 
   it('shows EXPIRED state without payment when deadline passed during wallet top-up on return', async () => {

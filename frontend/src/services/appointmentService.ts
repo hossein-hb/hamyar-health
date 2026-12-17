@@ -7,6 +7,23 @@ export interface Specialty {
   description?: string;
 }
 
+export interface DoctorAddress {
+  province?: string | null;
+  city?: string | null;
+  district?: string | null;
+  addressLine?: string | null;
+  postalCode?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface DoctorReview {
+  id: number;
+  rating: number;
+  comment?: string | null;
+  createdAt: string;
+}
+
 export interface DoctorProfile {
   id: number;
   name: string;
@@ -19,6 +36,7 @@ export interface DoctorProfile {
   email?: string;
   bio?: string;
   clinicAddress?: string;
+  address?: DoctorAddress | null;
   city?: string;
   consultationFee?: number;
   inPersonFee?: number | string | null;
@@ -284,7 +302,7 @@ export const appointmentService = {
     }),
 
   createReview: (id: number, payload: { rating: number; comment?: string }) =>
-    apiRequest<unknown>(`/appointments/${id}/review`, {
+    apiRequest<DoctorReview>(`/appointments/${id}/review`, {
       method: 'POST',
       body: payload
     }),
@@ -312,7 +330,7 @@ export const appointmentService = {
     if (params.page !== undefined) query.set('page', String(params.page));
     if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();
-    return apiRequest<PageResponse<unknown>>(`/doctors/${id}/reviews${qs ? `?${qs}` : ''}`);
+    return apiRequest<PageResponse<DoctorReview>>(`/doctors/${id}/reviews${qs ? `?${qs}` : ''}`);
   },
 
   updateDoctorOwnProfile: (payload: Record<string, unknown>) =>

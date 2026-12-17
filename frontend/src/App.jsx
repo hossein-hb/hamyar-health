@@ -16,6 +16,7 @@ import RemindersPage from './features/reminders/RemindersPage';
 import ApiExplorerPage from './features/api/ApiExplorerPage';
 import DoctorBookingPage from './features/appointments/DoctorBookingPage';
 import AppointmentDetailPage from './features/appointments/AppointmentDetailPage';
+import DoctorProfilePage from './features/doctors/DoctorProfilePage';
 import WalletPage from './features/wallet/WalletPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPricingPage from './features/doctor/DoctorPricingPage';
@@ -44,6 +45,7 @@ const protectedScreens = new Set([
   'appointment-booking',
   'appointment-summary',
   'appointment-detail',
+  'doctor-profile',
   'wallet',
   'doctor-dashboard',
   'doctor-availability',
@@ -98,6 +100,7 @@ const patientAllowedScreens = new Set([
   'appointment-booking',
   'appointment-summary',
   'appointment-detail',
+  'doctor-profile',
   'wallet',
   'initial-assessment',
   'assessment-result',
@@ -210,6 +213,13 @@ const resolveRoute = (pathname, search = '', state = null) => {
       return { screen: 'appointment-detail', params: { id } };
     }
   }
+  const doctorProfileMatch = pathname.match(/^\/doctors\/(\d+)$/);
+  if (doctorProfileMatch) {
+    const id = Number(doctorProfileMatch[1]);
+    if (Number.isSafeInteger(id) && id > 0) {
+      return { screen: 'doctor-profile', params: { id } };
+    }
+  }
   const detailMatch = pathname.match(/^\/tickets\/(\d+)$/);
   if (detailMatch) {
     const id = Number(detailMatch[1]);
@@ -250,6 +260,11 @@ const buildPath = (screenId, params = {}) => {
   if (screenId === 'appointment-detail') {
     return params.id !== undefined && params.id !== null
       ? `/appointments/${params.id}`
+      : '/doctors';
+  }
+  if (screenId === 'doctor-profile') {
+    return params.id !== undefined && params.id !== null
+      ? `/doctors/${params.id}`
       : '/doctors';
   }
   if (screenId === 'wallet') {
@@ -523,6 +538,15 @@ export default function App() {
         return currentUser?.role === 'PATIENT' || currentUser?.role === 'ELDERLY' ? (
           <AppointmentDetailPage
             appointmentId={Number(routeParams.id)}
+            role={currentUser?.role}
+            onNavigate={navigate}
+          />
+        ) : null;
+      case 'doctor-profile':
+        return currentUser?.role === 'PATIENT' ? (
+          <DoctorProfilePage
+            doctorId={Number(routeParams.id)}
+            role={currentUser.role}
             onNavigate={navigate}
           />
         ) : null;

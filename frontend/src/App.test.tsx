@@ -429,6 +429,154 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
     });
   });
 
+  it('lets a PATIENT open /doctors/12 and loads the doctor profile with its reviews', async () => {
+    window.history.pushState({}, '', '/doctors/12');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 10,
+      email: 'patient@hamyar.ir',
+      fullName: 'سارا محمدی',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    const profileSpy = vi.spyOn(appointmentService, 'getDoctorProfile').mockResolvedValue({
+      id: 12,
+      name: 'دکتر مریم احمدی',
+      specialty: { id: 3, name: 'قلب' },
+      ratingAverage: null,
+      ratingCount: null
+    });
+    const reviewsSpy = vi.spyOn(appointmentService, 'listDoctorReviews').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 5,
+      totalElements: 0,
+      totalPages: 0
+    });
+    const appointmentsSpy = vi
+      .spyOn(appointmentService, 'listMyAppointments')
+      .mockResolvedValue({
+        content: [
+          {
+            id: 501,
+            doctor: { id: 12, name: 'دکتر مریم احمدی', specialty: { id: 3, name: 'قلب' } },
+            startAt: '2026-12-01T09:00:00Z',
+            endAt: '2026-12-01T09:30:00Z',
+            sessionType: 'VIRTUAL',
+            status: 'COMPLETED'
+          }
+        ],
+        page: 0,
+        size: 100,
+        totalElements: 1,
+        totalPages: 1
+      });
+
+    render(<App />);
+
+    expect((await screen.findByTestId('doctor-profile-name')).textContent).toBe(
+      'دکتر مریم احمدی'
+    );
+    expect(window.location.pathname).toBe('/doctors/12');
+    expect(screen.getByTestId('review-form')).toBeDefined();
+    expect(profileSpy).toHaveBeenCalledWith(12);
+    expect(reviewsSpy).toHaveBeenCalledWith(12, { page: 0, size: 5 });
+    expect(appointmentsSpy).toHaveBeenCalledWith({
+      status: 'COMPLETED',
+      page: 0,
+      size: 100
+    });
+  });
+
+  it('redirects DOCTOR away from /doctors/12 without loading the profile or review flow', async () => {
+    window.history.pushState({}, '', '/doctors/12');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 3,
+      email: 'verified.doctor@hamyar.ir',
+      fullName: 'دکتر تاییدشده',
+      role: 'DOCTOR'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile').mockResolvedValue({
+      id: 3,
+      name: 'دکتر تاییدشده',
+      verificationStatus: 'VERIFIED'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnAppointments').mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+      size: 20
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
+    const profileSpy = vi.spyOn(appointmentService, 'getDoctorProfile');
+    const createReviewSpy = vi.spyOn(appointmentService, 'createReview');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/doctor');
+    });
+    expect(profileSpy).not.toHaveBeenCalled();
+    expect(createReviewSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('review-form')).toBeNull();
+  });
+
+  it('redirects ADMIN away from /doctors/12 without loading the profile or review flow', async () => {
+    window.history.pushState({}, '', '/doctors/12');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 4,
+      email: 'admin@hamyar.ir',
+      fullName: 'مدیر پشتیبانی',
+      role: 'ADMIN'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockResolvedValue({} as never);
+    const profileSpy = vi.spyOn(appointmentService, 'getDoctorProfile');
+    const createReviewSpy = vi.spyOn(appointmentService, 'createReview');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/admin');
+    });
+    expect(profileSpy).not.toHaveBeenCalled();
+    expect(createReviewSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('review-form')).toBeNull();
+  });
+
+  it('redirects an unauthenticated user away from /doctors/12 to login', async () => {
+    window.history.pushState({}, '', '/doctors/12');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue(null);
+    const profileSpy = vi.spyOn(appointmentService, 'getDoctorProfile');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/login');
+    });
+    expect(profileSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('review-form')).toBeNull();
+  });
+
   it('redirects DOCTOR away from /wallet without calling the patient wallet API', async () => {
     window.history.pushState({}, '', '/wallet');
 
