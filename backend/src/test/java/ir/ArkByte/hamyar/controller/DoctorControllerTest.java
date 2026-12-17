@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,6 +25,7 @@ import ir.ArkByte.hamyar.appointment.api.ReviewController;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.ReviewService;
 import ir.ArkByte.hamyar.common.exception.FieldValidationException;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.DoctorController;
@@ -117,6 +119,19 @@ class DoctorControllerTest extends WebMvcTestSupport {
 
         mockMvc.perform(get("/doctors/me/profile").with(as(RoleName.DOCTOR)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("3.4.8 a doctor cannot update the own profile: 403 AUTH-011")
+    void doctorCannotUpdateOwnProfile() throws Exception {
+        when(doctorService.updateOwnProfile(eq(USER_ID), any()))
+                .thenThrow(new ForbiddenOperationException("profile is immutable"));
+
+        mockMvc.perform(put("/doctors/me/profile").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"specialtyId\":3,\"isAcceptingBookings\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH-011"));
     }
 
     @Test

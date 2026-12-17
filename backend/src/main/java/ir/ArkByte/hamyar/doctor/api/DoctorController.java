@@ -122,19 +122,18 @@ public class DoctorController {
         return doctorService.ownProfile(principal.id());
     }
 
-    /** 3.4.8 (S3) - update the own profile. */
+    /** 3.4.8 (S3) - disabled: the registered doctor profile is immutable. */
     @Operation(operationId = "updateOwnDoctorProfile", summary = "Update the own doctor profile",
             description = """
-                    Replaces the editable profile fields: specialty, bio, legacy clinic address,
-                    coordinates (both or neither) and whether new bookings are accepted. The license
-                    number, the e-mail and the verification state are not editable.
+                    Disabled. The registered doctor profile (name, specialty, license number,
+                    bio, clinic address and coordinates) is immutable after registration and is
+                    managed by the system; every call is rejected with `403 AUTH-011`.
 
                     Requires `ROLE_DOCTOR`.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The updated profile."),
-            @ApiResponse(responseCode = "404", description = "`RES-001` the specialty does not "
-                    + "exist or the caller has no doctor profile.")
+            @ApiResponse(responseCode = "403", description = "`AUTH-011` the doctor profile is "
+                    + "immutable and cannot be edited by the doctor.")
     })
     @SecurityRequirement(name = "bearerAuth")
     @PutMapping("/me/profile")

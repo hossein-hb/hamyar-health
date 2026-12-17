@@ -15,6 +15,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -42,11 +43,13 @@ import org.springframework.data.jpa.domain.Specification;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.FieldValidationException;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSearchParams;
+import ir.ArkByte.hamyar.doctor.api.dto.UpdateDoctorProfileRequest;
 import ir.ArkByte.hamyar.doctor.config.PricingProperties;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
@@ -102,6 +105,18 @@ class DoctorServiceTest {
                 });
         lenient().when(doctorRepository.save(any(Doctor.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    @DisplayName("a doctor cannot update the registered profile: 403 AUTH-011 and nothing is saved")
+    void updateOwnProfileIsRejectedForDoctors() {
+        UpdateDoctorProfileRequest request = new UpdateDoctorProfileRequest(5, "new bio",
+                "new clinic address", null, null, true, null);
+
+        assertThrows(ForbiddenOperationException.class,
+                () -> doctorService.updateOwnProfile(1L, request));
+
+        verifyNoInteractions(doctorRepository, specialtyRepository, addressService);
     }
 
     @Test

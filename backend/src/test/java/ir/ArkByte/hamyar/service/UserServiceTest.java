@@ -48,6 +48,7 @@ import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.auth.service.JwtRefreshTokenIssuer;
 import ir.ArkByte.hamyar.auth.service.JwtTokenSupport;
 import ir.ArkByte.hamyar.auth.service.RefreshTokenRevoker;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
 import ir.ArkByte.hamyar.common.exception.InvalidTokenException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
@@ -61,6 +62,7 @@ import ir.ArkByte.hamyar.reminder.repository.ReminderRepository;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.api.dto.ChangePasswordRequest;
+import ir.ArkByte.hamyar.user.api.dto.UpdateProfileRequest;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.RefreshToken;
 import ir.ArkByte.hamyar.user.domain.User;
@@ -123,6 +125,38 @@ class UserServiceTest {
                 walletRepository, refreshTokenRepository, passwordEncoder,
                 new AuthMapper(new UserMapper()), accessTokenIssuer, refreshTokenIssuer,
                 accessTokenStore, sessionRevoker, otpService, auditService, addressService, clock);
+    }
+
+    @Test
+    @DisplayName("a doctor cannot update the registered profile: 403 AUTH-011 and the user is unchanged")
+    void doctorCannotUpdateProfile() {
+        User user = TestFixtures.user(1L, RoleName.DOCTOR);
+        user.setFullName("دکتر قدیمی");
+        user.setPhone("09120000000");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        assertThrows(ForbiddenOperationException.class,
+                () -> userService.updateProfile(1L,
+                        new UpdateProfileRequest("نام جدید", "09121111111", null)));
+
+        assertEquals("دکتر قدیمی", user.getFullName());
+        assertEquals("09120000000", user.getPhone());
+        verify(userRepository, never()).save(any());
+        verify(userMapper, never()).applyProfile(any(), any());
+    }
+
+    @Test
+    @DisplayName("a patient can still update the own profile")
+    void patientCanUpdateProfile() {
+        User user = TestFixtures.user(1L, RoleName.PATIENT);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.save(user)).thenReturn(user);
+        when(userMapper.toProfile(user)).thenReturn(null);
+
+        userService.updateProfile(1L, new UpdateProfileRequest("نام جدید", "09121111111", null));
+
+        verify(userMapper).applyProfile(any(), any());
+        verify(userRepository).save(user);
     }
 
     @Test

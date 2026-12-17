@@ -385,12 +385,6 @@ export const appointmentService = {
     return apiRequest<PageResponse<DoctorReview>>(`/doctors/${id}/reviews${qs ? `?${qs}` : ''}`);
   },
 
-  updateDoctorOwnProfile: (payload: Record<string, unknown>) =>
-    apiRequest<DoctorProfile>('/doctors/me/profile', {
-      method: 'PUT',
-      body: payload
-    }),
-
   updateDoctorSlot: (
     slotId: number,
     payload: { startAt?: string; endAt?: string; sessionType?: 'VIRTUAL' | 'IN_PERSON' }

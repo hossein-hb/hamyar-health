@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.controller;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -19,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.user.api.UserController;
 import ir.ArkByte.hamyar.user.api.dto.UserProfileResponse;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -63,6 +65,19 @@ class UserControllerTest extends WebMvcTestSupport {
                         .content("{\"fullName\":\"\",\"phone\":\"123\"}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("VAL-010"));
+    }
+
+    @Test
+    @DisplayName("2.1.6 a doctor cannot update the own profile through PUT /users/me: 403 AUTH-011")
+    void doctorProfileUpdateIsForbidden() throws Exception {
+        when(userService.updateProfile(anyLong(), any()))
+                .thenThrow(new ForbiddenOperationException("profile is immutable"));
+
+        mockMvc.perform(put("/users/me").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"نام جدید\",\"phone\":\"09121111111\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH-011"));
     }
 
     @Test

@@ -58,10 +58,16 @@ public class UserController {
             description = """
                     Replaces `fullName`, `phone` and `birthDate` of the caller. E-mail, role and
                     national id are immutable; a `null` phone or birth date clears that value.
+                    A doctor's registered profile is immutable and managed by the system, so a
+                    doctor receives `403 AUTH-011`.
 
-                    Any authenticated role.
+                    Any authenticated role except `ROLE_DOCTOR`.
                     """)
-    @ApiResponses(@ApiResponse(responseCode = "200", description = "The updated profile."))
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The updated profile."),
+            @ApiResponse(responseCode = "403", description = "`AUTH-011` a doctor's profile "
+                    + "cannot be edited by the doctor.")
+    })
     @PutMapping
     public UserProfileResponse updateProfile(@AuthenticationPrincipal HamyarPrincipal principal,
                                              @Valid @RequestBody UpdateProfileRequest request) {

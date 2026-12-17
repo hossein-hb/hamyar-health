@@ -23,6 +23,7 @@ import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.FieldErrorResponse;
 import ir.ArkByte.hamyar.common.exception.FieldValidationException;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
 import ir.ArkByte.hamyar.common.web.PageResponse;
@@ -175,18 +176,17 @@ public class DoctorService {
         return doctorMapper.toOwnProfile(doctor, rating.average(), rating.count(), null);
     }
 
-    /** Sprint 3: PUT /doctors/me/profile - specialty and location data of the own profile. */
+    /**
+     * Sprint 3: PUT /doctors/me/profile - permanently disabled.
+     *
+     * <p>The registered doctor profile (name, specialty, license, bio, clinic address and
+     * coordinates) is immutable after registration; only an administrator may change it. The
+     * route stays mapped so existing clients get a clear 403 instead of a 404/405.</p>
+     */
     @Transactional
     public DoctorOwnProfileResponse updateOwnProfile(Long userId, UpdateDoctorProfileRequest request) {
-        Doctor doctor = ownDoctor(userId);
-        Specialty specialty = specialtyRepository.findById(request.specialtyId())
-                .orElseThrow(() -> new ResourceNotFoundException("تخصص انتخاب‌شده وجود ندارد"));
-        doctorMapper.applyProfileUpdate(doctor, request, specialty);
-        addressService.apply(doctor, request.address());
-        addressService.syncCoordinates(doctor);
-        Doctor saved = doctorRepository.save(doctor);
-        Rating rating = ratingOf(saved.getId());
-        return doctorMapper.toOwnProfile(saved, rating.average(), rating.count(), null);
+        throw new ForbiddenOperationException(
+                "اطلاعات پروفایل پزشک پس از ثبت قابل ویرایش نیست و توسط سامانه مدیریت می‌شود");
     }
 
     @Transactional

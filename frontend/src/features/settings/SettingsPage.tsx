@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import { Save as SaveIcon } from '@mui/icons-material';
 import { FontSizeOption, UserPreferences, userService } from '../../services/userService';
+import { appointmentService, DoctorProfile } from '../../services/appointmentService';
 import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 
@@ -42,6 +43,8 @@ export default function SettingsPage({
 }: SettingsPageProps) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [profileRole, setProfileRole] = useState('');
+  const [doctorProfile, setDoctorProfile] = useState<DoctorProfile | null>(null);
   const [prefs, setPrefs] = useState<UserPreferences>(preferences || { ...DEFAULT_PREFS, simpleMode: elderlyMode });
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -62,10 +65,15 @@ export default function SettingsPage({
         if (active) {
           setFullName(profile.fullName || '');
           setPhone(profile.phone || '');
+          setProfileRole(profile.role || '');
           if (loadedPrefs) {
             setPrefs(loadedPrefs);
             onPreferencesUpdated?.(loadedPrefs);
           }
+        }
+        if (active && profile.role === 'DOCTOR') {
+          const doctor = await appointmentService.getDoctorOwnProfile().catch(() => null);
+          if (active) setDoctorProfile(doctor);
         }
       } catch (err: unknown) {
         if (active) setError(extractErrorMessage(err, 'خطا در دریافت اطلاعات حساب.'));
@@ -138,6 +146,8 @@ export default function SettingsPage({
     }
   };
 
+  const isDoctor = profileRole === 'DOCTOR';
+
   return (
     <Stack spacing={3} sx={{ maxWidth: 640 }}>
       <Box>
@@ -158,36 +168,82 @@ export default function SettingsPage({
         <>
           <Card>
             <CardContent>
-              <Box component="form" onSubmit={handleSaveProfile} noValidate>
+              {isDoctor ? (
                 <Stack spacing={2.5}>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>مشخصات فردی</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>مشخصات فردی و حرفه‌ای</Typography>
+                  <Alert severity="info" data-testid="doctor-profile-readonly-notice">
+                    اطلاعات پروفایل پزشکی توسط سامانه ثبت و مدیریت می‌شود و از طریق حساب کاربری قابل
+                    ویرایش نیست. برای هرگونه تغییر با پشتیبانی تماس بگیرید.
+                  </Alert>
                   <TextField
                     label="نام و نام خانوادگی"
                     value={fullName}
-                    onChange={(e) => {
-                      setFullName(e.target.value);
-                      if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: '' }));
-                    }}
-                    required
-                    error={Boolean(fieldErrors.fullName)}
-                    helperText={fieldErrors.fullName}
+                    slotProps={{ htmlInput: { readOnly: true } }}
                   />
                   <TextField
                     label="شماره تماس"
                     value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
-                    }}
-                    error={Boolean(fieldErrors.phone)}
-                    helperText={fieldErrors.phone}
-                    slotProps={{ htmlInput: { dir: 'ltr' } }}
+                    slotProps={{ htmlInput: { readOnly: true, dir: 'ltr' } }}
                   />
-                  <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={savingProfile}>
-                    {savingProfile ? 'در حال ذخیره...' : 'ذخیره مشخصات'}
-                  </Button>
+                  {doctorProfile && (
+                    <>
+                      <TextField
+                        label="تخصص پزشکی"
+                        value={doctorProfile.specialty?.name || doctorProfile.specialtyName || ''}
+                        slotProps={{ htmlInput: { readOnly: true } }}
+                      />
+                      <TextField
+                        label="شماره نظام پزشکی"
+                        value={doctorProfile.licenseNumber || doctorProfile.medicalLicense || ''}
+                        slotProps={{ htmlInput: { readOnly: true, dir: 'ltr' } }}
+                      />
+                      <TextField
+                        label="نشانی مطب"
+                        value={doctorProfile.clinicAddress || ''}
+                        slotProps={{ htmlInput: { readOnly: true } }}
+                      />
+                      <TextField
+                        label="بیوگرافی حرفه‌ای"
+                        value={doctorProfile.bio || ''}
+                        multiline
+                        minRows={2}
+                        slotProps={{ htmlInput: { readOnly: true } }}
+                      />
+                    </>
+                  )}
                 </Stack>
-              </Box>
+              ) : (
+                <Box component="form" onSubmit={handleSaveProfile} noValidate>
+                  <Stack spacing={2.5}>
+                    <Typography variant="h6" sx={{ fontWeight: 700 }}>مشخصات فردی</Typography>
+                    <TextField
+                      label="نام و نام خانوادگی"
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: '' }));
+                      }}
+                      required
+                      error={Boolean(fieldErrors.fullName)}
+                      helperText={fieldErrors.fullName}
+                    />
+                    <TextField
+                      label="شماره تماس"
+                      value={phone}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
+                      }}
+                      error={Boolean(fieldErrors.phone)}
+                      helperText={fieldErrors.phone}
+                      slotProps={{ htmlInput: { dir: 'ltr' } }}
+                    />
+                    <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={savingProfile}>
+                      {savingProfile ? 'در حال ذخیره...' : 'ذخیره مشخصات'}
+                    </Button>
+                  </Stack>
+                </Box>
+              )}
             </CardContent>
           </Card>
 

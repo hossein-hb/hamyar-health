@@ -20,6 +20,7 @@ import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
 import ir.ArkByte.hamyar.assessment.service.AssessmentMessages;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
+import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.InvalidCredentialsException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
@@ -35,6 +36,7 @@ import ir.ArkByte.hamyar.user.api.dto.UpdateProfileRequest;
 import ir.ArkByte.hamyar.user.api.dto.UserDataExportResponse;
 import ir.ArkByte.hamyar.user.api.dto.UserPreferencesResponse;
 import ir.ArkByte.hamyar.user.api.dto.UserProfileResponse;
+import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.domain.UserPreference;
 import ir.ArkByte.hamyar.user.mapper.UserMapper;
@@ -109,10 +111,17 @@ public class UserService {
         return userMapper.toProfile(requireUser(userId));
     }
 
-    /** Sprint 2: PUT /users/me - editable profile fields only. */
+    /**
+     * Sprint 2: PUT /users/me - editable profile fields only, except for doctors: their registered
+     * name and contact details are immutable and managed by the system (403 AUTH-011).
+     */
     @Transactional
     public UserProfileResponse updateProfile(Long userId, UpdateProfileRequest request) {
         User user = requireUser(userId);
+        if (user.getRole() != null && user.getRole().getName() == RoleName.DOCTOR) {
+            throw new ForbiddenOperationException(
+                    "اطلاعات پروفایل پزشک پس از ثبت قابل ویرایش نیست و توسط سامانه مدیریت می‌شود");
+        }
         userMapper.applyProfile(user, request);
         return userMapper.toProfile(userRepository.save(user));
     }
