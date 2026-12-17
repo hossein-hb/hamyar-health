@@ -22,6 +22,7 @@ export interface AssistantReply {
   disclaimer: string;
   proposal?: import('./draftService').BookingProposal;
   options?: AssistantOption[];
+  mode?: 'AI' | 'FALLBACK';
 }
 
 export interface TranscriptResponse {

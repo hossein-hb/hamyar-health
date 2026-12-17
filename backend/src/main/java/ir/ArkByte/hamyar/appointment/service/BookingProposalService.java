@@ -2,8 +2,13 @@ package ir.ArkByte.hamyar.appointment.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.springframework.data.domain.PageRequest;
@@ -240,6 +245,16 @@ public class BookingProposalService {
         return appointmentMapper.toProposalResponse(proposalRepository.save(proposal));
     }
 
+    /** Optional filters on a candidate search; null fields mean no restriction. */
+    public record CandidateFilters(String doctorName, Long provinceId, Long cityId,
+                                   String districtKey, String locationText, LocalTime timeFrom,
+                                   LocalTime timeTo) {
+        /** No extra restrictions. */
+        public static CandidateFilters none() {
+            return new CandidateFilters(null, null, null, null, null, null, null);
+        }
+    }
+
     /**
      * Real booking options for the booking assistant (B3-13): verified doctors of the specialty
      * with open, future, unbooked slots of the requested type inside the window, earliest first.
@@ -247,30 +262,143 @@ public class BookingProposalService {
      */
     public List<Candidate> findCandidates(Specialty specialty, ConsultationType sessionType,
                                           Instant from, Instant to, Instant now, int limit) {
+        return findCandidates(specialty, sessionType, from, to, now, limit,
+                CandidateFilters.none(), ZoneOffset.UTC);
+    }
+
+    /**
+     * Same search with optional doctor, area and time-of-day constraints. The database
+     * specifications filter verified doctors and open future slots of the right specialty/type;
+     * the response is defensively re-checked here so a stale or mocked row can never become an
+     * option that the booking service would reject.
+     */
+    public List<Candidate> findCandidates(Specialty specialty, ConsultationType sessionType,
+                                          Instant from, Instant to, Instant now, int limit,
+                                          CandidateFilters filters, ZoneId zone) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        CandidateFilters limits = filters == null ? CandidateFilters.none() : filters;
         SlotSessionType slotType = SlotTypes.of(sessionType);
         List<Doctor> doctors = doctorRepository.findAll(
-                        DoctorSpecifications.verified(specialty.getId(), slotType, null,
-                                from, to, null, null, null, now),
+                        DoctorSpecifications.verified(specialty.getId(), slotType,
+                                limits.doctorName(), from, to, limits.provinceId(),
+                                limits.cityId(), limits.districtKey(), now),
                         PageRequest.of(0, 20)).getContent();
-        List<Candidate> result = new java.util.ArrayList<>();
+        List<Candidate> result = new ArrayList<>();
+        ZoneId slotZone = zone == null ? ZoneOffset.UTC : zone;
         for (Doctor doctor : doctors) {
-            if (result.size() >= limit) {
-                break;
+            if (doctor == null || doctor.getSpecialty() == null
+                    || !specialty.getId().equals(doctor.getSpecialty().getId())
+                    || doctor.getVerificationStatus() != DoctorVerificationStatus.VERIFIED
+                    || !doctor.isAcceptingBookings()
+                    || !doctorNameMatches(doctor, limits.doctorName())) {
+                continue;
             }
             List<AvailabilitySlot> slots = slotRepository.findAll(
                     AvailabilitySlotSpecifications.open(doctor.getId(), from, to, slotType, now),
                     Sort.by("startAt").ascending());
             for (AvailabilitySlot slot : slots) {
+                if (slot.getDoctor() == null || slot.getDoctor().getId() == null
+                        || !slot.getDoctor().getId().equals(doctor.getId())) {
+                    continue;
+                }
+                if (!slot.isOpen() || !slot.getStartAt().isAfter(now)
+                        || (sessionType != null && !SlotTypes.accepts(slot.getSessionType(),
+                                sessionType))) {
+                    continue;
+                }
+                if (!locationMatches(doctor, slot, limits)
+                        || !withinPreferredTime(slot, limits, slotZone)) {
+                    continue;
+                }
                 if (appointmentRepository.existsActiveBySlotIdAt(slot.getId(), ACTIVE_STATUSES, now)) {
                     continue;
                 }
                 result.add(new Candidate(doctor, slot));
-                if (result.size() >= limit) {
-                    break;
-                }
             }
         }
-        return result;
+        result.sort(Comparator
+                .comparing((Candidate candidate) -> candidate.slot().getStartAt())
+                .thenComparing(candidate -> candidate.doctor().getId(),
+                        Comparator.nullsLast(Long::compareTo))
+                .thenComparing(candidate -> candidate.slot().getId(),
+                        Comparator.nullsLast(Long::compareTo)));
+        if (result.size() > limit) {
+            return List.copyOf(result.subList(0, limit));
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean doctorNameMatches(Doctor doctor, String doctorName) {
+        if (doctorName == null || doctorName.isBlank()) {
+            return true;
+        }
+        if (doctor.getUser() == null || doctor.getUser().getFullName() == null) {
+            return false;
+        }
+        return normalizeText(doctor.getUser().getFullName()).contains(normalizeText(doctorName));
+    }
+
+    private static boolean locationMatches(Doctor doctor, AvailabilitySlot slot,
+                                           CandidateFilters filters) {
+        boolean structured = filters.provinceId() != null || filters.cityId() != null
+                || filters.districtKey() != null;
+        if (structured) {
+            if (doctor.getAddress() == null) {
+                return false;
+            }
+            if (filters.cityId() != null && (doctor.getAddress().getCity() == null
+                    || !filters.cityId().equals(doctor.getAddress().getCity().getId()))) {
+                return false;
+            }
+            if (filters.provinceId() != null && (doctor.getAddress().getCity() == null
+                    || doctor.getAddress().getCity().getProvince() == null
+                    || !filters.provinceId().equals(
+                            doctor.getAddress().getCity().getProvince().getId()))) {
+                return false;
+            }
+            if (filters.districtKey() != null
+                    && !filters.districtKey().equals(doctor.getAddress().getDistrictKey())) {
+                return false;
+            }
+        }
+        if (filters.locationText() == null || structured) {
+            return true;
+        }
+        String wanted = normalizeText(filters.locationText());
+        if (wanted.isEmpty()) {
+            return true;
+        }
+        String doctorText = normalizeText(doctor.getClinicAddress())
+                + " " + (doctor.getAddress() == null ? ""
+                        : normalizeText(doctor.getAddress().toSingleLine()));
+        String slotText = normalizeText(slot.getLocationAddress());
+        return doctorText.contains(wanted) || slotText.contains(wanted);
+    }
+
+    private static boolean withinPreferredTime(AvailabilitySlot slot, CandidateFilters filters,
+                                               ZoneId zone) {
+        if (filters.timeFrom() == null && filters.timeTo() == null) {
+            return true;
+        }
+        LocalTime start = slot.getStartAt().atZone(zone).toLocalTime();
+        if (filters.timeFrom() != null && start.isBefore(filters.timeFrom())) {
+            return false;
+        }
+        return filters.timeTo() == null || start.isBefore(filters.timeTo());
+    }
+
+    private static String normalizeText(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace('ي', 'ی')
+                .replace('ك', 'ک')
+                .replace('\u200c', ' ')
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[\\s،,.-]+", " ")
+                .trim();
     }
 
     /**

@@ -2,6 +2,7 @@ package ir.ArkByte.hamyar.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.assistant.api.AssistantController;
 import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse;
+import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse.Mode;
 import ir.ArkByte.hamyar.assistant.api.dto.AssistantChatResponse.State;
 import ir.ArkByte.hamyar.assistant.service.AssistantService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
@@ -52,7 +55,8 @@ class AssistantControllerTest extends WebMvcTestSupport {
     @DisplayName("chat returns the assistant reply for a patient")
     void chatReturnsReply() throws Exception {
         AssistantChatResponse reply = new AssistantChatResponse(State.ASK,
-                "لطفاً مشکل خود را بگویید.", "این راهنمایی تشخیص قطعی نیست.", null, List.of());
+                "لطفاً مشکل خود را بگویید.", "این راهنمایی تشخیص قطعی نیست.", null, List.of(),
+                Mode.FALLBACK);
         when(assistantService.chat(eq(USER_ID), any())).thenReturn(reply);
 
         mockMvc.perform(post("/voice-assistant/chat")
@@ -61,9 +65,52 @@ class AssistantControllerTest extends WebMvcTestSupport {
                         .content("{\"history\":[{\"role\":\"user\",\"content\":\"سردرد دارم\"}]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.state").value("ASK"))
+                .andExpect(jsonPath("$.mode").value("FALLBACK"))
                 .andExpect(jsonPath("$.message").value("لطفاً مشکل خود را بگویید."));
 
         verify(assistantService).chat(eq(USER_ID), any());
+    }
+
+    @Test
+    @DisplayName("chat rejects an anonymous caller with 401 AUTH-002")
+    void chatRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/voice-assistant/chat")
+                        .with(csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"history\":[{\"role\":\"user\",\"content\":\"سردرد دارم\"}]}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH-002"));
+
+        verify(assistantService, never()).chat(any(), any());
+    }
+
+    @Test
+    @DisplayName("chat rejects a non-patient role with 403")
+    void chatRejectsNonPatient() throws Exception {
+        mockMvc.perform(post("/voice-assistant/chat")
+                        .with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"history\":[{\"role\":\"user\",\"content\":\"سردرد دارم\"}]}"))
+                .andExpect(status().isForbidden());
+
+        verify(assistantService, never()).chat(any(), any());
+    }
+
+    @Test
+    @DisplayName("chat without a CSRF token is 403 AUTH-011 before the service runs")
+    void chatRequiresCsrf() throws Exception {
+        when(accessTokenIssuer.verify(eq(TOKEN), any())).thenReturn(Optional.of(
+                new ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer.TokenClaims(USER_ID,
+                        RoleName.PATIENT, NOW.plusSeconds(900))));
+
+        mockMvc.perform(post("/voice-assistant/chat")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"history\":[{\"role\":\"user\",\"content\":\"سردرد دارم\"}]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH-011"));
+
+        verify(assistantService, never()).chat(any(), any());
     }
 
     @Test

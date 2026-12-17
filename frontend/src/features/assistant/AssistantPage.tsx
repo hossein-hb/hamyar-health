@@ -14,6 +14,8 @@ const SESSION_TYPE_LABEL: Record<string, string> = {
   BOTH: 'حضوری یا آنلاین',
 };
 
+type InteractionMode = 'AI' | 'VOICE_FALLBACK' | 'TEXT_ONLY';
+
 interface BrowserSpeechResult {
   readonly isFinal: boolean;
   readonly 0: { transcript: string };
@@ -106,6 +108,7 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
   const [recording, setRecording] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('');
   const [browserSttFailed, setBrowserSttFailed] = useState(false);
+  const [geminiFallback, setGeminiFallback] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [confirmingOption, setConfirmingOption] = useState<number | null>(null);
@@ -119,9 +122,16 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
   const audioUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const loadingRef = useRef(false);
+  const confirmingRef = useRef(false);
   const startingRecordingRef = useRef(false);
   const speechRequestIdRef = useRef(0);
   const speechRecognitionSupported = useMemo(() => getSpeechRecognitionCtor() !== null, []);
+  const browserSttUnavailable = !speechRecognitionSupported || browserSttFailed;
+  const interactionMode: InteractionMode = geminiFallback
+    ? browserSttUnavailable
+      ? 'TEXT_ONLY'
+      : 'VOICE_FALLBACK'
+    : 'AI';
 
   useEffect(() => {
     mountedRef.current = true;
@@ -147,6 +157,13 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (audioRef.current) audioRef.current.pause();
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Browser speech synthesis already stopped.
+        }
+      }
     };
   }, []);
 
@@ -159,6 +176,39 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
     if (audioUrlRef.current) {
       URL.revokeObjectURL(audioUrlRef.current);
       audioUrlRef.current = null;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Browser speech synthesis already stopped.
+      }
+    }
+  };
+
+  /** Browser speech synthesis keeps voice output working when Gemini TTS is unavailable. */
+  const speakWithBrowser = (text: string): boolean => {
+    if (typeof window === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined'
+      || !window.speechSynthesis) {
+      return false;
+    }
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const requestId = speechRequestIdRef.current;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'fa-IR';
+      utterance.onend = () => {
+        if (requestId === speechRequestIdRef.current) setSpeaking(false);
+      };
+      utterance.onerror = () => {
+        if (requestId === speechRequestIdRef.current) setSpeaking(false);
+      };
+      setSpeaking(true);
+      synth.speak(utterance);
+      return true;
+    } catch {
+      return false;
     }
   };
 
@@ -188,12 +238,15 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
         if (audioUrlRef.current === url) audioUrlRef.current = null;
         URL.revokeObjectURL(url);
         setSpeaking(false);
+        stopAudio();
+        if (speakWithBrowser(text)) return;
         setError('خطا در پخش گفتار. سرویس تبدیل متن به گفتار ممکن است در دسترس نباشد.');
       };
       await audio.play();
     } catch (err: unknown) {
       if (requestId !== speechRequestIdRef.current) return;
       stopAudio();
+      if (speakWithBrowser(text)) return;
       setSpeaking(false);
       setError(extractErrorMessage(err, 'خطا در پخش گفتار. سرویس تبدیل متن به گفتار ممکن است در دسترس نباشد.'));
     }
@@ -219,6 +272,9 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
     setSuccess('');
     try {
       const assistantReply = await assistantService.chat(next);
+      if (assistantReply.mode) {
+        setGeminiFallback(assistantReply.mode === 'FALLBACK');
+      }
       const assistantMsg: AssistantTurn = { role: 'assistant', content: assistantReply.message };
       const updated = [...messagesRef.current, assistantMsg];
       messagesRef.current = updated;
@@ -226,10 +282,12 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
       setReply(assistantReply);
       speakReply(assistantReply);
     } catch (err: unknown) {
-      setError(extractErrorMessage(err, 'خطا در ارتباط با دستیار.'));
+      if (mountedRef.current) {
+        setError(extractErrorMessage(err, 'خطا در ارتباط با دستیار.'));
+      }
     } finally {
       loadingRef.current = false;
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
@@ -239,6 +297,7 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
   };
 
   const startListening = () => {
+    if (interactionMode === 'TEXT_ONLY') return;
     if (recognitionRef.current || loadingRef.current) return;
     setError('');
     setSuccess('');
@@ -277,11 +336,11 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
         setVoiceStatus('صدایی شنیده نشد. دوباره تلاش کنید.');
         return;
       }
+      setBrowserSttFailed(true);
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         setError('دسترسی به میکروفن داده نشد. لطفاً اجازه دسترسی را فعال کنید یا متن را تایپ کنید.');
         return;
       }
-      setBrowserSttFailed(true);
       setVoiceStatus('تشخیص گفتار مرورگر انجام نشد؛ می‌توانید ضبط صدا را به سرور بفرستید.');
     };
     recognition.onend = () => {
@@ -318,6 +377,7 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
   };
 
   const startRecording = async () => {
+    if (interactionMode === 'TEXT_ONLY') return;
     if (startingRecordingRef.current || recorderRef.current || loadingRef.current) return;
     setError('');
     setSuccess('');
@@ -392,7 +452,7 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
   };
 
   const toggleMic = () => {
-    if (loadingRef.current || confirmingOption !== null) return;
+    if (interactionMode === 'TEXT_ONLY' || loadingRef.current || confirmingOption !== null) return;
     if (listening) {
       stopListening();
       return;
@@ -405,7 +465,7 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
   };
 
   const toggleServerRecording = () => {
-    if (loadingRef.current || confirmingOption !== null) return;
+    if (interactionMode === 'TEXT_ONLY' || loadingRef.current || confirmingOption !== null) return;
     if (recording) {
       stopRecording();
       return;
@@ -416,7 +476,8 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
 
   const handleChooseOption = async (option: AssistantOption) => {
     const proposal = reply?.proposal;
-    if (!proposal || confirmingOption !== null) return;
+    if (!proposal || confirmingRef.current) return;
+    confirmingRef.current = true;
     setConfirmingOption(option.slotId);
     setError('');
     setSuccess('');
@@ -438,156 +499,169 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در ثبت نوبت. ممکن است این زمان قبلاً رزرو شده باشد.'));
     } finally {
+      confirmingRef.current = false;
       setConfirmingOption(null);
     }
   };
 
   return (
-    <Stack spacing={2}>
-      <Box>
-        <Typography variant="h4" sx={{ fontWeight: 800 }}>دستیار هوشمند نوبت‌دهی</Typography>
-        <Typography variant="body2" color="text.secondary">
-          علائم یا نیاز خود را بنویسید؛ دستیار بهترین پزشکان و نوبت را پیشنهاد می‌دهد.
-        </Typography>
-      </Box>
+    <Box data-mode={interactionMode}>
+      <Stack spacing={2}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 800 }}>دستیار هوشمند نوبت‌دهی</Typography>
+          <Typography variant="body2" color="text.secondary">
+            علائم یا نیاز خود را بنویسید؛ دستیار بهترین پزشکان و نوبت را پیشنهاد می‌دهد.
+          </Typography>
+        </Box>
 
-      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
-      {success && <Alert severity="success" onClose={() => setSuccess('')}>{success}</Alert>}
+        {interactionMode === 'VOICE_FALLBACK' && (
+          <Alert severity="info" data-testid="fallback-mode-notice">
+            دستیار در حالت پشتیبان است و مکالمه بدون سرویس هوش مصنوعی ادامه پیدا می‌کند.
+          </Alert>
+        )}
+        {interactionMode === 'TEXT_ONLY' && (
+          <Alert severity="warning" data-testid="voice-unavailable-notice">
+            ورود صوتی موقتاً در دسترس نیست. لطفاً پیام خود را تایپ کنید.
+          </Alert>
+        )}
+        {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+        {success && <Alert severity="success" onClose={() => setSuccess('')}>{success}</Alert>}
 
-      <Card>
-        <CardContent>
-          <Stack spacing={1} sx={{ minHeight: 200, maxHeight: 400, overflow: 'auto', mb: 2 }}>
-            {messages.length === 0 && (
-              <Typography variant="body2" color="text.secondary">
-                مثلاً بنویسید: «از دیشب سردرد شدید دارم و یک نوبت می‌خواهم».
-              </Typography>
-            )}
-            {messages.map((m, i) => (
-              <Box
-                key={i}
-                sx={{
-                  alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: '80%',
-                  bgcolor: m.role === 'user' ? 'primary.main' : 'action.hover',
-                  color: m.role === 'user' ? 'primary.contrastText' : 'text.primary',
-                  borderRadius: 2,
-                  px: 1.5,
-                  py: 1
-                }}
-              >
-                <Typography variant="body2">{m.content}</Typography>
-              </Box>
-            ))}
-            {loading && <CircularProgress size={20} sx={{ alignSelf: 'flex-start', mt: 1 }} aria-label="در حال پاسخ‌دهی" />}
-            {reply?.state === 'EMERGENCY' && (
-              <Alert severity="error" sx={{ mb: 2 }}>
-                {reply.message}
-              </Alert>
-            )}
-            {reply?.state === 'PROPOSAL' && reply.options && reply.options.length > 0 && (
-              <Stack spacing={1} sx={{ mb: 2 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                  گزینه‌های پیشنهادی (انتخاب کنید تا نوبت ثبت شود):
+        <Card>
+          <CardContent>
+            <Stack spacing={1} sx={{ minHeight: 200, maxHeight: 400, overflow: 'auto', mb: 2 }}>
+              {messages.length === 0 && (
+                <Typography variant="body2" color="text.secondary">
+                  مثلاً بنویسید: «از دیشب سردرد شدید دارم و یک نوبت می‌خواهم».
                 </Typography>
-                {reply.options.map((option) => (
-                  <Box
-                    key={`${option.doctorId}-${option.slotId}`}
-                    sx={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 1,
-                      border: '1px solid',
-                      borderColor: 'divider',
-                      borderRadius: 1,
-                      p: 1
-                    }}
-                  >
-                    <Box>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                        {option.doctorName}
-                        {option.specialtyName ? ` — ${option.specialtyName}` : ''}
-                      </Typography>
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
-                        <Chip size="small" label={SESSION_TYPE_LABEL[option.sessionType] || option.sessionType} />
-                        <Typography variant="caption" color="text.secondary">
-                          {option.whenText || new Date(option.startAt).toLocaleString('fa-IR')}
-                        </Typography>
-                      </Stack>
-                    </Box>
-                    <Button
-                      variant="contained"
-                      size="small"
-                      disabled={confirmingOption !== null}
-                      onClick={() => handleChooseOption(option)}
+              )}
+              {messages.map((m, i) => (
+                <Box
+                  key={i}
+                  sx={{
+                    alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                    maxWidth: '80%',
+                    bgcolor: m.role === 'user' ? 'primary.main' : 'action.hover',
+                    color: m.role === 'user' ? 'primary.contrastText' : 'text.primary',
+                    borderRadius: 2,
+                    px: 1.5,
+                    py: 1
+                  }}
+                >
+                  <Typography variant="body2">{m.content}</Typography>
+                </Box>
+              ))}
+              {loading && <CircularProgress size={20} sx={{ alignSelf: 'flex-start', mt: 1 }} aria-label="در حال پاسخ‌دهی" />}
+              {reply?.state === 'EMERGENCY' && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {reply.message}
+                </Alert>
+              )}
+              {reply?.state === 'PROPOSAL' && reply.options && reply.options.length > 0 && (
+                <Stack spacing={1} sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    گزینه‌های پیشنهادی (انتخاب کنید تا نوبت ثبت شود):
+                  </Typography>
+                  {reply.options.map((option) => (
+                    <Box
+                      key={`${option.doctorId}-${option.slotId}`}
+                      sx={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 1,
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        borderRadius: 1,
+                        p: 1
+                      }}
                     >
-                      {confirmingOption === option.slotId ? 'در حال ثبت...' : 'تأیید این نوبت'}
-                    </Button>
-                  </Box>
-                ))}
-              </Stack>
-            )}
-            {reply?.state === 'NO_AVAILABILITY' && (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                {reply.message}
-              </Alert>
-            )}
+                      <Box>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                          {option.doctorName}
+                          {option.specialtyName ? ` — ${option.specialtyName}` : ''}
+                        </Typography>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
+                          <Chip size="small" label={SESSION_TYPE_LABEL[option.sessionType] || option.sessionType} />
+                          <Typography variant="caption" color="text.secondary">
+                            {option.whenText || new Date(option.startAt).toLocaleString('fa-IR')}
+                          </Typography>
+                        </Stack>
+                      </Box>
+                      <Button
+                        variant="contained"
+                        size="small"
+                        disabled={confirmingOption !== null}
+                        onClick={() => handleChooseOption(option)}
+                      >
+                        {confirmingOption === option.slotId ? 'در حال ثبت...' : 'تأیید این نوبت'}
+                      </Button>
+                    </Box>
+                  ))}
+                </Stack>
+              )}
+              {reply?.state === 'NO_AVAILABILITY' && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {reply.message}
+                </Alert>
+              )}
 
-            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              <TextField
-                size="small"
-                placeholder="پیام خود را بنویسید..."
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleSend(); }}
-                disabled={loading}
-                sx={{ flex: '1 1 220px', minWidth: 0 }}
-              />
-              <Button
-                variant="contained"
-                onClick={handleSend}
-                disabled={loading || listening || recording || !input.trim()}
-              >
-                ارسال
-              </Button>
-              <Button
-                variant="outlined"
-                onClick={() => {
-                  if (lastReplyRef.current?.message) void handleSpeech(lastReplyRef.current.message);
-                }}
-                disabled={loading || speaking || !lastReplyRef.current?.message}
-              >
-                {speaking ? 'در حال پخش...' : 'پخش صدا'}
-              </Button>
-              <Button
-                variant="outlined"
-                color={listening ? 'error' : 'primary'}
-                onClick={toggleMic}
-                disabled={loading || recording || confirmingOption !== null}
-                aria-label={listening ? 'پایان ضبط صدا با میکروفن' : 'ضبط صدا با میکروفن'}
-              >
-                {listening ? 'پایان ضبط' : '🎤 گفتن با صدا'}
-              </Button>
-              {(!speechRecognitionSupported || browserSttFailed || recording) && (
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <TextField
+                  size="small"
+                  placeholder="پیام خود را بنویسید..."
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleSend(); }}
+                  disabled={loading}
+                  sx={{ flex: '1 1 220px', minWidth: 0 }}
+                />
+                <Button
+                  variant="contained"
+                  onClick={handleSend}
+                  disabled={loading || listening || recording || !input.trim()}
+                >
+                  ارسال
+                </Button>
                 <Button
                   variant="outlined"
-                  color={recording ? 'error' : 'secondary'}
-                  onClick={toggleServerRecording}
-                  disabled={loading || listening || confirmingOption !== null}
+                  onClick={() => {
+                    if (lastReplyRef.current?.message) void handleSpeech(lastReplyRef.current.message);
+                  }}
+                  disabled={loading || speaking || !lastReplyRef.current?.message}
                 >
-                  {recording ? 'پایان ضبط صدا' : 'ضبط صدا و ارسال به سرور'}
+                  {speaking ? 'در حال پخش...' : 'پخش صدا'}
                 </Button>
+                <Button
+                  variant="outlined"
+                  color={listening ? 'error' : 'primary'}
+                  onClick={toggleMic}
+                  disabled={loading || recording || confirmingOption !== null || interactionMode === 'TEXT_ONLY'}
+                  aria-label={listening ? 'پایان ضبط صدا با میکروفن' : 'ضبط صدا با میکروفن'}
+                >
+                  {listening ? 'پایان ضبط' : '🎤 گفتن با صدا'}
+                </Button>
+                {interactionMode !== 'TEXT_ONLY' && (!speechRecognitionSupported || browserSttFailed || recording) && (
+                  <Button
+                    variant="outlined"
+                    color={recording ? 'error' : 'secondary'}
+                    onClick={toggleServerRecording}
+                    disabled={loading || listening || confirmingOption !== null}
+                  >
+                    {recording ? 'پایان ضبط صدا' : 'ضبط صدا و ارسال به سرور'}
+                  </Button>
+                )}
+              </Stack>
+              {voiceStatus && (
+                <Typography variant="caption" color="text.secondary" role="status">
+                  {voiceStatus}
+                </Typography>
               )}
             </Stack>
-            {voiceStatus && (
-              <Typography variant="caption" color="text.secondary" role="status">
-                {voiceStatus}
-              </Typography>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
-    </Stack>
+          </CardContent>
+        </Card>
+      </Stack>
+    </Box>
   );
 }
