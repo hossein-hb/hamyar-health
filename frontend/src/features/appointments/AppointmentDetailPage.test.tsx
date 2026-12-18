@@ -268,6 +268,29 @@ describe('AppointmentDetailPage', () => {
     ).toHaveLength(1);
   });
 
+  it('does not treat a non-balance BIZ-010 payment error as insufficient balance', async () => {
+    createBackend({
+      payError: {
+        status: 422,
+        code: 'BIZ-010',
+        message: 'سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} onNavigate={vi.fn()} />);
+
+    await screen.findByTestId('payment-countdown');
+    fireEvent.click(screen.getByRole('button', { name: 'پرداخت از کیف پول' }));
+
+    expect(
+      await screen.findByText('سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است')
+    ).toBeDefined();
+    expect(screen.queryByTestId('go-to-wallet')).toBeNull();
+    expect(
+      screen.queryByText('موجودی کیف پول برای این پرداخت کافی نیست. پس از شارژ کیف پول به این صفحه بازگردید.')
+    ).toBeNull();
+    expect(screen.getByTestId('appointment-status').textContent).toBe('در انتظار پرداخت');
+  });
+
   it('reloads appointment and wallet data when returning from wallet after top-up', async () => {
     const state = createBackend({ wallet: { balance: '50000.00' } });
     const first = render(<AppointmentDetailPage appointmentId={501} onNavigate={vi.fn()} />);

@@ -55,10 +55,8 @@ interface AppointmentDetailPageProps {
   onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
 }
 
-const isInsufficientBalance = (err: unknown, message: string): boolean => {
-  const record = err as { code?: string } | null;
-  return record?.code === 'BIZ-010' || message.includes('موجودی کیف پول');
-};
+const isInsufficientBalance = (_err: unknown, message: string): boolean =>
+  message.includes('موجودی کیف پول');
 
 const isExpiredError = (err: unknown, message: string): boolean => {
   const record = err as { status?: number; code?: string } | null;
