@@ -40,6 +40,8 @@ class EntityModelTest {
             "document_access_logs",
             "prescriptions",
             "prescription_items",
+            "prescription_documents",
+            "prescription_document_access_logs",
             "virtual_sessions",
             "audit_logs",
             "provinces",
@@ -83,8 +85,8 @@ class EntityModelTest {
         }
 
         // Existing entities plus appointment finance, doctor withdrawals, and JaaS persistence.
-        assertEquals(42, entityClasses.size(), "expected exactly 42 @Entity classes, found: " + entityClasses);
+        assertEquals(44, entityClasses.size(), "expected exactly 44 @Entity classes, found: " + entityClasses);
         assertEquals(new TreeSet<>(EXPECTED_TABLES), tables);
-        assertEquals(42, new HashSet<>(tables).size(), "duplicate @Table names found");
+        assertEquals(44, new HashSet<>(tables).size(), "duplicate @Table names found");
     }
 }

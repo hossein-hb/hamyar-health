@@ -48,6 +48,7 @@ import {
 import { isDeadlinePassed, usePaymentCountdown } from './usePaymentCountdown';
 import ReviewForm from '../reviews/ReviewForm';
 import MedicalDocumentsSection from './MedicalDocumentsSection';
+import PrescriptionDocumentsSection from './PrescriptionDocumentsSection';
 
 interface AppointmentDetailPageProps {
   appointmentId: number;
@@ -644,6 +645,12 @@ export default function AppointmentDetailPage({
         sessionType={appointment.sessionType}
         status={appointment.status}
         startAt={appointment.startAt}
+      />
+
+      <PrescriptionDocumentsSection
+        appointmentId={appointment.id}
+        role={isDoctor ? 'DOCTOR' : isPatient ? 'PATIENT' : undefined}
+        status={appointment.status}
       />
 
       {!isPatient && appointment.status === 'PENDING_PAYMENT' && (
