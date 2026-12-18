@@ -14,7 +14,7 @@ vi.mock('../../services/apiClient', () => {
       this.code = code;
     }
   }
-  return { apiRequest: vi.fn(), ApiError };
+  return { apiRequest: vi.fn(), apiDownload: vi.fn(), ApiError };
 });
 
 const mockedApiRequest = vi.mocked(apiRequest);

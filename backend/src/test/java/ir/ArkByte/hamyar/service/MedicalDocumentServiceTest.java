@@ -54,6 +54,7 @@ import ir.ArkByte.hamyar.appointment.mapper.MedicalDocumentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.DocumentAccessLogRepository;
 import ir.ArkByte.hamyar.appointment.repository.MedicalDocumentRepository;
+import ir.ArkByte.hamyar.appointment.service.DocumentFileValidator;
 import ir.ArkByte.hamyar.appointment.service.MedicalDocumentService;
 import ir.ArkByte.hamyar.appointment.service.MedicalDocumentStorage;
 import ir.ArkByte.hamyar.audit.service.AuditService;
@@ -110,7 +111,8 @@ class MedicalDocumentServiceTest {
     void setUp() {
         service = new MedicalDocumentService(appointmentRepository, documentRepository,
                 accessLogRepository, storage, new MedicalDocumentMapper(), auditService,
-                new MedicalDocumentProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
+                new MedicalDocumentProperties(), Clock.fixed(NOW, ZoneOffset.UTC),
+                new DocumentFileValidator());
 
         patient = TestFixtures.user(PATIENT_ID, RoleName.PATIENT);
         User doctorUser = TestFixtures.user(DOCTOR_USER_ID, RoleName.DOCTOR);

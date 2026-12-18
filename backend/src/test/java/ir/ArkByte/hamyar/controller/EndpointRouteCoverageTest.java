@@ -20,6 +20,7 @@ import ir.ArkByte.hamyar.admin.api.AdminController;
 import ir.ArkByte.hamyar.appointment.api.AppointmentController;
 import ir.ArkByte.hamyar.appointment.api.BookingProposalController;
 import ir.ArkByte.hamyar.appointment.api.MedicalDocumentController;
+import ir.ArkByte.hamyar.appointment.api.PrescriptionDocumentController;
 import ir.ArkByte.hamyar.appointment.api.ReviewController;
 import ir.ArkByte.hamyar.appointment.api.SessionController;
 import ir.ArkByte.hamyar.appointment.api.SharedSummaryController;
@@ -50,7 +51,7 @@ class EndpointRouteCoverageTest {
             AuthController.class, UserController.class, SpecialtyController.class,
             DoctorController.class, AvailabilitySlotController.class, AppointmentController.class,
             SessionController.class, BookingProposalController.class, ReviewController.class,
-            MedicalDocumentController.class,
+            MedicalDocumentController.class, PrescriptionDocumentController.class,
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
             AssessmentController.class, AdminController.class, WalletController.class,
@@ -155,7 +156,11 @@ class EndpointRouteCoverageTest {
             {"HM08-1", "POST", "/appointments/{id}/documents"},
             {"HM08-2", "GET", "/appointments/{id}/documents"},
             {"HM08-3", "GET", "/documents/{id}"},
-            {"HM08-4", "GET", "/documents/{id}/download"}
+            {"HM08-4", "GET", "/documents/{id}/download"},
+            {"HM09-1", "POST", "/appointments/{id}/prescription-documents"},
+            {"HM09-2", "GET", "/appointments/{id}/prescription-documents"},
+            {"HM09-3", "GET", "/prescription-documents/{id}"},
+            {"HM09-4", "GET", "/prescription-documents/{id}/download"}
     };
 
     @Test

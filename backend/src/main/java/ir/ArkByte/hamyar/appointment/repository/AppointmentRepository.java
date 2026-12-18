@@ -68,6 +68,12 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     Optional<Appointment> findByIdAndPatientIdForUpdate(@Param("id") Long id,
                                                         @Param("patientId") Long patientId);
 
+    /** Doctor-scoped row lock for prescription uploads to the doctor's own appointment. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id and a.doctor.user.id = :userId")
+    Optional<Appointment> findByIdAndDoctorUserIdForUpdate(@Param("id") Long id,
+                                                          @Param("userId") Long userId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Appointment a where a.id = :id")
     Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
