@@ -7,12 +7,14 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPaymentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
@@ -52,6 +54,10 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
+import ir.ArkByte.hamyar.payment.domain.Payment;
+import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
+import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
+import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
@@ -81,6 +87,8 @@ public class AppointmentService {
                     AppointmentStatus.PENDING_PAYMENT);
 
     private static final String RESCHEDULED_REASON = "RESCHEDULED";
+    private static final List<PaymentStatus> COLLECTED_PAYMENT_STATUSES = List.of(
+            PaymentStatus.APPROVED, PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED);
     private static final String PAYMENT_EXPIRED_MESSAGE = "مهلت پرداخت این نوبت تمام شده است";
 
     private final AppointmentRepository appointmentRepository;
@@ -95,6 +103,7 @@ public class AppointmentService {
     private final SessionService sessionService;
     private final AuditService auditService;
     private final CancellationFinancialService cancellationFinancialService;
+    private final PaymentRepository paymentRepository;
     private final AppointmentPaymentProperties paymentProperties;
     private final Clock clock;
     private final ZoneId zone;
@@ -111,6 +120,7 @@ public class AppointmentService {
                               SessionService sessionService,
                               AuditService auditService,
                               CancellationFinancialService cancellationFinancialService,
+                              PaymentRepository paymentRepository,
                               AppointmentPaymentProperties paymentProperties,
                               Clock clock, ZoneId zone) {
         this.appointmentRepository = appointmentRepository;
@@ -125,6 +135,7 @@ public class AppointmentService {
         this.sessionService = sessionService;
         this.auditService = auditService;
         this.cancellationFinancialService = cancellationFinancialService;
+        this.paymentRepository = paymentRepository;
         this.paymentProperties = paymentProperties;
         this.clock = clock;
         this.zone = zone;
@@ -187,6 +198,7 @@ public class AppointmentService {
 
         Appointment appointment = appointmentMapper.toNewAppointmentFromSlot(patient, slot, sessionType,
                 assessment, Boolean.TRUE.equals(request.shareSummaryWithDoctor()));
+        appointment.setReason(normalizeReason(request.reason()));
         appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
         appointment.snapshotPrice(price);
         appointment.setPaymentExpiresAt(now.plus(paymentProperties.paymentTimeout()));
@@ -242,10 +254,8 @@ public class AppointmentService {
     public AppointmentResponse get(Long userId, Long appointmentId) {
         Appointment appointment = requireParty(appointmentId, userId);
         expireIfDue(appointment, clock.instant());
-        boolean doctor = appointment.getDoctor().getUser().getId().equals(userId);
         List<Long> reminderIds = reminderService.reminderIdsForAppointment(appointment.getId());
-        return doctor ? appointmentMapper.toDoctorView(appointment, reminderIds)
-                : appointmentMapper.toPatientView(appointment, reminderIds);
+        return view(appointment, userId, reminderIds);
     }
 
     /**
@@ -380,7 +390,7 @@ public class AppointmentService {
                 "ویزیت تکمیل شد", "ویزیت شما ثبت شد. می‌توانید نظر خود را ثبت کنید.",
                 NotificationEntityType.APPOINTMENT, appointment.getId());
         auditService.recordActor(userId);
-        return appointmentMapper.toDoctorView(appointment);
+        return view(appointment, userId);
     }
 
     /** Sprint 3: PUT /appointments/{id}/share-summary - patient-side assessment consent. */
@@ -394,7 +404,7 @@ public class AppointmentService {
         }
         AiAssessment assessment = requireOwnAssessment(userId, request.assessmentId());
         appointmentMapper.applyShareSummary(appointment, assessment, request.shareSummaryWithDoctor());
-        return appointmentMapper.toPatientView(appointmentRepository.save(appointment));
+        return view(appointmentRepository.save(appointment), userId);
     }
 
     /** ADMIN-triggered platform cancellation; the payment refund is full and has no penalty. */
@@ -484,9 +494,44 @@ public class AppointmentService {
     }
 
     private AppointmentResponse view(Appointment appointment, Long userId) {
+        return view(appointment, userId, List.of());
+    }
+
+    private AppointmentResponse view(Appointment appointment, Long userId, List<Long> reminderIds) {
         boolean doctor = appointment.getDoctor().getUser().getId().equals(userId);
-        return doctor ? appointmentMapper.toDoctorView(appointment)
-                : appointmentMapper.toPatientView(appointment);
+        AppointmentPaymentSummaryResponse payment = paymentSummary(appointment);
+        return doctor ? appointmentMapper.toDoctorView(appointment, reminderIds, payment)
+                : appointmentMapper.toPatientView(appointment, reminderIds, payment);
+    }
+
+    /**
+     * Safe payment summary of the appointment itself. Payment rows belong to one appointment
+     * ({@code payments.appointment_id} is immutable), so a rescheduled replacement never inherits
+     * the predecessor's payment. A collected payment is preferred over later failed or pending
+     * attempts; when none exists, the latest attempt is reported with its real status.
+     */
+    private AppointmentPaymentSummaryResponse paymentSummary(Appointment appointment) {
+        Long id = appointment.getId();
+        if (id == null) {
+            return null;
+        }
+        Optional<Payment> payment = paymentRepository
+                .findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                        id, PaymentPurpose.APPOINTMENT, COLLECTED_PAYMENT_STATUSES);
+        if (payment.isEmpty()) {
+            payment = paymentRepository
+                    .findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                            id, PaymentPurpose.APPOINTMENT);
+        }
+        return payment.map(appointmentMapper::toPaymentSummary).orElse(null);
+    }
+
+    private static String normalizeReason(String reason) {
+        if (reason == null) {
+            return null;
+        }
+        String trimmed = reason.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private AvailabilitySlot requireSlot(Long slotId) {

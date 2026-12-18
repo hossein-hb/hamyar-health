@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPaymentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
@@ -33,6 +34,7 @@ import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
+import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.user.domain.User;
 
 /**
@@ -59,22 +61,45 @@ public class AppointmentMapper {
 
     /** Appointment detail as the patient sees it: no patient block. */
     public AppointmentResponse toPatientView(Appointment appointment) {
-        return toResponse(appointment, false, List.of());
+        return toResponse(appointment, false, List.of(), null);
     }
 
     /** Appointment detail as the patient sees it with its reminder ids. */
     public AppointmentResponse toPatientView(Appointment appointment, List<Long> reminderIds) {
-        return toResponse(appointment, false, reminderIds == null ? List.of() : reminderIds);
+        return toPatientView(appointment, reminderIds, null);
+    }
+
+    /** Appointment detail as the patient sees it with reminders and the safe payment summary. */
+    public AppointmentResponse toPatientView(Appointment appointment, List<Long> reminderIds,
+                                             AppointmentPaymentSummaryResponse payment) {
+        return toResponse(appointment, false,
+                reminderIds == null ? List.of() : reminderIds, payment);
     }
 
     /** Appointment detail as the doctor sees it: includes the patient block. */
     public AppointmentResponse toDoctorView(Appointment appointment) {
-        return toResponse(appointment, true, List.of());
+        return toResponse(appointment, true, List.of(), null);
     }
 
     /** Appointment detail as the doctor sees it with its reminder ids. */
     public AppointmentResponse toDoctorView(Appointment appointment, List<Long> reminderIds) {
-        return toResponse(appointment, true, reminderIds == null ? List.of() : reminderIds);
+        return toDoctorView(appointment, reminderIds, null);
+    }
+
+    /** Appointment detail as the doctor sees it with reminders and the safe payment summary. */
+    public AppointmentResponse toDoctorView(Appointment appointment, List<Long> reminderIds,
+                                            AppointmentPaymentSummaryResponse payment) {
+        return toResponse(appointment, true,
+                reminderIds == null ? List.of() : reminderIds, payment);
+    }
+
+    /** Privacy-safe projection of a payment attached to an appointment. */
+    public AppointmentPaymentSummaryResponse toPaymentSummary(Payment payment) {
+        if (payment == null) {
+            return null;
+        }
+        return new AppointmentPaymentSummaryResponse(payment.getStatus(), payment.getAmount(),
+                payment.getCurrency(), payment.getPaidAt());
     }
 
     /** Compact appointment projection for lists and the daily schedule. */
@@ -212,6 +237,7 @@ public class AppointmentMapper {
                                                 ConsultationType sessionType) {
         Appointment replacement = toNewAppointmentFromSlot(previous.getPatient(), slot, sessionType,
                 previous.getAssessment(), previous.isShareSummaryWithDoctor());
+        replacement.setReason(previous.getReason());
         replacement.setStatus(AppointmentStatus.CONFIRMED);
         replacement.setRescheduledFrom(previous);
         return replacement;
@@ -287,7 +313,8 @@ public class AppointmentMapper {
     }
 
     private AppointmentResponse toResponse(Appointment appointment, boolean includePatient,
-                                           List<Long> reminderIds) {
+                                           List<Long> reminderIds,
+                                           AppointmentPaymentSummaryResponse payment) {
         User canceller = appointment.getCancelledBy();
         return new AppointmentResponse(
                 appointment.getId(),
@@ -306,10 +333,12 @@ public class AppointmentMapper {
                         : new PersonRefResponse(canceller.getId(), canceller.getFullName()),
                 appointment.getCancellationReason(),
                 appointment.getCreatedAt(),
+                appointment.getUpdatedAt(),
                 reminderIds,
                 appointment.getPriceAmount(),
                 appointment.getPriceCurrency(),
-                appointment.getPaymentExpiresAt());
+                appointment.getPaymentExpiresAt(),
+                payment);
     }
 
     private static PatientSummaryResponse toPatientSummary(User patient) {

@@ -30,12 +30,30 @@ public record BookAppointmentRequest(
         @Schema(description = "Whether the linked assessment summary is shared with the doctor. "
                 + "Defaults to `false`.", example = "true",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        Boolean shareSummaryWithDoctor) {
+        Boolean shareSummaryWithDoctor,
+        @Schema(description = "Optional patient-provided reason or note for the appointment; "
+                + "trimmed and stored as null when blank.", maxLength = 500,
+                example = "درد مداوم زانو بعد از ورزش.",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String reason) {
+
+    /** Keeps existing callers that do not provide a reason source-compatible. */
+    public BookAppointmentRequest(Long doctorId, Long slotId, ConsultationType sessionType,
+                                  Long assessmentId, Boolean shareSummaryWithDoctor) {
+        this(doctorId, slotId, sessionType, assessmentId, shareSummaryWithDoctor, null);
+    }
 
     /** Sharing a summary without linking an assessment is rejected by the database CHECK. */
     @AssertTrue(message = "assessmentId is required when shareSummaryWithDoctor is true")
     @JsonIgnore
     public boolean isShareSummaryConsistent() {
         return !Boolean.TRUE.equals(shareSummaryWithDoctor) || assessmentId != null;
+    }
+
+    /** Trimming happens before storage, so the 500-character limit applies to the trimmed reason. */
+    @AssertTrue(message = "reason must be at most 500 characters")
+    @JsonIgnore
+    public boolean isReasonWithinLimit() {
+        return reason == null || reason.trim().length() <= 500;
     }
 }

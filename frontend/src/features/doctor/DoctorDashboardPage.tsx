@@ -181,6 +181,15 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  {onNavigate && (
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={() => onNavigate('appointment-detail', { id: a.id })}
+                    >
+                      جزئیات
+                    </Button>
+                  )}
                   <TicketReportButton onNavigate={onNavigate} appointmentId={a.id} />
                   {a.status === 'CONFIRMED' && (
                     <Tooltip title="ثبت اتمام ویزیت">

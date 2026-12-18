@@ -396,6 +396,117 @@ describe('DoctorBookingPage', () => {
     expect(onNavigate).toHaveBeenCalledWith('doctor-profile', { id: 15 });
   });
 
+  it('shows the complete confirmation preview before any booking request', async () => {
+    mockBackend({
+      daySlots: [freeSlot],
+      preview: {
+        attendance: {
+          method: 'VIDEO',
+          joinUrlAvailableFrom: freeSlot.startAt
+        },
+        paymentTimeoutMinutes: 15
+      }
+    });
+    await openBookingDialog();
+    await previewAvailableSlot();
+
+    const previewCard = screen.getByTestId('booking-preview');
+    expect(screen.getByTestId('preview-doctor-avatar').textContent).toBeTruthy();
+    expect(within(previewCard).getByText(/دکتر مریم احمدی/)).toBeDefined();
+    expect(screen.getByTestId('preview-doctor-specialty').textContent).toContain('قلب');
+    expect(screen.getByTestId('preview-date').textContent).toContain('تاریخ:');
+    expect(screen.getByTestId('preview-start-time').textContent).toContain('ساعت شروع:');
+    expect(screen.getByTestId('preview-end-time').textContent).toContain('ساعت پایان:');
+    expect(screen.getByTestId('preview-duration').textContent).toContain('۳۰ دقیقه');
+    expect(screen.getByTestId('preview-session-type').textContent).toContain('ویزیت مجازی');
+    expect(screen.getByTestId('preview-attendance').textContent).toContain('ویزیت آنلاین');
+    expect(screen.getByTestId('preview-join-available').textContent).toContain('زمان در دسترس بودن لینک جلسه');
+    expect(screen.getByTestId('preview-price').textContent).toContain(formatToman(400000));
+    expect(within(previewCard).getByText(/واحد پول: تومان/)).toBeDefined();
+    expect(screen.getByTestId('preview-timeout').textContent).toContain('۱۵ دقیقه');
+    expect(screen.getByTestId('preview-conditions').textContent).toContain('مهلت پرداخت');
+    expect(screen.getByLabelText('توضیح اختیاری برای پزشک (علت مراجعه)')).toBeDefined();
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => url === '/appointments')
+    ).toHaveLength(0);
+  });
+
+  it('shows the clinic address in an in-person preview', async () => {
+    const inPersonDoctor = { ...doctorWithSlot, virtualFee: null, inPersonFee: 600000 };
+    mockBackend({
+      doctors: [inPersonDoctor],
+      daySlots: [freeSlot],
+      preview: {
+        sessionType: 'IN_PERSON',
+        attendance: { method: 'IN_PERSON', locationAddress: 'تهران، ولیعصر، پلاک ۱۰' }
+      }
+    });
+    await openBookingDialog();
+    await previewAvailableSlot();
+
+    expect(screen.getByTestId('preview-attendance').textContent).toContain('مراجعه حضوری');
+    expect(screen.getByTestId('preview-clinic-address').textContent).toContain('تهران، ولیعصر، پلاک ۱۰');
+  });
+
+  it('returns to selection from preview without creating an appointment', async () => {
+    mockBackend({ daySlots: [freeSlot] });
+    await openBookingDialog();
+    await previewAvailableSlot();
+
+    fireEvent.click(screen.getByRole('button', { name: 'بازگشت و ویرایش انتخاب' }));
+
+    expect(screen.queryByTestId('booking-preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'مشاهده پیش‌نمایش و ادامه' })).toBeDefined();
+    expect(slotChip('AVAILABLE')?.dataset.selected).toBe('true');
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => url === '/appointments')
+    ).toHaveLength(0);
+  });
+
+  it('sends the trimmed patient reason only after confirmation', async () => {
+    const onNavigate = vi.fn();
+    mockBackend({ daySlots: [freeSlot] });
+    await openBookingDialog(onNavigate);
+    await previewAvailableSlot();
+
+    fireEvent.change(screen.getByLabelText('توضیح اختیاری برای پزشک (علت مراجعه)'), {
+      target: { value: '  درد زانو  ' }
+    });
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => url === '/appointments')
+    ).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأیید و رزرو نوبت' }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments', {
+        method: 'POST',
+        body: {
+          doctorId: 12,
+          slotId: 1,
+          sessionType: 'VIRTUAL',
+          reason: 'درد زانو'
+        }
+      });
+    });
+  });
+
+  it('does not show success or navigate when booking fails', async () => {
+    const onNavigate = vi.fn();
+    mockBackend({
+      daySlots: [freeSlot],
+      bookError: { status: 409, message: 'این بازه قبلاً رزرو شده است' }
+    });
+    await openBookingDialog(onNavigate);
+    await previewAvailableSlot();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأیید و رزرو نوبت' }));
+
+    expect(await screen.findByText('این بازه قبلاً رزرو شده است')).toBeDefined();
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByText(/نوبت ثبت شد و در انتظار پرداخت است/)).toBeNull();
+  });
+
   it('reloads the day after picking another date', async () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);

@@ -13,6 +13,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPaymentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
@@ -38,6 +39,8 @@ import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
+import ir.ArkByte.hamyar.payment.domain.Payment;
+import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
@@ -69,7 +72,25 @@ class AppointmentMapperTest {
         assertEquals(new BigDecimal("400000.00"), response.priceAmount());
         assertEquals("IRT", response.priceCurrency());
         assertNull(response.paymentExpiresAt());
+        assertEquals(TestFixtures.CREATED, response.updatedAt());
+        assertNull(response.payment());
         TestFixtures.assertNoForbiddenComponents(response);
+    }
+
+    @Test
+    void paymentSummaryExposesOnlySafeFields() {
+        Payment payment = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        payment.approve(doctorUser, "gateway-ref", TestFixtures.NOW);
+
+        AppointmentPaymentSummaryResponse summary = mapper.toPaymentSummary(payment);
+
+        assertNotNull(summary);
+        assertEquals(PaymentStatus.APPROVED, summary.status());
+        assertEquals(0, new BigDecimal("400000.00").compareTo(summary.amount()));
+        assertEquals("IRT", summary.currency());
+        assertEquals(TestFixtures.NOW, summary.paidAt());
+        assertEquals(4, AppointmentPaymentSummaryResponse.class.getRecordComponents().length);
+        TestFixtures.assertNoForbiddenComponents(summary);
     }
 
     @Test
@@ -248,6 +269,12 @@ class AppointmentMapperTest {
 
         Appointment replacement = mapper.toRescheduledAppointment(appointment, newSlot,
                 ConsultationType.VIRTUAL);
+
+        appointment.setReason("درد زانو");
+        Appointment replacementWithReason = mapper.toRescheduledAppointment(appointment, newSlot,
+                ConsultationType.VIRTUAL);
+        assertSame(appointment, replacementWithReason.getRescheduledFrom());
+        assertEquals("درد زانو", replacementWithReason.getReason());
 
         assertSame(appointment, replacement.getRescheduledFrom());
         assertSame(assessment, replacement.getAssessment());

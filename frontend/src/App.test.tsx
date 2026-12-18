@@ -610,4 +610,85 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
     expect(apiSpy.mock.calls.some(([url]) => url === '/wallet')).toBe(false);
     expect(screen.queryByText('کیف پول من')).toBeNull();
   });
+
+  it('allows a VERIFIED doctor to open /appointments/501 without calling the patient wallet API', async () => {
+    window.history.pushState({}, '', '/appointments/501');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 3,
+      email: 'verified.doctor@hamyar.ir',
+      fullName: 'دکتر تاییدشده',
+      role: 'DOCTOR'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile').mockResolvedValue({
+      id: 3,
+      name: 'دکتر تاییدشده',
+      verificationStatus: 'VERIFIED'
+    });
+    const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (url === '/appointments/501') {
+        return {
+          id: 501,
+          status: 'CONFIRMED',
+          sessionType: 'VIRTUAL',
+          doctor: { id: 3, name: 'دکتر تاییدشده', specialty: { id: 3, name: 'قلب' } },
+          patient: { id: 42, name: 'سارا محمدی' },
+          startAt: '2026-12-17T09:00:00Z',
+          endAt: '2026-12-17T09:30:00Z',
+          reason: 'درد زانو',
+          priceAmount: 400000,
+          priceCurrency: 'IRT',
+          payment: { status: 'APPROVED', amount: 400000, currency: 'IRT', paidAt: '2026-12-17T08:05:00Z' },
+          reminderIds: [],
+          assessmentShared: false
+        } as never;
+      }
+      if (url === '/appointments/501/session') {
+        return {
+          sessionType: 'VIRTUAL',
+          joinUrl: 'https://meet.example.test/room-501',
+          startAt: '2026-12-17T09:00:00Z',
+          endAt: '2026-12-17T09:30:00Z',
+          status: 'CONFIRMED'
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect((await screen.findByTestId('detail-patient-name')).textContent).toContain('سارا محمدی');
+    expect(window.location.pathname).toBe('/appointments/501');
+    expect(apiSpy.mock.calls.some(([url]) => url === '/wallet')).toBe(false);
+    expect(screen.queryByTestId('wallet-balance')).toBeNull();
+  });
+
+  it('keeps a REJECTED doctor out of appointment-detail on direct navigation', async () => {
+    window.history.pushState({}, '', '/appointments/501');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 4,
+      email: 'rejected.doctor@hamyar.ir',
+      fullName: 'دکتر ردشده',
+      role: 'DOCTOR'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile').mockResolvedValue({
+      id: 4,
+      name: 'دکتر ردشده',
+      verificationStatus: 'REJECTED'
+    });
+    const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('حساب پزشک شما تأیید نشد')).toBeDefined();
+    });
+    expect(screen.queryByTestId('detail-patient-name')).toBeNull();
+    expect(
+      apiSpy.mock.calls.some(([url]) => String(url).startsWith('/appointments/501'))
+    ).toBe(false);
+  });
 });

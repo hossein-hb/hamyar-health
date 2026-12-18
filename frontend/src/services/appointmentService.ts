@@ -84,21 +84,41 @@ export type AppointmentStatus =
   | 'EXPIRED'
   | 'NO_SHOW';
 
+export interface DoctorSummary {
+  id: number;
+  name: string;
+  specialty?: Specialty;
+}
+
+export interface PatientSummary {
+  id: number;
+  name: string;
+}
+
+export type AppointmentPaymentStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELED'
+  | 'EXPIRED'
+  | 'PARTIALLY_REFUNDED'
+  | 'REFUNDED';
+
+export interface AppointmentPaymentSummary {
+  status: AppointmentPaymentStatus;
+  amount: number | string;
+  currency: string;
+  paidAt?: string | null;
+}
+
 export interface AppointmentSummary {
   id: number;
   doctorId?: number;
   doctorName?: string;
-  doctor?: {
-    id: number;
-    name: string;
-    specialty?: Specialty;
-  };
+  doctor?: DoctorSummary;
   patientId?: number;
   patientName?: string;
-  patient?: {
-    id: number;
-    name: string;
-  } | null;
+  patient?: PatientSummary | null;
   specialtyName?: string;
   startAt: string;
   endAt?: string;
@@ -117,14 +137,48 @@ export interface AppointmentSummary {
   createdAt?: string;
 }
 
-export type AppointmentDetail = AppointmentSummary;
+/** Explicit detail contract matching backend AppointmentResponse (API 3.5.4). */
+export interface AppointmentDetail {
+  id: number;
+  status: AppointmentStatus;
+  doctor: DoctorSummary;
+  patient?: PatientSummary | null;
+  startAt: string;
+  endAt: string;
+  sessionType: 'VIRTUAL' | 'IN_PERSON';
+  reason?: string | null;
+  assessmentShared?: boolean;
+  rescheduledFromId?: number | null;
+  cancelledAt?: string | null;
+  cancelledBy?: { id: number; name: string } | null;
+  cancellationReason?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  reminderIds?: number[];
+  priceAmount?: number | string | null;
+  priceCurrency?: string | null;
+  paymentExpiresAt?: string | null;
+  payment?: AppointmentPaymentSummary | null;
+}
+
+export interface SessionInfo {
+  sessionType: 'VIRTUAL' | 'IN_PERSON';
+  locationAddress?: string | null;
+  joinUrl?: string | null;
+  meeting?: {
+    domain?: string;
+    appId?: string;
+    room?: string;
+    token?: string;
+    expiresAt?: string;
+  } | null;
+  startAt: string;
+  endAt: string;
+  status: string;
+}
 
 export interface AppointmentPreview {
-  doctor: {
-    id: number;
-    name: string;
-    specialty?: Specialty;
-  };
+  doctor: DoctorSummary;
   slot: {
     id: number;
     startAt: string;
@@ -216,7 +270,7 @@ export const appointmentService = {
   previewAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON' }) =>
     apiRequest<AppointmentPreview>('/appointments/preview', { method: 'POST', body: payload }),
 
-  bookAppointment: (payload: { doctorId: number; slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON'; assessmentId?: number; shareSummaryWithDoctor?: boolean }) =>
+  bookAppointment: (payload: { doctorId: number; slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON'; assessmentId?: number; shareSummaryWithDoctor?: boolean; reason?: string }) =>
     apiRequest<BookAppointmentResponse>('/appointments', { method: 'POST', body: payload }),
 
   listMyAppointments: (params: { status?: string; from?: string; to?: string; page?: number; size?: number } = {}) => {
@@ -233,7 +287,7 @@ export const appointmentService = {
   },
 
   cancelAppointment: (id: number, reason?: string) =>
-    apiRequest<AppointmentSummary>(`/appointments/${id}/cancel`, {
+    apiRequest<AppointmentDetail>(`/appointments/${id}/cancel`, {
       method: 'PATCH',
       body: reason ? { reason } : {}
     }),
@@ -276,24 +330,22 @@ export const appointmentService = {
     apiRequest<AppointmentDetail>(`/appointments/${id}`),
 
   rescheduleAppointment: (id: number, payload: { slotId: number; sessionType?: 'VIRTUAL' | 'IN_PERSON' }) =>
-    apiRequest<AppointmentSummary>(`/appointments/${id}/reschedule`, {
+    apiRequest<AppointmentDetail>(`/appointments/${id}/reschedule`, {
       method: 'PATCH',
       body: payload
     }),
 
   completeAppointment: (id: number) =>
-    apiRequest<AppointmentSummary>(`/appointments/${id}/complete`, { method: 'PATCH' }),
+    apiRequest<AppointmentDetail>(`/appointments/${id}/complete`, { method: 'PATCH' }),
 
   shareAssessmentSummary: (id: number, payload: { assessmentId?: number | null; shareSummaryWithDoctor: boolean }) =>
-    apiRequest<AppointmentSummary>(`/appointments/${id}/share-summary`, {
+    apiRequest<AppointmentDetail>(`/appointments/${id}/share-summary`, {
       method: 'PUT',
       body: payload
     }),
 
   getSessionInfo: (id: number) =>
-    apiRequest<{ sessionType: 'VIRTUAL' | 'IN_PERSON'; locationAddress?: string | null; joinUrl?: string | null; startAt: string; endAt: string; status: string }>(
-      `/appointments/${id}/session`
-    ),
+    apiRequest<SessionInfo>(`/appointments/${id}/session`),
 
   updateSessionLink: (id: number, payload: { joinUrl: string }) =>
     apiRequest<unknown>(`/appointments/${id}/session/link`, {

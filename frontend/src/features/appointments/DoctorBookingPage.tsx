@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Card,
@@ -38,27 +39,33 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime, formatToman } from '../tickets/ticketLabels';
-import { appointmentSessionTypeLabel, currencyLabel } from './appointmentLabels';
+import {
+  APPOINTMENT_TIME_ZONE,
+  appointmentDateKey,
+  appointmentDayLabel,
+  appointmentDurationMinutes,
+  appointmentSessionTypeLabel,
+  currencyLabel,
+  formatAppointmentDate,
+  formatAppointmentTime,
+  formatDurationMinutes
+} from './appointmentLabels';
 
 /** The slot window loaded per doctor, matching the endpoint's own 14-day default. */
 const SLOT_WINDOW_DAYS = 14;
 const NO_FREE_APPOINTMENT = 'در حال حاضر نوبت آزادی وجود ندارد.';
 
-const dateKeyOf = (date: Date): string => {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
+const dateKeyOf = (date: Date | string): string => appointmentDateKey(date);
+
+const dayLabel = (key: string): string => appointmentDayLabel(key);
+
+const timeLabel = (startAt: string): string => formatAppointmentTime(startAt);
+
+const initialsOf = (name?: string | null): string => {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'د';
+  return parts.slice(0, 2).map((part) => part.charAt(0)).join('');
 };
-
-const dayLabel = (key: string): string =>
-  new Date(`${key}T00:00:00`).toLocaleDateString('fa-IR', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short'
-  });
-
-const timeLabel = (startAt: string): string =>
-  new Date(startAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
 
 /**
  * The backend sends the booking state of every slot. Older responses only carry `isBookable`, and
@@ -118,6 +125,7 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON'>('VIRTUAL');
   const [preview, setPreview] = useState<AppointmentPreview | null>(null);
+  const [reason, setReason] = useState('');
   const [previewing, setPreviewing] = useState(false);
   const previewingRef = useRef(false);
   const [booking, setBooking] = useState(false);
@@ -187,6 +195,7 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
     setSlots([]);
     setSelectedSlotId(null);
     setPreview(null);
+    setReason('');
     setSessionType(hasFee(doctor.virtualFee) ? 'VIRTUAL' : hasFee(doctor.inPersonFee) ? 'IN_PERSON' : 'VIRTUAL');
     setBookingSuccess('');
     setDialogError('');
@@ -195,8 +204,8 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
       // The day chips come from one window request; the default day is the first one that still
       // has a bookable window, otherwise the first day the doctor works at all.
       const from = dateKeyOf(new Date());
-      const toDate = new Date();
-      toDate.setDate(toDate.getDate() + SLOT_WINDOW_DAYS - 1);
+      const toDate = new Date(`${from}T12:00:00Z`);
+      toDate.setUTCDate(toDate.getUTCDate() + SLOT_WINDOW_DAYS - 1);
       const window = await appointmentService.getDoctorSlots(doctor.id, {
         from,
         to: dateKeyOf(toDate),
@@ -233,6 +242,12 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
   const handleSessionTypeChange = (nextType: 'VIRTUAL' | 'IN_PERSON') => {
     if (previewing || booking) return;
     setSessionType(nextType);
+    setPreview(null);
+    setDialogError('');
+  };
+
+  const handleEditSelection = () => {
+    if (previewing || booking) return;
     setPreview(null);
     setDialogError('');
   };
@@ -276,10 +291,12 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
     setBooking(true);
     setDialogError('');
     try {
+      const trimmedReason = reason.trim();
       const booked = await appointmentService.bookAppointment({
         doctorId: activeDoctor.id,
         slotId: selectedSlotId,
-        sessionType
+        sessionType,
+        ...(trimmedReason ? { reason: trimmedReason } : {})
       });
       setBookingSuccess(
         booked?.status === 'PENDING_PAYMENT'
@@ -287,6 +304,7 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
           : 'نوبت شما ثبت شد.'
       );
       setPreview(null);
+      setReason('');
       setActiveDoctor(null);
       if (onNavigate && booked?.id) {
         onNavigate('appointment-detail', { id: booked.id });
@@ -432,7 +450,8 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
                               month: 'short',
                               day: 'numeric',
                               hour: '2-digit',
-                              minute: '2-digit'
+                              minute: '2-digit',
+                              timeZone: APPOINTMENT_TIME_ZONE
                             })}`
                           : NO_FREE_APPOINTMENT}
                       </Typography>
@@ -568,19 +587,65 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
             {preview && (
               <Card variant="outlined" data-testid="booking-preview">
                 <CardContent>
-                  <Stack spacing={1}>
+                  <Stack spacing={1.2}>
                     <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                      پیش‌نمایش نوبت
+                      پیش‌نمایش و تأیید نوبت
                     </Typography>
-                    <Typography variant="body2">
-                      پزشک: {preview.doctor?.name}
+                    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                      <Avatar data-testid="preview-doctor-avatar" sx={{ width: 44, height: 44 }}>
+                        {initialsOf(preview.doctor?.name)}
+                      </Avatar>
+                      <Box>
+                        <Typography variant="body1" data-testid="preview-doctor-name" sx={{ fontWeight: 700 }}>
+                          پزشک: {preview.doctor?.name}
+                        </Typography>
+                        {preview.doctor?.specialty?.name && (
+                          <Typography variant="body2" color="text.secondary" data-testid="preview-doctor-specialty">
+                            تخصص: {preview.doctor.specialty.name}
+                          </Typography>
+                        )}
+                      </Box>
+                    </Stack>
+                    <Typography variant="body2" data-testid="preview-date">
+                      تاریخ: {formatAppointmentDate(preview.slot?.startAt)}
                     </Typography>
-                    <Typography variant="body2">
-                      تاریخ و ساعت: {formatDateTime(preview.slot?.startAt)}
+                    <Typography variant="body2" data-testid="preview-start-time">
+                      ساعت شروع: {formatAppointmentTime(preview.slot?.startAt)}
                     </Typography>
-                    <Typography variant="body2">
+                    <Typography variant="body2" data-testid="preview-end-time">
+                      ساعت پایان: {formatAppointmentTime(preview.slot?.endAt)}
+                    </Typography>
+                    <Typography variant="body2" data-testid="preview-duration">
+                      مدت جلسه:{' '}
+                      {formatDurationMinutes(
+                        appointmentDurationMinutes(preview.slot?.startAt, preview.slot?.endAt)
+                      )}
+                    </Typography>
+                    <Typography variant="body2" data-testid="preview-session-type">
                       نوع ویزیت: {appointmentSessionTypeLabel(preview.sessionType)}
                     </Typography>
+                    <Typography variant="body2" data-testid="preview-attendance">
+                      روش حضور:{' '}
+                      {(preview.attendance?.method ??
+                        (preview.sessionType === 'VIRTUAL' ? 'VIDEO' : 'IN_PERSON')) === 'VIDEO'
+                        ? 'ویزیت آنلاین (ویدیویی)'
+                        : 'مراجعه حضوری'}
+                    </Typography>
+                    {(preview.attendance?.method ??
+                      (preview.sessionType === 'VIRTUAL' ? 'VIDEO' : 'IN_PERSON')) === 'VIDEO' ? (
+                      <Typography variant="body2" color="text.secondary" data-testid="preview-join-available">
+                        زمان در دسترس بودن لینک جلسه:{' '}
+                        {preview.attendance?.joinUrlAvailableFrom
+                          ? formatDateTime(preview.attendance.joinUrlAvailableFrom)
+                          : 'از ۱۵ دقیقه پیش از شروع ویزیت'}
+                      </Typography>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary" data-testid="preview-clinic-address">
+                        نشانی مطب:{' '}
+                        {preview.attendance?.locationAddress ||
+                          'نشانی مطب پس از تأیید نوبت در صفحه جزئیات نمایش داده می‌شود.'}
+                      </Typography>
+                    )}
                     <Typography variant="body2" data-testid="preview-price" sx={{ fontWeight: 700 }}>
                       مبلغ قابل پرداخت: {formatToman(preview.priceAmount)}
                     </Typography>
@@ -591,6 +656,22 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
                       مهلت پرداخت پس از ثبت نوبت:{' '}
                       {Number(preview.paymentTimeoutMinutes).toLocaleString('fa-IR')} دقیقه
                     </Typography>
+                    <Alert severity="info" data-testid="preview-conditions">
+                      شرط رزرو: نوبت تا پایان مهلت پرداخت رزرو می‌ماند و در صورت پرداخت نشدن آزاد می‌شود.
+                      پرداخت نوبت از کیف پول انجام می‌شود.
+                    </Alert>
+                    <TextField
+                      label="توضیح اختیاری برای پزشک (علت مراجعه)"
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      disabled={booking || previewing}
+                      slotProps={{ htmlInput: { maxLength: 500 } }}
+                      helperText={`${reason.length.toLocaleString('fa-IR')} از ۵۰۰ نویسه`}
+                      multiline
+                      minRows={2}
+                      fullWidth
+                      data-testid="preview-reason-input"
+                    />
                   </Stack>
                 </CardContent>
               </Card>
@@ -600,13 +681,22 @@ export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setActiveDoctor(null)} disabled={booking || previewing}>انصراف</Button>
           {preview ? (
-            <Button
-              variant="contained"
-              disabled={booking || previewing}
-              onClick={handleConfirmBooking}
-            >
-              {booking ? 'در حال ثبت...' : 'تأیید و رزرو نوبت'}
-            </Button>
+            <>
+              <Button
+                variant="outlined"
+                disabled={booking || previewing}
+                onClick={handleEditSelection}
+              >
+                بازگشت و ویرایش انتخاب
+              </Button>
+              <Button
+                variant="contained"
+                disabled={booking || previewing}
+                onClick={handleConfirmBooking}
+              >
+                {booking ? 'در حال ثبت...' : 'تأیید و رزرو نوبت'}
+              </Button>
+            </>
           ) : (
             <Button
               variant="contained"

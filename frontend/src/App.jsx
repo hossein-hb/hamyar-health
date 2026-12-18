@@ -114,6 +114,7 @@ const doctorAllowedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
   'doctor-pricing',
+  'appointment-detail',
   'reminders-list',
   'notifications',
   'tickets-list',
@@ -467,7 +468,10 @@ export default function App() {
   const renderScreen = () => {
     if (
       currentUser?.role === 'DOCTOR' &&
-      (activeScreen === 'doctor-dashboard' || activeScreen === 'doctor-availability' || activeScreen === 'doctor-pricing')
+      (activeScreen === 'doctor-dashboard' ||
+        activeScreen === 'doctor-availability' ||
+        activeScreen === 'doctor-pricing' ||
+        activeScreen === 'appointment-detail')
     ) {
       if (doctorStatusLoading) {
         return (
@@ -535,7 +539,7 @@ export default function App() {
       case 'appointment-summary':
         return <DoctorBookingPage onNavigate={navigate} />;
       case 'appointment-detail':
-        return currentUser?.role === 'PATIENT' || currentUser?.role === 'ELDERLY' ? (
+        return currentUser?.role === 'PATIENT' || currentUser?.role === 'DOCTOR' ? (
           <AppointmentDetailPage
             appointmentId={Number(routeParams.id)}
             role={currentUser?.role}

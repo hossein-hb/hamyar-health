@@ -1,8 +1,10 @@
 package ir.ArkByte.hamyar.payment.repository;
 
+import java.util.Collection;
 import java.util.Optional;
 
 import ir.ArkByte.hamyar.payment.domain.Payment;
+import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -32,6 +34,14 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.id = :id")
     Optional<Payment> findByIdForUpdate(@Param("id") Long id);
+
+    /** Latest payment attempt linked to one appointment for a specific purpose. */
+    Optional<Payment> findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+            Long appointmentId, PaymentPurpose purpose);
+
+    /** Latest collected payment linked to one appointment for a specific purpose. */
+    Optional<Payment> findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+            Long appointmentId, PaymentPurpose purpose, Collection<PaymentStatus> statuses);
 
     @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Optional<Payment> findWithRelationsById(Long id);

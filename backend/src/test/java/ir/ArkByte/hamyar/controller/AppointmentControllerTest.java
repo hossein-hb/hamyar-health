@@ -17,6 +17,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -24,9 +25,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.appointment.api.AppointmentController;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPaymentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceMethod;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.SlotTimeResponse;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
@@ -35,6 +39,7 @@ import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
+import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 
 /** HTTP contract of the appointment lifecycle (3.5.1-3.5.8). */
@@ -63,6 +68,54 @@ class AppointmentControllerTest extends WebMvcTestSupport {
         mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
+                                {"doctorId":12,"slotId":345,"sessionType":"VIRTUAL","reason":"  درد زانو  "}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/appointments/501"))
+                .andExpect(jsonPath("$.id").value(501))
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.reminderIds").isEmpty())
+                .andExpect(jsonPath("$.priceAmount").value(400000))
+                .andExpect(jsonPath("$.priceCurrency").value("IRT"))
+                .andExpect(jsonPath("$.paymentExpiresAt").value("2026-11-12T09:15:00Z"));
+
+        ArgumentCaptor<BookAppointmentRequest> request =
+                ArgumentCaptor.forClass(BookAppointmentRequest.class);
+        verify(appointmentService).book(eq(USER_ID), request.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("  درد زانو  ", request.getValue().reason());
+    }
+
+    @Test
+    @DisplayName("3.5.2 a reason over 500 characters is 422 VAL-010")
+    void bookingRejectsOverlongReason() throws Exception {
+        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"doctorId\":12,\"slotId\":345,\"sessionType\":\"VIRTUAL\",\"reason\":\""
+                                + "a".repeat(501) + "\"}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"));
+    }
+
+    @Test
+    @DisplayName("3.5.2 a whitespace-only overlong reason is accepted and normalized by the service")
+    void bookingAcceptsOverlongWhitespaceReason() throws Exception {
+        when(appointmentService.book(eq(USER_ID), any())).thenReturn(booked());
+
+        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"doctorId\":12,\"slotId\":345,\"sessionType\":\"VIRTUAL\",\"reason\":\""
+                                + " ".repeat(501) + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("3.5.2 booking still returns 201 with existing callers")
+    void legacyBookingPayloadStillWorks() throws Exception {
+        when(appointmentService.book(eq(USER_ID), any())).thenReturn(booked());
+
+        mockMvc.perform(post("/appointments").with(as(RoleName.PATIENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
                                 {"doctorId":12,"slotId":345,"sessionType":"VIRTUAL"}
                                 """))
                 .andExpect(status().isCreated())
@@ -73,6 +126,46 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.priceAmount").value(400000))
                 .andExpect(jsonPath("$.priceCurrency").value("IRT"))
                 .andExpect(jsonPath("$.paymentExpiresAt").value("2026-11-12T09:15:00Z"));
+    }
+
+    @Test
+    @DisplayName("3.5.4 detail includes updatedAt and safe payment summary")
+    void detailReturnsUpdatedAtAndSafePaymentSummary() throws Exception {
+        Instant paidAt = Instant.parse("2026-11-12T08:05:00Z");
+        AppointmentResponse response = new AppointmentResponse(501L,
+                AppointmentStatus.CONFIRMED,
+                new DoctorSummaryResponse(12L, "دکتر مریم احمدی", new SpecialtyResponse(3, "Cardiology")),
+                null,
+                Instant.parse("2026-11-12T09:00:00Z"),
+                Instant.parse("2026-11-12T09:30:00Z"),
+                ConsultationType.VIRTUAL,
+                "درد زانو",
+                false,
+                null,
+                null,
+                null,
+                null,
+                Instant.parse("2026-11-09T12:20:00Z"),
+                Instant.parse("2026-11-10T12:20:00Z"),
+                List.of(),
+                new BigDecimal("400000"),
+                "IRT",
+                null,
+                new AppointmentPaymentSummaryResponse(PaymentStatus.APPROVED,
+                        new BigDecimal("400000.00"), "IRT", paidAt));
+        when(appointmentService.get(eq(USER_ID), eq(501L))).thenReturn(response);
+
+        mockMvc.perform(get("/appointments/501").with(as(RoleName.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(501))
+                .andExpect(jsonPath("$.reason").value("درد زانو"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-11-10T12:20:00Z"))
+                .andExpect(jsonPath("$.payment.status").value("APPROVED"))
+                .andExpect(jsonPath("$.payment.amount").value(400000.00))
+                .andExpect(jsonPath("$.payment.currency").value("IRT"))
+                .andExpect(jsonPath("$.payment.paidAt").value("2026-11-12T08:05:00Z"))
+                .andExpect(jsonPath("$.payment.gateway").doesNotExist())
+                .andExpect(jsonPath("$.payment.gatewayReference").doesNotExist());
     }
 
     @Test

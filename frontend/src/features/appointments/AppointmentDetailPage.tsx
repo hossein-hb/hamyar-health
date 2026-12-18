@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Card,
@@ -17,7 +18,11 @@ import {
   EventAvailable as EventIcon,
   Payment as PaymentIcon
 } from '@mui/icons-material';
-import { appointmentService, type AppointmentDetail } from '../../services/appointmentService';
+import {
+  appointmentService,
+  type AppointmentDetail,
+  type SessionInfo
+} from '../../services/appointmentService';
 import type { UserRole } from '../../types/auth';
 import { paymentService } from '../../services/paymentService';
 import { walletService, type WalletResponse } from '../../services/walletService';
@@ -29,11 +34,16 @@ import {
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime, formatToman } from '../tickets/ticketLabels';
 import {
+  appointmentDurationMinutes,
   appointmentSessionTypeLabel,
   appointmentStatusColor,
   appointmentStatusLabel,
   currencyLabel,
-  formatCountdown
+  formatAppointmentDate,
+  formatAppointmentTime,
+  formatCountdown,
+  formatDurationMinutes,
+  paymentStatusLabel
 } from './appointmentLabels';
 import { isDeadlinePassed, usePaymentCountdown } from './usePaymentCountdown';
 import ReviewForm from '../reviews/ReviewForm';
@@ -63,6 +73,10 @@ export default function AppointmentDetailPage({
   const [appointment, setAppointment] = useState<AppointmentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState('');
+  const [sessionError, setSessionError] = useState('');
   const [wallet, setWallet] = useState<WalletResponse | null>(null);
   const [walletError, setWalletError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -74,7 +88,11 @@ export default function AppointmentDetailPage({
   const [cancelling, setCancelling] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const mountedRef = useRef(true);
+  const appointmentRequestRef = useRef(0);
+  const sessionRequestRef = useRef(0);
   const retryTimerRef = useRef<number | null>(null);
+  const isDoctor = role === 'DOCTOR';
+  const isPatient = !isDoctor && role !== 'ADMIN';
 
   const clearRetryTimer = useCallback(() => {
     if (retryTimerRef.current !== null) {
@@ -91,35 +109,82 @@ export default function AppointmentDetailPage({
     };
   }, [clearRetryTimer]);
 
+  const loadSession = useCallback(async (data: AppointmentDetail): Promise<void> => {
+    const requestId = ++sessionRequestRef.current;
+    setSession(null);
+    setSessionNotice('');
+    setSessionError('');
+    if (data.status !== 'PENDING' && data.status !== 'CONFIRMED') {
+      setSessionLoading(false);
+      return;
+    }
+    setSessionLoading(true);
+    try {
+      const info = await appointmentService.getSessionInfo(data.id);
+      if (!mountedRef.current || requestId !== sessionRequestRef.current) return;
+      setSession(info);
+    } catch (err: unknown) {
+      if (!mountedRef.current || requestId !== sessionRequestRef.current) return;
+      const record = err as { status?: number; code?: string } | null;
+      if (record?.status === 403 && record?.code === 'AUTH-012') {
+        setSessionNotice(
+          extractErrorMessage(err, 'لینک جلسه از ۱۵ دقیقه پیش از شروع ویزیت در دسترس است.')
+        );
+      } else if (record?.code === 'BIZ-004') {
+        setSession(null);
+        setSessionNotice(
+          extractErrorMessage(err, 'وضعیت این نوبت تغییر کرده است و اطلاعات جلسه در دسترس نیست.')
+        );
+      } else {
+        setSessionError(extractErrorMessage(err, 'خطا در دریافت اطلاعات جلسه.'));
+      }
+    } finally {
+      if (mountedRef.current && requestId === sessionRequestRef.current) {
+        setSessionLoading(false);
+      }
+    }
+  }, []);
+
   const loadAppointment = useCallback(
     async (options: { silent?: boolean } = {}): Promise<AppointmentDetail | null> => {
+      const requestId = ++appointmentRequestRef.current;
       if (!options.silent) {
         setLoading(true);
         setError('');
       }
       try {
         const data = await appointmentService.getAppointment(appointmentId);
-        if (!mountedRef.current) return null;
+        if (!mountedRef.current || requestId !== appointmentRequestRef.current) return null;
         setAppointment(data);
         const passed =
           data.status === 'EXPIRED' ||
           (data.status === 'PENDING_PAYMENT' && isDeadlinePassed(data.paymentExpiresAt));
         setLocalExpired(passed);
+        void loadSession(data);
         return data;
       } catch (err: unknown) {
-        if (!mountedRef.current) return null;
+        if (!mountedRef.current || requestId !== appointmentRequestRef.current) return null;
         if (!options.silent) {
           setError(extractErrorMessage(err, 'خطا در دریافت جزئیات نوبت.'));
         }
         return null;
       } finally {
-        if (!options.silent && mountedRef.current) setLoading(false);
+        if (!options.silent && mountedRef.current && requestId === appointmentRequestRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [appointmentId]
+    [appointmentId, loadSession]
   );
 
   const loadWallet = useCallback(async () => {
+    if (!isPatient) {
+      if (mountedRef.current) {
+        setWallet(null);
+        setWalletError('');
+      }
+      return;
+    }
     setWalletError('');
     try {
       const data = await walletService.getWallet();
@@ -129,20 +194,29 @@ export default function AppointmentDetailPage({
         setWalletError(extractErrorMessage(err, 'خطا در دریافت موجودی کیف پول.'));
       }
     }
-  }, []);
+  }, [isPatient]);
 
   useEffect(() => {
     clearRetryTimer();
+    appointmentRequestRef.current += 1;
+    sessionRequestRef.current += 1;
     setAppointment(null);
+    setSession(null);
+    setSessionLoading(false);
+    setSessionNotice('');
+    setSessionError('');
     setWallet(null);
+    setWalletError('');
     setActionError('');
     setSuccess('');
     setInsufficientBalance(false);
     setLocalExpired(false);
     setCancelDialogOpen(false);
     loadAppointment();
-    loadWallet();
-  }, [appointmentId, clearRetryTimer, loadAppointment, loadWallet]);
+    if (isPatient) {
+      loadWallet();
+    }
+  }, [appointmentId, clearRetryTimer, isPatient, loadAppointment, loadWallet]);
 
   const refreshOnExpiry = useCallback(
     async (attempt: number): Promise<void> => {
@@ -211,6 +285,7 @@ export default function AppointmentDetailPage({
         setLocalExpired(false);
         setInsufficientBalance(false);
         setSuccess('پرداخت با موفقیت انجام شد و نوبت تأیید شد.');
+        void loadSession(updated);
       } else if (updated.status === 'EXPIRED') {
         setLocalExpired(true);
         setActionError('مهلت پرداخت این نوبت تمام شده است و امکان پرداخت وجود ندارد.');
@@ -305,6 +380,28 @@ export default function AppointmentDetailPage({
     appointment.priceAmount !== null &&
     appointment.priceAmount !== undefined &&
     appointment.priceAmount !== '';
+  const doctorName = appointment.doctor?.name || 'پزشک';
+  const patientName = appointment.patient?.name || '—';
+  const headerName = isDoctor ? patientName : doctorName;
+  const initials = (headerName || '—')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join('') || '—';
+  const durationMinutes = appointmentDurationMinutes(appointment.startAt, appointment.endAt);
+  const paymentStatusText = appointment.payment?.status
+    ? paymentStatusLabel(appointment.payment.status)
+    : appointment.status === 'PENDING_PAYMENT'
+    ? 'در انتظار پرداخت'
+    : 'بدون اطلاعات پرداخت';
+  const cancellationReason =
+    appointment.cancellationReason && appointment.cancellationReason !== 'RESCHEDULED'
+      ? appointment.cancellationReason
+      : appointment.cancellationReason === 'RESCHEDULED'
+      ? 'جابه‌جا شده'
+      : null;
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 880, mx: 'auto' }}>
@@ -312,7 +409,7 @@ export default function AppointmentDetailPage({
         <Button
           variant="text"
           startIcon={<BackIcon />}
-          onClick={() => onNavigate?.('my-schedule')}
+          onClick={() => onNavigate?.(isDoctor ? 'doctor-dashboard' : 'my-schedule')}
         >
           بازگشت
         </Button>
@@ -323,7 +420,9 @@ export default function AppointmentDetailPage({
           جزئیات نوبت
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          مشاهده وضعیت، مهلت پرداخت و پرداخت نوبت از کیف پول
+          {isDoctor
+            ? 'مشاهده اطلاعات نوبت و بیمار'
+            : 'مشاهده جزئیات کامل نوبت و وضعیت پرداخت'}
         </Typography>
       </Box>
 
@@ -350,16 +449,34 @@ export default function AppointmentDetailPage({
                 flexWrap: 'wrap'
               }}
             >
-              <Box>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                  {appointment.doctor?.name || appointment.doctorName || `نوبت #${appointment.id}`}
-                </Typography>
-                {appointment.doctor?.specialty?.name && (
-                  <Typography variant="body2" color="text.secondary">
-                    {appointment.doctor.specialty.name}
-                  </Typography>
-                )}
-              </Box>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                <Avatar data-testid="appointment-avatar" sx={{ width: 44, height: 44 }}>
+                  {initials}
+                </Avatar>
+                <Box>
+                  {isDoctor ? (
+                    <>
+                      <Typography variant="h6" sx={{ fontWeight: 700 }} data-testid="detail-patient-name">
+                        بیمار: {patientName}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        اطلاعات تماس بیمار نمایش داده نمی‌شود.
+                      </Typography>
+                    </>
+                  ) : (
+                    <>
+                      <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                        {doctorName}
+                      </Typography>
+                      {appointment.doctor?.specialty?.name && (
+                        <Typography variant="body2" color="text.secondary" data-testid="detail-doctor-specialty">
+                          {appointment.doctor.specialty.name}
+                        </Typography>
+                      )}
+                    </>
+                  )}
+                </Box>
+              </Stack>
               <Chip
                 data-testid="appointment-status"
                 label={appointmentStatusLabel(appointment.status)}
@@ -370,12 +487,29 @@ export default function AppointmentDetailPage({
             <Divider />
 
             <Stack spacing={1}>
-              <Typography variant="body1">
-                تاریخ و ساعت: {formatDateTime(appointment.startAt)}
+              <Typography variant="body1" data-testid="appointment-id">
+                شناسه نوبت: #{appointment.id}
+              </Typography>
+              <Typography variant="body1" data-testid="appointment-date">
+                تاریخ: {formatAppointmentDate(appointment.startAt)}
+              </Typography>
+              <Typography variant="body1" data-testid="appointment-start-time">
+                ساعت شروع: {formatAppointmentTime(appointment.startAt)}
+              </Typography>
+              <Typography variant="body1" data-testid="appointment-end-time">
+                ساعت پایان: {formatAppointmentTime(appointment.endAt)}
+              </Typography>
+              <Typography variant="body1" data-testid="appointment-duration">
+                مدت نوبت: {formatDurationMinutes(durationMinutes)}
               </Typography>
               <Typography variant="body1">
                 نوع ویزیت: {appointmentSessionTypeLabel(appointment.sessionType)}
               </Typography>
+              {appointment.reason?.trim() && (
+                <Typography variant="body1" data-testid="appointment-reason">
+                  توضیح بیمار: {appointment.reason.trim()}
+                </Typography>
+              )}
               <Typography variant="body1" data-testid="appointment-price">
                 مبلغ نوبت:{' '}
                 {priceConfigured
@@ -387,12 +521,129 @@ export default function AppointmentDetailPage({
                   واحد پول: {currencyLabel(appointment.priceCurrency)}
                 </Typography>
               )}
+              {isPatient && (
+                <>
+                  <Typography variant="body1" data-testid="appointment-payment-status">
+                    وضعیت پرداخت: {paymentStatusText}
+                  </Typography>
+                  {appointment.payment && (
+                    <>
+                      <Typography variant="body1" data-testid="appointment-payment-amount">
+                        مبلغ پرداخت: {formatToman(appointment.payment.amount)}
+                      </Typography>
+                      {appointment.payment.currency && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          data-testid="appointment-payment-currency"
+                        >
+                          واحد پول پرداخت: {currencyLabel(appointment.payment.currency)}
+                        </Typography>
+                      )}
+                    </>
+                  )}
+                  {appointment.payment?.paidAt && (
+                    <Typography variant="caption" color="text.secondary" data-testid="appointment-paid-at">
+                      زمان پرداخت: {formatDateTime(appointment.payment.paidAt)}
+                    </Typography>
+                  )}
+                </>
+              )}
+              {appointment.createdAt && (
+                <Typography variant="caption" color="text.secondary" data-testid="appointment-created-at">
+                  تاریخ ایجاد: {formatDateTime(appointment.createdAt)}
+                </Typography>
+              )}
+              {appointment.updatedAt && (
+                <Typography variant="caption" color="text.secondary" data-testid="appointment-updated-at">
+                  آخرین به‌روزرسانی: {formatDateTime(appointment.updatedAt)}
+                </Typography>
+              )}
+              {appointment.cancelledAt && (
+                <Typography variant="body2" color="text.secondary" data-testid="appointment-cancelled-at">
+                  زمان لغو: {formatDateTime(appointment.cancelledAt)}
+                  {appointment.cancelledBy?.name ? ` — توسط ${appointment.cancelledBy.name}` : ''}
+                </Typography>
+              )}
+              {cancellationReason && (
+                <Typography variant="body2" color="text.secondary" data-testid="appointment-cancellation-reason">
+                  دلیل لغو: {cancellationReason}
+                </Typography>
+              )}
+              {isPatient && appointment.doctor?.id && (
+                <Box>
+                  <Button
+                    variant="text"
+                    size="small"
+                    onClick={() => onNavigate?.('doctor-profile', { id: appointment.doctor.id })}
+                  >
+                    مشاهده پروفایل و نظرات پزشک
+                  </Button>
+                </Box>
+              )}
             </Stack>
           </Stack>
         </CardContent>
       </Card>
 
-      {appointment.status === 'PENDING_PAYMENT' && (
+      {(appointment.status === 'PENDING' || appointment.status === 'CONFIRMED') && (
+        <Card data-testid="session-card">
+          <CardContent>
+            <Stack spacing={1.5}>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                اطلاعات حضور
+              </Typography>
+              {sessionLoading && (
+                <Typography variant="body2" color="text.secondary" data-testid="session-loading">
+                  در حال دریافت اطلاعات جلسه...
+                </Typography>
+              )}
+              {!sessionLoading && sessionError && (
+                <Alert severity="warning" data-testid="session-error">
+                  {sessionError}
+                </Alert>
+              )}
+              {!sessionLoading && !sessionError && sessionNotice && (
+                <Alert severity="info" data-testid="session-unavailable">
+                  {sessionNotice}
+                </Alert>
+              )}
+              {!sessionLoading && !sessionError && !sessionNotice &&
+                session?.sessionType === 'IN_PERSON' && session.locationAddress && (
+                <Typography variant="body1" data-testid="session-address">
+                  نشانی مطب: {session.locationAddress}
+                </Typography>
+              )}
+              {!sessionLoading && !sessionError && !sessionNotice &&
+                session?.sessionType === 'VIRTUAL' && session.joinUrl && (
+                <Stack spacing={0.5}>
+                  <Typography variant="body1" data-testid="session-join-url">
+                    لینک جلسه: {session.joinUrl}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    این لینک فقط تا پایان زمان جلسه در دسترس است.
+                  </Typography>
+                </Stack>
+              )}
+              {!sessionLoading && !sessionError && !sessionNotice &&
+                ((session?.sessionType === 'VIRTUAL' && !session.joinUrl) ||
+                  (session?.sessionType === 'IN_PERSON' && !session.locationAddress)) && (
+                <Typography variant="body2" color="text.secondary" data-testid="session-unavailable">
+                  اطلاعات حضور در حال حاضر در دسترس نیست.
+                </Typography>
+              )}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {!isPatient && appointment.status === 'PENDING_PAYMENT' && (
+        <Alert severity="warning" data-testid="doctor-pending-payment">
+          این نوبت در انتظار پرداخت توسط بیمار است. پرداخت و کیف پول فقط برای بیمار نمایش داده می‌شود.
+        </Alert>
+      )}
+
+      {isPatient && appointment.status === 'PENDING_PAYMENT' && (
         <Card>
           <CardContent>
             <Stack spacing={2}>
@@ -541,11 +792,13 @@ export default function AppointmentDetailPage({
 
       {appointment.status === 'CONFIRMED' && (
         <Alert severity="success">
-          نوبت شما تأیید شده است. اطلاعات نوبت در بخش جزئیات نمایش داده شده است.
+          {isDoctor
+            ? 'این نوبت تأیید شده است.'
+            : 'نوبت شما تأیید شده است. اطلاعات نوبت در بخش جزئیات نمایش داده شده است.'}
         </Alert>
       )}
 
-      {appointment.status === 'CONFIRMED' && (
+      {isPatient && appointment.status === 'CONFIRMED' && (
         <Box>
           <Button
             variant="outlined"
@@ -563,9 +816,11 @@ export default function AppointmentDetailPage({
         <Alert
           severity="error"
           action={
-            <Button color="inherit" size="small" onClick={() => onNavigate?.('doctors-list')}>
-              رزرو نوبت جدید
-            </Button>
+            isPatient ? (
+              <Button color="inherit" size="small" onClick={() => onNavigate?.('doctors-list')}>
+                رزرو نوبت جدید
+              </Button>
+            ) : undefined
           }
         >
           مهلت پرداخت این نوبت تمام شده است و این زمان دوباره برای رزرو آزاد شد. امکان پرداخت این

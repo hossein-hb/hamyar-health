@@ -45,6 +45,8 @@ interface BackendOptions {
   paymentGate?: Promise<void>;
   reviewResponse?: Record<string, unknown>;
   reviewError?: unknown;
+  session?: Record<string, unknown>;
+  sessionError?: unknown;
 }
 
 function createBackend(options: BackendOptions = {}) {
@@ -103,6 +105,10 @@ function createBackend(options: BackendOptions = {}) {
             appointmentStatus: state.appointment.status
           }
         ) as never;
+      }
+      if (url === `/appointments/${state.appointment.id}/session` && method === 'GET') {
+        if (options.sessionError) return Promise.reject(options.sessionError);
+        return (options.session ?? {}) as never;
       }
       if (url === `/appointments/${state.appointment.id}` && method === 'GET') {
         state.getCount += 1;
@@ -185,6 +191,34 @@ describe('AppointmentDetailPage', () => {
     expect(
       mockedApiRequest.mock.calls.some(([url]) => String(url).startsWith('/wallet/transactions'))
     ).toBe(true);
+  });
+
+  it('reloads session details after wallet payment confirms a virtual appointment', async () => {
+    createBackend({
+      session: {
+        sessionType: 'VIRTUAL',
+        joinUrl: 'https://meet.example.test/room-after-pay',
+        startAt: baseAppointment.startAt,
+        endAt: baseAppointment.endAt,
+        status: 'CONFIRMED'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    await screen.findByTestId('payment-countdown');
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'پرداخت از کیف پول' }));
+
+    expect(await screen.findByText('پرداخت با موفقیت انجام شد و نوبت تأیید شد.')).toBeDefined();
+    expect((await screen.findByTestId('session-join-url')).textContent).toContain(
+      'https://meet.example.test/room-after-pay'
+    );
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(1);
   });
 
   it('does not show CONFIRMED or success when payment returns but appointment is still pending', async () => {
@@ -485,6 +519,222 @@ describe('AppointmentDetailPage', () => {
     expect((await screen.findByTestId('appointment-status')).textContent).toBe('تکمیل‌شده');
     expect(screen.queryByText('ثبت نظر و امتیاز')).toBeNull();
     expect(screen.queryByTestId('review-form')).toBeNull();
+  });
+
+  it('shows complete patient details, payment summary, timestamps and in-person clinic address', async () => {
+    const onNavigate = vi.fn();
+    createBackend({
+      appointment: {
+        status: 'CONFIRMED',
+        sessionType: 'IN_PERSON',
+        paymentExpiresAt: null,
+        reason: '  درد زانو  ',
+        createdAt: '2026-12-10T08:00:00.000Z',
+        updatedAt: '2026-12-11T09:00:00.000Z',
+        payment: {
+          status: 'APPROVED',
+          amount: 400000,
+          currency: 'IRT',
+          paidAt: '2026-12-10T08:05:00.000Z'
+        }
+      },
+      session: {
+        sessionType: 'IN_PERSON',
+        locationAddress: 'تهران، ولیعصر، پلاک ۱۰',
+        startAt: baseAppointment.startAt,
+        endAt: baseAppointment.endAt,
+        status: 'CONFIRMED'
+      }
+    });
+    render(
+      <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={onNavigate} />
+    );
+
+    expect((await screen.findByTestId('appointment-id')).textContent).toContain('#501');
+    expect(screen.getByTestId('appointment-duration').textContent).toContain('۳۰ دقیقه');
+    expect(screen.getByTestId('appointment-start-time').textContent).toContain('ساعت شروع:');
+    expect(screen.getByTestId('appointment-end-time').textContent).toContain('ساعت پایان:');
+    expect(screen.getByTestId('appointment-reason').textContent).toContain('درد زانو');
+    expect(screen.getByTestId('appointment-payment-status').textContent).toContain('پرداخت‌شده');
+    expect(screen.getByTestId('appointment-payment-amount').textContent).toContain(
+      formatToman(400000)
+    );
+    expect(screen.getByTestId('appointment-payment-currency').textContent).toContain('تومان');
+    expect(screen.getByTestId('appointment-paid-at').textContent).toContain(formatDateTime('2026-12-10T08:05:00.000Z'));
+    expect(screen.getByTestId('appointment-created-at')).toBeDefined();
+    expect(screen.getByTestId('appointment-updated-at')).toBeDefined();
+    expect((await screen.findByTestId('session-address')).textContent).toContain('تهران، ولیعصر، پلاک ۱۰');
+    expect(screen.getByRole('button', { name: /مشاهده پروفایل و نظرات پزشک/ })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /مشاهده پروفایل و نظرات پزشک/ }));
+    expect(onNavigate).toHaveBeenCalledWith('doctor-profile', { id: 12 });
+  });
+
+  it('handles a null payment summary for a patient without showing payment details', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null, payment: null }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    expect((await screen.findByTestId('appointment-payment-status')).textContent).toContain(
+      'بدون اطلاعات پرداخت'
+    );
+    expect(screen.queryByTestId('appointment-payment-amount')).toBeNull();
+    expect(screen.queryByTestId('appointment-payment-currency')).toBeNull();
+    expect(screen.queryByTestId('appointment-paid-at')).toBeNull();
+  });
+
+  it('shows the virtual join link only when the session endpoint returns it', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: {
+        sessionType: 'VIRTUAL',
+        joinUrl: 'https://meet.example.test/room-1',
+        startAt: baseAppointment.startAt,
+        endAt: baseAppointment.endAt,
+        status: 'CONFIRMED'
+      }
+    });
+    const first = render(
+      <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
+    );
+    expect((await screen.findByTestId('session-join-url')).textContent).toContain(
+      'https://meet.example.test/room-1'
+    );
+    first.unmount();
+    cleanup();
+
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionError: {
+        status: 403,
+        code: 'AUTH-012',
+        message: 'لینک جلسه از ۱۵ دقیقه پیش از شروع در دسترس است'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+    expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
+      'از ۱۵ دقیقه پیش از شروع'
+    );
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+  });
+
+  it('does not request session info for cancelled, expired or completed appointments', async () => {
+    for (const status of ['CANCELLED', 'EXPIRED', 'COMPLETED']) {
+      createBackend({ appointment: { status, paymentExpiresAt: null } });
+      const view = render(
+        <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
+      );
+      expect((await screen.findByTestId('appointment-status')).textContent).toBe(
+        status === 'CANCELLED' ? 'لغوشده' : status === 'EXPIRED' ? 'منقضی‌شده' : 'تکمیل‌شده'
+      );
+      expect(
+        mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+      ).toHaveLength(0);
+      view.unmount();
+      cleanup();
+    }
+  });
+
+  it('shows a clear notice when the session endpoint answers 409 BIZ-004', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionError: {
+        status: 409,
+        code: 'BIZ-004',
+        message: 'این نوبت لغو یا تکمیل شده است'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
+      'لغو یا تکمیل شده است'
+    );
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+    expect(screen.queryByTestId('session-error')).toBeNull();
+  });
+
+  it('does not treat an unrelated 403 as the session window restriction', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionError: {
+        status: 403,
+        code: 'AUTH-011',
+        message: 'شما به این بخش دسترسی ندارید'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    expect((await screen.findByTestId('session-error')).textContent).toContain(
+      'دسترسی ندارید'
+    );
+    expect(screen.queryByTestId('session-unavailable')).toBeNull();
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+  });
+
+  it('shows a privacy-safe doctor view with patient name only and no patient actions or wallet', async () => {
+    const onNavigate = vi.fn();
+    createBackend({
+      appointment: {
+        status: 'CONFIRMED',
+        paymentExpiresAt: null,
+        reason: 'درد زانو',
+        patient: { id: 42, name: 'سارا محمدی' },
+        payment: {
+          status: 'APPROVED',
+          amount: 400000,
+          currency: 'IRT',
+          paidAt: '2026-12-10T08:05:00.000Z'
+        }
+      },
+      session: {
+        sessionType: 'VIRTUAL',
+        joinUrl: 'https://meet.example.test/doctor-room',
+        startAt: baseAppointment.startAt,
+        endAt: baseAppointment.endAt,
+        status: 'CONFIRMED'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={onNavigate} />);
+
+    expect((await screen.findByTestId('detail-patient-name')).textContent).toBe('بیمار: سارا محمدی');
+    expect(screen.getByTestId('appointment-reason').textContent).toContain('درد زانو');
+    expect(screen.queryByTestId('wallet-balance')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'پرداخت از کیف پول' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'لغو نوبت' })).toBeNull();
+    expect(screen.queryByText('ثبت نظر و امتیاز')).toBeNull();
+    expect(screen.queryByText(/0912/)).toBeNull();
+    expect(screen.queryByTestId('appointment-payment-status')).toBeNull();
+    expect(screen.queryByTestId('appointment-payment-amount')).toBeNull();
+    expect(screen.queryByTestId('appointment-payment-currency')).toBeNull();
+    expect(screen.queryByTestId('appointment-paid-at')).toBeNull();
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/wallet'))
+    ).toHaveLength(0);
+    expect((await screen.findByTestId('session-join-url')).textContent).toContain(
+      'https://meet.example.test/doctor-room'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'بازگشت' }));
+    expect(onNavigate).toHaveBeenCalledWith('doctor-dashboard');
+  });
+
+  it('does not load wallet or session for a doctor viewing a pending-payment appointment', async () => {
+    createBackend({
+      appointment: {
+        patient: { id: 42, name: 'سارا محمدی' }
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+    expect(await screen.findByTestId('doctor-pending-payment')).toBeDefined();
+    expect(screen.queryByTestId('wallet-balance')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'پرداخت از کیف پول' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'لغو نوبت' })).toBeNull();
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/wallet'))
+    ).toHaveLength(0);
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(0);
   });
 
   it('shows EXPIRED state without payment when deadline passed during wallet top-up on return', async () => {

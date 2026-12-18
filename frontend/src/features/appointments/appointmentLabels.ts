@@ -47,6 +47,89 @@ export function currencyLabel(currency?: string | null): string {
   return currency === 'IRT' ? 'تومان (IRT)' : currency;
 }
 
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  PENDING: 'در انتظار پرداخت',
+  APPROVED: 'پرداخت‌شده',
+  REJECTED: 'پرداخت ردشده',
+  CANCELED: 'پرداخت لغوشده',
+  EXPIRED: 'پرداخت منقضی‌شده',
+  PARTIALLY_REFUNDED: 'بازپرداخت جزئی',
+  REFUNDED: 'بازپرداخت‌شده'
+};
+
+export function paymentStatusLabel(status?: string | null): string {
+  if (!status) return '—';
+  return PAYMENT_STATUS_LABELS[status] ?? String(status);
+}
+
+/** Appointments are displayed in the configured application time zone. */
+export const APPOINTMENT_TIME_ZONE = 'Asia/Tehran';
+
+export function formatAppointmentDate(iso?: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('fa-IR', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: APPOINTMENT_TIME_ZONE
+  });
+}
+
+export function formatAppointmentTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleTimeString('fa-IR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: APPOINTMENT_TIME_ZONE
+  });
+}
+
+/** Calendar day key (YYYY-MM-DD) of an instant in Tehran, for slot grouping and day filters. */
+export function appointmentDateKey(value?: string | Date | null): string {
+  const date = value instanceof Date ? value : value ? new Date(value) : new Date(NaN);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: APPOINTMENT_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('year')}-${pick('month')}-${pick('day')}`;
+}
+
+/** Persian label of a Tehran calendar day key, independent of the browser time zone. */
+export function appointmentDayLabel(key: string): string {
+  const date = new Date(`${key}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return key;
+  return date.toLocaleDateString('fa-IR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC'
+  });
+}
+
+export function appointmentDurationMinutes(
+  startAt?: string | null,
+  endAt?: string | null
+): number | null {
+  if (!startAt || !endAt) return null;
+  const milliseconds = new Date(endAt).getTime() - new Date(startAt).getTime();
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null;
+  return Math.round(milliseconds / 60000);
+}
+
+export function formatDurationMinutes(minutes?: number | null): string {
+  if (minutes === null || minutes === undefined) return '—';
+  return `${minutes.toLocaleString('fa-IR')} دقیقه`;
+}
+
 /** Formats a remaining duration in MM:SS with Persian digits. */
 export function formatCountdown(seconds: number | null | undefined): string {
   const safe = Math.max(0, Math.floor(seconds ?? 0));

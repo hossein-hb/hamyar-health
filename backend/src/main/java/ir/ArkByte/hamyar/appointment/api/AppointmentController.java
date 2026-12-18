@@ -101,7 +101,8 @@ public class AppointmentController {
                     slot even without a scheduler; an open hold still answers `409 BIZ-002`.
 
                     Any authenticated role. `assessmentId` must be the caller's own; sharing a
-                    summary without an assessment is rejected.
+                    summary without an assessment is rejected. An optional `reason` up to 500
+                    characters is trimmed, stored as null when blank, and preserved on reschedule.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "The slot was booked as "
@@ -163,8 +164,10 @@ public class AppointmentController {
                     address and the join URL are deliberately absent here: they come only from
                     `GET /appointments/{id}/session`, inside the availability window. A due
                     `PENDING_PAYMENT` hold is lazily expired to `EXPIRED` before the response.
+                    The response includes `updatedAt` and a nullable privacy-safe `payment`
+                    summary; no gateway, funding, commission or moderation fields are exposed.
 
-                    A patient who is not part of the appointment receives `404 RES-001`.
+                    A patient or doctor who is not part of the appointment receives `404 RES-001`.
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The appointment."),

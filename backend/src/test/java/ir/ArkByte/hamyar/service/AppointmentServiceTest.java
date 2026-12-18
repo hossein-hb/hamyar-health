@@ -32,8 +32,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPaymentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentPreviewResponse;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
@@ -64,6 +66,10 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
+import ir.ArkByte.hamyar.payment.domain.Payment;
+import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
+import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
+import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.support.TestFixtures;
@@ -90,6 +96,7 @@ class AppointmentServiceTest {
     @Mock private SessionService sessionService;
     @Mock private AuditService auditService;
     @Mock private CancellationFinancialService cancellationFinancialService;
+    @Mock private PaymentRepository paymentRepository;
 
     private AppointmentService appointmentService;
     private AppointmentPaymentProperties paymentProperties;
@@ -109,7 +116,7 @@ class AppointmentServiceTest {
                 doctorRepository, userRepository, assessmentRepository,
                 new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
                 notificationService, reminderService, sessionService, auditService,
-                cancellationFinancialService, paymentProperties,
+                cancellationFinancialService, paymentRepository, paymentProperties,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
         patient = TestFixtures.user(PATIENT_ID, RoleName.PATIENT);
@@ -155,6 +162,203 @@ class AppointmentServiceTest {
         assertEquals("IRT", saved.getValue().getPriceCurrency());
         verify(auditService).recordActor(PATIENT_ID);
         verifyNoInteractions(sessionService, reminderService, notificationService);
+    }
+
+    @Test
+    @DisplayName("booking trims the patient reason before storing it")
+    void bookingTrimsReason() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        appointmentService.book(PATIENT_ID, new BookAppointmentRequest(20L, SLOT_ID,
+                ConsultationType.VIRTUAL, null, null, "  درد زانو  "));
+
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+        assertEquals("درد زانو", saved.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("booking stores a blank patient reason as null")
+    void bookingStoresBlankReasonAsNull() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        appointmentService.book(PATIENT_ID, new BookAppointmentRequest(20L, SLOT_ID,
+                ConsultationType.VIRTUAL, null, null, "   "));
+
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+        assertNull(saved.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("detail returns updatedAt and the safe appointment payment summary")
+    void detailReturnsUpdatedAtAndPaymentSummary() {
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setReason("درد قفسه سینه");
+        TestFixtures.setField(appointment, "updatedAt", TestFixtures.NOW);
+        Payment payment = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        payment.approve(doctor.getUser(), "gateway-ref", TestFixtures.NOW);
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(reminderService.reminderIdsForAppointment(501L)).thenReturn(List.of());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(501L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.of(payment));
+
+        AppointmentResponse response = appointmentService.get(PATIENT_ID, 501L);
+
+        assertEquals(TestFixtures.NOW, response.updatedAt());
+        assertEquals("درد قفسه سینه", response.reason());
+        assertNull(response.patient());
+        AppointmentPaymentSummaryResponse summary = response.payment();
+        assertNotNull(summary);
+        assertEquals(PaymentStatus.APPROVED, summary.status());
+        assertEquals(0, new BigDecimal("400000.00").compareTo(summary.amount()));
+        assertEquals("IRT", summary.currency());
+        assertEquals(TestFixtures.NOW, summary.paidAt());
+        verify(paymentRepository).findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(501L), eq(PaymentPurpose.APPOINTMENT), anyList());
+        verify(paymentRepository, never()).findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                any(), any());
+    }
+
+    @Test
+    @DisplayName("detail gives the doctor only the privacy-safe patient block")
+    void detailDoctorGetsSafePatientBlock() {
+        when(appointmentRepository.findByIdForParty(501L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(reminderService.reminderIdsForAppointment(501L)).thenReturn(List.of());
+
+        AppointmentResponse response = appointmentService.get(DOCTOR_USER_ID, 501L);
+
+        assertNotNull(response.patient());
+        assertEquals(PATIENT_ID, response.patient().id().longValue());
+        assertEquals(patient.getFullName(), response.patient().name());
+        assertNull(response.payment());
+    }
+
+    @Test
+    @DisplayName("a rescheduled replacement does not inherit its predecessor's payment")
+    void detailDoesNotInheritPredecessorPayment() {
+        Appointment previous = TestFixtures.appointment(500L, patient, doctor, slot, null);
+        appointment.setRescheduledFrom(previous);
+        Payment predecessorPayment = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        predecessorPayment.approve(doctor.getUser(), "gateway-ref", TestFixtures.NOW);
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(reminderService.reminderIdsForAppointment(501L)).thenReturn(List.of());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(501L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.empty());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                501L, PaymentPurpose.APPOINTMENT)).thenReturn(Optional.empty());
+        lenient().when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(500L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.of(predecessorPayment));
+
+        AppointmentResponse response = appointmentService.get(PATIENT_ID, 501L);
+
+        assertNull(response.payment());
+        verify(paymentRepository, never())
+                .findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                        eq(500L), any(), any());
+        verify(paymentRepository, never())
+                .findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(eq(500L), any());
+    }
+
+    @Test
+    @DisplayName("a late-captured predecessor payment never appears on the replacement appointment")
+    void detailIgnoresLateCapturedPredecessorPayment() {
+        Appointment previous = TestFixtures.appointment(500L, patient, doctor, slot, null);
+        previous.setStatus(AppointmentStatus.CANCELLED);
+        appointment.setRescheduledFrom(previous);
+        Payment lateCaptured = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        lateCaptured.approve(null, "gateway-ref", TestFixtures.NOW);
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(reminderService.reminderIdsForAppointment(501L)).thenReturn(List.of());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(501L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.empty());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                501L, PaymentPurpose.APPOINTMENT)).thenReturn(Optional.empty());
+        lenient().when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(500L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.of(lateCaptured));
+
+        AppointmentResponse response = appointmentService.get(PATIENT_ID, 501L);
+
+        assertNull(response.payment());
+        verify(paymentRepository, never())
+                .findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                        eq(500L), any(), any());
+        verify(paymentRepository, never())
+                .findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(eq(500L), any());
+    }
+
+    @Test
+    @DisplayName("detail prefers the collected payment over a later failed attempt")
+    void detailPrefersCollectedPaymentOverLaterFailedAttempt() {
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        Payment approved = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        approved.approve(doctor.getUser(), "gateway-ref", TestFixtures.NOW);
+        Payment laterRejected = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        laterRejected.reject("gateway failed");
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(reminderService.reminderIdsForAppointment(501L)).thenReturn(List.of());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(501L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.of(approved));
+        lenient().when(paymentRepository.findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                501L, PaymentPurpose.APPOINTMENT)).thenReturn(Optional.of(laterRejected));
+
+        AppointmentResponse response = appointmentService.get(PATIENT_ID, 501L);
+
+        assertNotNull(response.payment());
+        assertEquals(PaymentStatus.APPROVED, response.payment().status());
+        assertEquals(TestFixtures.NOW, response.payment().paidAt());
+        verify(paymentRepository, never()).findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                any(), any());
+    }
+
+    @Test
+    @DisplayName("detail reports the latest attempt only when no payment was collected")
+    void detailFallsBackToLatestAttemptWhenNoCollectedPayment() {
+        Payment latestRejected = new Payment(patient, new BigDecimal("400000.00"), "نوبت", "MOCK");
+        latestRejected.reject("gateway failed");
+        when(appointmentRepository.findByIdForParty(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(reminderService.reminderIdsForAppointment(501L)).thenReturn(List.of());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
+                eq(501L), eq(PaymentPurpose.APPOINTMENT), anyList())).thenReturn(Optional.empty());
+        when(paymentRepository.findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
+                501L, PaymentPurpose.APPOINTMENT)).thenReturn(Optional.of(latestRejected));
+
+        AppointmentResponse response = appointmentService.get(PATIENT_ID, 501L);
+
+        assertNotNull(response.payment());
+        assertEquals(PaymentStatus.REJECTED, response.payment().status());
+        assertNull(response.payment().paidAt());
+    }
+
+    @Test
+    @DisplayName("an unrelated user or ADMIN cannot read appointment detail")
+    void detailRejectsUnrelatedUserAndAdmin() {
+        when(appointmentRepository.findByIdForParty(501L, 99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> appointmentService.get(99L, 501L));
     }
 
     @Test
@@ -495,6 +699,7 @@ class AppointmentServiceTest {
     @DisplayName("rescheduling cancels the old appointment, rotates its room and books the new slot")
     void rescheduleReplacesTheAppointment() {
         String oldRoom = slot.getMeetingUrl();
+        appointment.setReason("درد زانو");
         AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
         when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
@@ -523,6 +728,7 @@ class AppointmentServiceTest {
         assertEquals(501L, replacement.getRescheduledFrom().getId().longValue());
         assertEquals(newSlot.getStartAt(), replacement.getStartAt());
         assertEquals(AppointmentStatus.CONFIRMED, replacement.getStatus());
+        assertEquals("درد زانو", replacement.getReason());
         assertNull(replacement.getPaymentExpiresAt());
         assertEquals(0, new BigDecimal("400000.00").compareTo(replacement.getPriceAmount()));
         verify(sessionService).openIfVirtual(replacement);

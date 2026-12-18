@@ -137,6 +137,16 @@ class DtoValidationTest {
     }
 
     @Test
+    void bookingReasonIsBoundedAtFiveHundredCharactersAfterTrimming() {
+        assertTrue(valid(new BookAppointmentRequest(12L, 345L, null, null, null, "a".repeat(500))));
+        assertTrue(valid(new BookAppointmentRequest(12L, 345L, null, null, null,
+                " " + "a".repeat(500) + " ")));
+        assertTrue(valid(new BookAppointmentRequest(12L, 345L, null, null, null, " ".repeat(501))));
+        assertFalse(valid(new BookAppointmentRequest(12L, 345L, null, null, null,
+                "a".repeat(501))));
+    }
+
+    @Test
     void reminderLeadTimeMustStayInsideTheDocumentedRange() {
         assertFalse(valid(preferences(4)));
         assertTrue(valid(preferences(UserPreference.MIN_REMINDER_LEAD_TIME_MINUTES)));

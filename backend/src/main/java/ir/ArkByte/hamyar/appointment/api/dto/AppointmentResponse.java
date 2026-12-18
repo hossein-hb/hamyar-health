@@ -68,6 +68,10 @@ public record AppointmentResponse(
                 example = "2026-11-09T12:20:00Z", format = "date-time",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         Instant createdAt,
+        @Schema(description = "Moment the appointment was last updated.",
+                example = "2026-11-09T12:20:00Z", format = "date-time",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Instant updatedAt,
         @Schema(description = "Ids of the appointment reminders; empty before payment confirms "
                 + "a PENDING_PAYMENT booking.", example = "[61]",
                 requiredMode = Schema.RequiredMode.REQUIRED)
@@ -84,5 +88,8 @@ public record AppointmentResponse(
                 + "for confirmed, legacy or already decided appointments.",
                 example = "2026-11-12T08:15:00Z", format = "date-time",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        Instant paymentExpiresAt) {
+        Instant paymentExpiresAt,
+        @Schema(description = "Privacy-safe summary of the linked appointment payment; null when "
+                + "no appointment payment exists.", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        AppointmentPaymentSummaryResponse payment) {
 }
