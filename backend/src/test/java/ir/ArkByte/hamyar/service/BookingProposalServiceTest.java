@@ -53,6 +53,7 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.SpecialtyResolver;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
@@ -92,7 +93,8 @@ class BookingProposalServiceTest {
     @BeforeEach
     void setUp() {
         service = new BookingProposalService(proposalRepository, appointmentRepository,
-                slotRepository, doctorRepository, specialtyRepository, userRepository,
+                slotRepository, doctorRepository, specialtyRepository,
+                new SpecialtyResolver(specialtyRepository), userRepository,
                 appointmentMapper, appointmentService, intentParser,
                 speechToTextClient, CLOCK, ZONE);
 

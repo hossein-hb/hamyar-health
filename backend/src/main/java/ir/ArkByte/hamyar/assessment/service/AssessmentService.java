@@ -1,5 +1,7 @@
 package ir.ArkByte.hamyar.assessment.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -25,7 +27,7 @@ import ir.ArkByte.hamyar.common.integration.SpeechToTextClient;
 import ir.ArkByte.hamyar.common.mapper.PageMapper;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
-import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.SpecialtyResolver;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 
@@ -40,9 +42,11 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 @Transactional(readOnly = true)
 public class AssessmentService {
 
+    private static final Logger log = LoggerFactory.getLogger(AssessmentService.class);
+
     private final AiAssessmentRepository assessmentRepository;
     private final UserRepository userRepository;
-    private final SpecialtyRepository specialtyRepository;
+    private final SpecialtyResolver specialtyResolver;
     private final AssessmentMapper assessmentMapper;
     private final SymptomAnalyzer symptomAnalyzer;
     private final SpeechToTextClient speechToTextClient;
@@ -51,7 +55,7 @@ public class AssessmentService {
 
     public AssessmentService(AiAssessmentRepository assessmentRepository,
                              UserRepository userRepository,
-                             SpecialtyRepository specialtyRepository,
+                             SpecialtyResolver specialtyResolver,
                              AssessmentMapper assessmentMapper,
                              SymptomAnalyzer symptomAnalyzer,
                              SpeechToTextClient speechToTextClient,
@@ -59,7 +63,7 @@ public class AssessmentService {
                              AuditService auditService) {
         this.assessmentRepository = assessmentRepository;
         this.userRepository = userRepository;
-        this.specialtyRepository = specialtyRepository;
+        this.specialtyResolver = specialtyResolver;
         this.assessmentMapper = assessmentMapper;
         this.symptomAnalyzer = symptomAnalyzer;
         this.speechToTextClient = speechToTextClient;
@@ -114,7 +118,7 @@ public class AssessmentService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
         AssessmentRequest request = new AssessmentRequest(problem);
-        SymptomAnalyzer.Analysis analysis = symptomAnalyzer.analyze(problem);
+        SymptomAnalyzer.Analysis analysis = analyzeSymptoms(problem);
         Specialty specialty = specialtyNamed(specialtyName != null ? specialtyName
                 : analysis.specialtyName());
         AiAssessment assessment = assessmentMapper.toNewAssessment(request, user,
@@ -157,11 +161,25 @@ public class AssessmentService {
     }
 
     private AiAssessment analyze(User user, AssessmentRequest request) {
-        SymptomAnalyzer.Analysis analysis = symptomAnalyzer.analyze(request.text());
+        SymptomAnalyzer.Analysis analysis = analyzeSymptoms(request.text());
         Specialty specialty = specialtyNamed(analysis.specialtyName());
         AiAssessment assessment = assessmentMapper.toNewAssessment(request, user,
                 AssessmentEngine.RULE_BASED, specialty, analysis.emergency());
         return assessment;
+    }
+
+    /**
+     * Runs the configured analyzer; if it fails, the assessment continues without a specialty
+     * recommendation instead of losing the patient's text.
+     */
+    private SymptomAnalyzer.Analysis analyzeSymptoms(String text) {
+        try {
+            SymptomAnalyzer.Analysis analysis = symptomAnalyzer.analyze(text);
+            return analysis == null ? SymptomAnalyzer.Analysis.empty() : analysis;
+        } catch (RuntimeException e) {
+            log.warn("Symptom analyzer failed; persisting assessment without a specialty", e);
+            return SymptomAnalyzer.Analysis.empty();
+        }
     }
 
     private AssessmentResponse toResponse(AiAssessment assessment) {
@@ -180,9 +198,6 @@ public class AssessmentService {
     }
 
     private Specialty specialtyNamed(String name) {
-        if (name == null) {
-            return null;
-        }
-        return specialtyRepository.findByNameIgnoreCase(name).orElse(null);
+        return specialtyResolver.resolve(name).orElse(null);
     }
 }

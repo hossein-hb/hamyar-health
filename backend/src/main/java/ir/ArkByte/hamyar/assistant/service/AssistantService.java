@@ -22,6 +22,7 @@ import ir.ArkByte.hamyar.assistant.service.AssistantInterpreter.Interpretation;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.SpecialtyResolver;
 
 /**
  * Text/voice booking assistant (B3-13). One call is one step: the LLM extracts the complaint and
@@ -42,26 +43,6 @@ public class AssistantService {
             "Ear, Nose and Throat", "گوش و حلق و بینی", "Gastroenterology", "گوارش",
             "Psychiatry", "روان‌پزشکی", "Pediatrics", "کودکان");
 
-    /**
-     * Canonical seeded names plus the Persian display names used after migration V16, so the same
-     * specialty resolves whether the database stores English or Persian names.
-     */
-    private static final Map<String, List<String>> SPECIALTY_ALIASES = Map.ofEntries(
-            Map.entry("General Practice", List.of("General Practice", "پزشکی عمومی",
-                    "پزشک عمومی", "دکتر عمومی", "عمومی")),
-            Map.entry("Internal Medicine", List.of("Internal Medicine", "بیماری‌های داخلی",
-                    "بیماری های داخلی", "داخلی")),
-            Map.entry("Cardiology", List.of("Cardiology", "قلب و عروق", "قلب")),
-            Map.entry("Neurology", List.of("Neurology", "مغز و اعصاب")),
-            Map.entry("Dermatology", List.of("Dermatology", "پوست و مو", "پوست")),
-            Map.entry("Orthopedics", List.of("Orthopedics", "ارتوپدی")),
-            Map.entry("Ear, Nose and Throat", List.of("Ear, Nose and Throat",
-                    "گوش، حلق و بینی", "گوش و حلق و بینی", "گوش و حلق")),
-            Map.entry("Gastroenterology", List.of("Gastroenterology", "گوارش")),
-            Map.entry("Psychiatry", List.of("Psychiatry", "روان‌پزشکی", "روان پزشکی",
-                    "روانپزشکی")),
-            Map.entry("Pediatrics", List.of("Pediatrics", "کودکان", "اطفال")));
-
     private static final String NOT_DIAGNOSIS =
             "این راهنمایی اولیه است و تشخیص قطعی یا جایگزین معاینه پزشک نیست.";
     private static final int MAX_WINDOW_DAYS = 60;
@@ -69,15 +50,18 @@ public class AssistantService {
     private final AssistantInterpreter interpreter;
     private final AssistantProposalService proposalService;
     private final SpecialtyRepository specialtyRepository;
+    private final SpecialtyResolver specialtyResolver;
     private final SymptomAnalyzer symptomAnalyzer;
     private final Clock clock;
 
     public AssistantService(AssistantInterpreter interpreter, AssistantProposalService proposalService,
-                            SpecialtyRepository specialtyRepository, SymptomAnalyzer symptomAnalyzer,
-                            Clock clock) {
+                            SpecialtyRepository specialtyRepository,
+                            SpecialtyResolver specialtyResolver,
+                            SymptomAnalyzer symptomAnalyzer, Clock clock) {
         this.interpreter = interpreter;
         this.proposalService = proposalService;
         this.specialtyRepository = specialtyRepository;
+        this.specialtyResolver = specialtyResolver;
         this.symptomAnalyzer = symptomAnalyzer;
         this.clock = clock;
     }
@@ -189,7 +173,7 @@ public class AssistantService {
     private Specialty resolveSpecialty(Interpretation facts, SymptomAnalyzer.Analysis analysis,
                                        List<Specialty> all) {
         if (facts.specialty() != null) {
-            Specialty matched = matchSpecialty(facts.specialty(), all);
+            Specialty matched = specialtyResolver.match(facts.specialty(), all);
             if (matched != null) {
                 return matched;
             }
@@ -198,71 +182,24 @@ public class AssistantService {
         if (ruleBased == null) {
             return null;
         }
-        Specialty matched = matchSpecialty(ruleBased, all);
+        Specialty matched = specialtyResolver.match(ruleBased, all);
         if (matched != null) {
             return matched;
         }
         return specialtyRepository.findByNameIgnoreCase(ruleBased).orElse(null);
     }
 
-    private static Specialty matchSpecialty(String requested, List<Specialty> all) {
-        String canonical = canonicalName(requested);
-        for (Specialty specialty : all) {
-            String storedKey = key(specialty.getName());
-            for (String alias : SPECIALTY_ALIASES.getOrDefault(canonical,
-                    List.of(canonical, requested))) {
-                if (storedKey.equals(key(alias))) {
-                    return specialty;
-                }
-            }
-            if (storedKey.equals(key(requested))) {
-                return specialty;
-            }
-        }
-        return null;
-    }
-
-    private static String canonicalName(String name) {
-        String candidateKey = key(name);
-        for (Map.Entry<String, List<String>> entry : SPECIALTY_ALIASES.entrySet()) {
-            if (key(entry.getKey()).equals(candidateKey)) {
-                return entry.getKey();
-            }
-            for (String alias : entry.getValue()) {
-                if (key(alias).equals(candidateKey)) {
-                    return entry.getKey();
-                }
-            }
-        }
-        return name;
-    }
-
     private static String displayName(Specialty specialty) {
-        String canonical = canonicalName(specialty.getName());
+        String canonical = SpecialtyResolver.canonicalName(specialty.getName());
         return FA.getOrDefault(canonical, specialty.getName());
     }
 
     private static String clarificationQuestion(SymptomAnalyzer.Analysis analysis) {
         List<String> names = analysis.candidateSpecialties().stream()
-                .map(name -> FA.getOrDefault(canonicalName(name), name))
+                .map(name -> FA.getOrDefault(SpecialtyResolver.canonicalName(name), name))
                 .toList();
         return "علائم شما می‌تواند به چند تخصص مربوط باشد: " + String.join("، ", names)
                 + ". کدام مورد را بیشتر مد نظر دارید؟";
-    }
-
-    private static String key(String value) {
-        if (value == null) {
-            return "";
-        }
-        return value.replace('ي', 'ی')
-                .replace('ك', 'ک')
-                .replace('\u200c', ' ')
-                .replace('،', ' ')
-                .replace(',', ' ')
-                .replace('-', ' ')
-                .replaceAll("\\s+", " ")
-                .trim()
-                .toLowerCase(java.util.Locale.ROOT);
     }
 
     private static AssistantChatResponse ask(String question, Mode mode) {

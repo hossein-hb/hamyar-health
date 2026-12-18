@@ -45,6 +45,7 @@ import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.SpecialtyResolver;
 import ir.ArkByte.hamyar.location.domain.Address;
 import ir.ArkByte.hamyar.location.domain.City;
 import ir.ArkByte.hamyar.location.domain.Province;
@@ -82,7 +83,8 @@ class BookingProposalServiceCandidateTest {
     @BeforeEach
     void setUp() {
         service = new BookingProposalService(proposalRepository, appointmentRepository,
-                slotRepository, doctorRepository, specialtyRepository, userRepository,
+                slotRepository, doctorRepository, specialtyRepository,
+                new SpecialtyResolver(specialtyRepository), userRepository,
                 appointmentMapper, appointmentService, intentParser,
                 speechToTextClient, CLOCK, ZONE);
         cardiology = TestFixtures.specialty(3, "Cardiology");
