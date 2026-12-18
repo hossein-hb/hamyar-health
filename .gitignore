@@ -30,6 +30,9 @@ dist/
 .DS_Store
 Thumbs.db
 
+# Private local medical document storage
+storage/
+
 # Test / coverage output
 coverage/
 

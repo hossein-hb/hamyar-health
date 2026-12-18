@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import jakarta.validation.ConstraintViolationException;
 
@@ -108,6 +109,14 @@ public class GlobalExceptionHandler {
             MissingServletRequestParameterException exception) {
         return build(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION,
                 "پارامتر «" + exception.getParameterName() + "» لازم است", List.of());
+    }
+
+    /** A missing required multipart part (400 VAL-001). */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<ErrorResponse> handleMissingPart(
+            MissingServletRequestPartException exception) {
+        return build(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION,
+                "بخش «" + exception.getRequestPartName() + "» لازم است", List.of());
     }
 
     /** A required HTTP header is missing (400 VAL-001). */

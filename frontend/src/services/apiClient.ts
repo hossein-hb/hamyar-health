@@ -242,3 +242,64 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!text) return undefined as T;
   return JSON.parse(text) as T;
 }
+
+export interface DownloadedFile {
+  blob: Blob;
+  fileName: string | null;
+  contentType: string | null;
+}
+
+function fileNameFromContentDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const utf8 = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8) {
+    try {
+      return decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      // Fall through to the plain filename parameter.
+    }
+  }
+  const plain = header.match(/filename="?([^";]+)"?/i);
+  return plain ? plain[1].trim() : null;
+}
+
+/** Fetches an authenticated binary response without exposing a storage URL. */
+export async function apiDownload(path: string): Promise<DownloadedFile> {
+  const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  const send = () => fetch(url, { credentials: 'include' });
+  let response: Response;
+  try {
+    response = await send();
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) response = await send();
+    }
+  } catch {
+    throw new ApiError(
+      'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.',
+      0,
+      'NET-001'
+    );
+  }
+
+  if (!response.ok) {
+    let errorMessage = statusFallbackMessage(response.status);
+    let errorCode: string | undefined;
+    try {
+      const data = await response.json();
+      if (typeof data?.message === 'string' && data.message.trim()) {
+        errorMessage = data.message.trim();
+      }
+      errorCode = typeof data?.code === 'string' ? data.code : undefined;
+    } catch {
+      // Keep statusFallbackMessage
+    }
+    throw new ApiError(errorMessage, response.status, errorCode);
+  }
+
+  return {
+    blob: await response.blob(),
+    fileName: fileNameFromContentDisposition(response.headers.get('content-disposition')),
+    contentType: response.headers.get('content-type')
+  };
+}

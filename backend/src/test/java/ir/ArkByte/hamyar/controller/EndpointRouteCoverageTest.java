@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import ir.ArkByte.hamyar.admin.api.AdminController;
 import ir.ArkByte.hamyar.appointment.api.AppointmentController;
 import ir.ArkByte.hamyar.appointment.api.BookingProposalController;
+import ir.ArkByte.hamyar.appointment.api.MedicalDocumentController;
 import ir.ArkByte.hamyar.appointment.api.ReviewController;
 import ir.ArkByte.hamyar.appointment.api.SessionController;
 import ir.ArkByte.hamyar.appointment.api.SharedSummaryController;
@@ -49,6 +50,7 @@ class EndpointRouteCoverageTest {
             AuthController.class, UserController.class, SpecialtyController.class,
             DoctorController.class, AvailabilitySlotController.class, AppointmentController.class,
             SessionController.class, BookingProposalController.class, ReviewController.class,
+            MedicalDocumentController.class,
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
             AssessmentController.class, AdminController.class, WalletController.class,
@@ -149,7 +151,11 @@ class EndpointRouteCoverageTest {
             {"TICKET-7", "GET", "/admin/tickets/{id}"},
             {"TICKET-8", "PATCH", "/admin/tickets/{id}/status"},
             {"TICKET-9", "PATCH", "/admin/tickets/{id}/priority"},
-            {"TICKET-10", "POST", "/admin/tickets/{id}/messages"}
+            {"TICKET-10", "POST", "/admin/tickets/{id}/messages"},
+            {"HM08-1", "POST", "/appointments/{id}/documents"},
+            {"HM08-2", "GET", "/appointments/{id}/documents"},
+            {"HM08-3", "GET", "/documents/{id}"},
+            {"HM08-4", "GET", "/documents/{id}/download"}
     };
 
     @Test
