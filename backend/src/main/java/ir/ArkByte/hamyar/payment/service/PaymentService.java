@@ -151,13 +151,10 @@ public class PaymentService {
                 PaymentPurpose.APPOINTMENT, List.of(PaymentStatus.PENDING, PaymentStatus.APPROVED))) {
             throw ConflictException.invalidState("برای این نوبت پرداخت در حال انجام یا تأییدشده وجود دارد");
         }
-        CommissionPolicy policy = commissionPolicyService.activePolicy()
-                .orElseThrow(() -> new BusinessRuleViolationException(
-                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
+        CommissionPolicy policy = commissionPolicyService.requireActivePolicy();
         BigDecimal normalizedAmount = requirePositiveToman(amount);
-        BigDecimal commission = normalizedAmount.multiply(policy.getRate())
-                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        BigDecimal doctorShare = normalizedAmount.subtract(commission);
+        BigDecimal commission = commissionPolicyService.calculateCommission(normalizedAmount, policy);
+        BigDecimal doctorShare = requirePositiveDoctorShare(normalizedAmount, commission);
         Doctor doctor = appointment.getDoctor();
         Payment payment = paymentRepository.saveAndFlush(new Payment(patient, normalizedAmount,
                 "پرداخت شبیه‌سازی‌شده نوبت " + appointmentId, gateway.gatewayName(),
@@ -209,13 +206,10 @@ public class PaymentService {
         if (amount == null || amount.signum() <= 0 || !"IRT".equals(appointment.getPriceCurrency())) {
             throw new BusinessRuleViolationException("قیمت معتبر برای این نوبت در زمان رزرو ثبت نشده است");
         }
-        CommissionPolicy policy = commissionPolicyService.activePolicy()
-                .orElseThrow(() -> new BusinessRuleViolationException(
-                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
+        CommissionPolicy policy = commissionPolicyService.requireActivePolicy();
         BigDecimal normalizedAmount = requirePositiveToman(amount);
-        BigDecimal commission = normalizedAmount.multiply(policy.getRate())
-                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        BigDecimal doctorShare = normalizedAmount.subtract(commission);
+        BigDecimal commission = commissionPolicyService.calculateCommission(normalizedAmount, policy);
+        BigDecimal doctorShare = requirePositiveDoctorShare(normalizedAmount, commission);
         Doctor doctor = appointment.getDoctor();
         Payment payment = paymentRepository.saveAndFlush(new Payment(patient, normalizedAmount,
                 "پرداخت نوبت از کیف پول " + appointmentId, "INTERNAL_WALLET", appointment,
@@ -508,6 +502,14 @@ public class PaymentService {
                 || init.gatewayUrl() == null || init.gatewayUrl().isBlank()) {
             throw new IntegrationUnavailableException("درگاه پرداخت پاسخ معتبر ارائه نکرد");
         }
+    }
+
+    private static BigDecimal requirePositiveDoctorShare(BigDecimal amount, BigDecimal commission) {
+        BigDecimal doctorShare = amount.subtract(commission);
+        if (doctorShare.signum() <= 0) {
+            throw new BusinessRuleViolationException("مبلغ نوبت برای این درصد کارمزد کافی نیست");
+        }
+        return doctorShare;
     }
 
     private static BigDecimal requirePositiveToman(BigDecimal amount) {

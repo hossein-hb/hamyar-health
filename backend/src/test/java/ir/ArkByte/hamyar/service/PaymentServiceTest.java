@@ -132,7 +132,13 @@ class PaymentServiceTest {
         lenient().when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any()))
                 .thenReturn(existingPayment == null ? List.of() : List.of(existingPayment));
-        lenient().when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        lenient().when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
+        lenient().when(commissionPolicyService.calculateCommission(any(), eq(policy)))
+                .thenAnswer(invocation -> {
+                    BigDecimal amount = invocation.getArgument(0);
+                    return amount.multiply(policy.getRate())
+                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                });
         lenient().when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             TestFixtures.setField(created, "id", PAYMENT_ID);
@@ -240,7 +246,13 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(false);
-        when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
+        when(commissionPolicyService.calculateCommission(any(), eq(policy)))
+                .thenAnswer(invocation -> {
+                    BigDecimal amount = invocation.getArgument(0);
+                    return amount.multiply(policy.getRate())
+                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                });
         when(gateway.gatewayName()).thenReturn("MOCK");
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
@@ -277,7 +289,13 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
-        when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
+        when(commissionPolicyService.calculateCommission(any(), eq(policy)))
+                .thenAnswer(invocation -> {
+                    BigDecimal amount = invocation.getArgument(0);
+                    return amount.multiply(policy.getRate())
+                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                });
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             TestFixtures.setField(created, "id", PAYMENT_ID);
@@ -584,7 +602,13 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
-        when(commissionPolicyService.activePolicy()).thenReturn(Optional.of(policy));
+        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
+        when(commissionPolicyService.calculateCommission(any(), eq(policy)))
+                .thenAnswer(invocation -> {
+                    BigDecimal amount = invocation.getArgument(0);
+                    return amount.multiply(policy.getRate())
+                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                });
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             TestFixtures.setField(created, "id", PAYMENT_ID);
@@ -648,11 +672,67 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(false);
-        when(commissionPolicyService.activePolicy()).thenReturn(Optional.empty());
+        when(commissionPolicyService.requireActivePolicy())
+                .thenThrow(new BusinessRuleViolationException(
+                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
 
         assertThrows(BusinessRuleViolationException.class,
                 () -> paymentService.initiateAppointment(USER_ID, 50L));
         verify(gateway, never()).initiate(any());
+        verify(paymentRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("wallet appointment payment fails with a domain error when no active policy exists")
+    void walletAppointmentPaymentRequiresConfiguredPolicy() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
+        when(commissionPolicyService.requireActivePolicy())
+                .thenThrow(new BusinessRuleViolationException(
+                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
+
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        assertEquals("BIZ-010", exception.getCode());
+        assertEquals("سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است", exception.getMessage());
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
+        verify(paymentRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("wallet appointment payment rejects a commission that leaves the doctor no share")
+    void walletAppointmentPaymentRejectsFullCommissionRounding() {
+        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
+                TestFixtures.specialty(1, "Cardiology"));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.snapshotPrice(new BigDecimal("1.00"));
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("99.99"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
+                .thenReturn(Optional.of(appointment));
+        when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
+                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
+        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
+        when(commissionPolicyService.calculateCommission(new BigDecimal("1.00"), policy))
+                .thenReturn(new BigDecimal("1.00"));
+
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
+                () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
+
+        assertEquals("BIZ-010", exception.getCode());
+        assertEquals("مبلغ نوبت برای این درصد کارمزد کافی نیست", exception.getMessage());
+        verify(walletService, never()).debit(any(), any(), any(), any(), any());
         verify(paymentRepository, never()).saveAndFlush(any());
     }
 

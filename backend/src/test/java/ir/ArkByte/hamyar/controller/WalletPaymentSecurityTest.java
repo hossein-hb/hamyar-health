@@ -23,6 +23,7 @@ import ir.ArkByte.hamyar.payment.api.PaymentController;
 import ir.ArkByte.hamyar.payment.api.dto.PatientRefundResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentCallbackResponse;
 import ir.ArkByte.hamyar.payment.api.dto.DoctorWithdrawalResponse;
+import ir.ArkByte.hamyar.payment.api.dto.CommissionPolicyResponse;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.payment.service.PaymentService;
 import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
@@ -280,6 +281,43 @@ class WalletPaymentSecurityTest extends WebMvcTestSupport {
         mockMvc.perform(get("/financial/admin/platform/ledger").with(as(RoleName.DOCTOR)))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(financialQueryService);
+    }
+
+    @Test
+    void adminCanReadAndCreateCommissionPolicyVersions() throws Exception {
+        CommissionPolicyResponse response = new CommissionPolicyResponse(4L, 2L,
+                new java.math.BigDecimal("10.00"), true, NOW);
+        when(commissionPolicyService.current(USER_ID)).thenReturn(response);
+        when(commissionPolicyService.createAndActivate(eq(USER_ID), any())).thenReturn(response);
+
+        mockMvc.perform(get("/financial/admin/commission-policy").with(as(RoleName.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.version").value(2))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.rate").value(10.00));
+        mockMvc.perform(post("/financial/admin/commission-policy").with(as(RoleName.ADMIN))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"rate\":\"10.00\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.active").value(true));
+
+        verify(commissionPolicyService).current(USER_ID);
+        verify(commissionPolicyService).createAndActivate(eq(USER_ID), any());
+    }
+
+    @Test
+    void patientAndDoctorCannotReadOrCreateCommissionPolicy() throws Exception {
+        for (RoleName role : new RoleName[] {RoleName.PATIENT, RoleName.DOCTOR}) {
+            mockMvc.perform(get("/financial/admin/commission-policy").with(as(role)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post("/financial/admin/commission-policy").with(as(role))
+                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                            .content("{\"rate\":\"10.00\"}"))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(commissionPolicyService);
     }
 
     @Test

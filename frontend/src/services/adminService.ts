@@ -3,6 +3,14 @@ import type { DoctorProfile, PageResponse, Specialty } from './appointmentServic
 
 export type ReviewModerationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
+export interface CommissionPolicy {
+  id: number;
+  version: number;
+  rate: number | string;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface AdminReviewItem {
   id: number;
   appointmentId: number;
@@ -76,5 +84,14 @@ export const adminService = {
     }),
 
   listAssessmentScenarios: () =>
-    apiRequest<unknown[]>('/admin/assessment-scenarios')
+    apiRequest<unknown[]>('/admin/assessment-scenarios'),
+
+  getCommissionPolicy: () =>
+    apiRequest<CommissionPolicy>('/financial/admin/commission-policy'),
+
+  createCommissionPolicy: (rate: string) =>
+    apiRequest<CommissionPolicy>('/financial/admin/commission-policy', {
+      method: 'POST',
+      body: { rate }
+    })
 };

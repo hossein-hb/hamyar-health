@@ -16,6 +16,8 @@ vi.mock('../../services/adminService', () => ({
     createSpecialty: vi.fn(),
     updateSpecialty: vi.fn(),
     listAssessmentScenarios: vi.fn(),
+    getCommissionPolicy: vi.fn(),
+    createCommissionPolicy: vi.fn()
   }
 }));
 
@@ -216,5 +218,75 @@ describe('AdminDashboardPage review moderation', () => {
     expect(within(card).getByText('رد شده')).toBeDefined();
     expect(within(card).queryByRole('button', { name: 'تأیید' })).toBeNull();
     expect(within(card).queryByRole('button', { name: 'رد' })).toBeNull();
+  });
+
+  it('shows the active commission policy and its version', async () => {
+    mockedService.getCommissionPolicy.mockResolvedValue({
+      id: 1,
+      version: 3,
+      rate: '10.00',
+      active: true,
+      createdAt: '2026-12-18T12:00:00Z'
+    });
+    render(<AdminDashboardPage />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'سیاست کارمزد' }));
+
+    expect(await screen.findByText('سیاست کارمزد فعال')).toBeDefined();
+    expect(screen.getByText('نسخه: ۳')).toBeDefined();
+    expect(screen.getByText('درصد کارمزد پلتفرم: ۱۰٪')).toBeDefined();
+    expect(mockedService.getCommissionPolicy).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a 404 as no active policy and creates a new active version', async () => {
+    mockedService.getCommissionPolicy.mockRejectedValue({ status: 404, message: 'یافت نشد' });
+    mockedService.createCommissionPolicy.mockResolvedValue({
+      id: 2,
+      version: 1,
+      rate: '9.50',
+      active: true,
+      createdAt: '2026-12-18T12:00:00Z'
+    });
+    render(<AdminDashboardPage />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'سیاست کارمزد' }));
+    expect(
+      await screen.findByText(/هنوز سیاست کارمزد فعالی ثبت نشده است/)
+    ).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText(/درصد کارمزد پلتفرم/), {
+      target: { value: '9.5' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت و فعال‌سازی نسخه جدید' }));
+
+    await waitFor(() => {
+      expect(mockedService.createCommissionPolicy).toHaveBeenCalledWith('9.5');
+    });
+    expect(await screen.findByText('سیاست کارمزد فعال')).toBeDefined();
+    expect(screen.getByText('نسخه: ۱')).toBeDefined();
+    expect(screen.getByText('درصد کارمزد پلتفرم: ۹٫۵٪')).toBeDefined();
+    expect(await screen.findByText('سیاست کارمزد جدید ثبت و فعال شد.')).toBeDefined();
+  });
+
+  it('shows a domain validation error when the commission rate is rejected', async () => {
+    mockedService.getCommissionPolicy.mockRejectedValue({ status: 404, message: 'یافت نشد' });
+    mockedService.createCommissionPolicy.mockRejectedValue({
+      status: 422,
+      code: 'BIZ-010',
+      message: 'درصد کارمزد باید از صفر تا کمتر از صد باشد'
+    });
+    render(<AdminDashboardPage />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'سیاست کارمزد' }));
+    await screen.findByText(/هنوز سیاست کارمزد فعالی ثبت نشده است/);
+    fireEvent.change(screen.getByLabelText(/درصد کارمزد پلتفرم/), {
+      target: { value: '100' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت و فعال‌سازی نسخه جدید' }));
+
+    expect(
+      await screen.findByText('درصد کارمزد باید از صفر تا کمتر از صد باشد')
+    ).toBeDefined();
+    expect(screen.queryByText('سیاست کارمزد فعال')).toBeNull();
   });
 });

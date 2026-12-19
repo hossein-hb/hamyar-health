@@ -17,10 +17,12 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** ADMIN-managed immutable policy versions used only by future appointment payments. */
+/** ADMIN-managed immutable commission policy versions used by appointment payments. */
 @Service
 @Transactional(readOnly = true)
 public class CommissionPolicyService {
+
+    private static final BigDecimal HUNDRED = new BigDecimal("100");
 
     private final CommissionPolicyRepository policies;
     private final UserRepository users;
@@ -32,6 +34,35 @@ public class CommissionPolicyService {
 
     public Optional<CommissionPolicy> activePolicy() {
         return policies.findFirstByActiveTrueOrderByVersionDesc();
+    }
+
+    /** Returns the active policy after validating that it can be used for a payment. */
+    public CommissionPolicy requireActivePolicy() {
+        CommissionPolicy policy = policies.findFirstByActiveTrueOrderByVersionDesc()
+                .orElseThrow(() -> new BusinessRuleViolationException(
+                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
+        validatePolicyForPayment(policy);
+        return policy;
+    }
+
+    /** Rejects an inactive or malformed policy with a domain error instead of a database error. */
+    public void validatePolicyForPayment(CommissionPolicy policy) {
+        if (policy == null) {
+            throw new BusinessRuleViolationException("سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است");
+        }
+        if (!policy.isActive()) {
+            throw new BusinessRuleViolationException("سیاست کارمزد انتخاب‌شده غیرفعال است");
+        }
+        normalizeRate(policy.getRate());
+    }
+
+    /** Calculates the platform commission in Toman with two-decimal HALF_UP rounding. */
+    public BigDecimal calculateCommission(BigDecimal amount, CommissionPolicy policy) {
+        validatePolicyForPayment(policy);
+        if (amount == null || amount.signum() <= 0) {
+            throw new BusinessRuleViolationException("مبلغ پرداخت باید بیشتر از صفر تومان باشد");
+        }
+        return amount.multiply(policy.getRate()).divide(HUNDRED, 2, RoundingMode.HALF_UP);
     }
 
     public CommissionPolicyResponse current(Long adminId) {
@@ -65,7 +96,7 @@ public class CommissionPolicyService {
 
     private static BigDecimal normalizeRate(BigDecimal rawRate) {
         if (rawRate == null || rawRate.compareTo(BigDecimal.ZERO) < 0
-                || rawRate.compareTo(new BigDecimal("100")) >= 0) {
+                || rawRate.compareTo(HUNDRED) >= 0) {
             throw new BusinessRuleViolationException("درصد کارمزد باید از صفر تا کمتر از صد باشد");
         }
         try {

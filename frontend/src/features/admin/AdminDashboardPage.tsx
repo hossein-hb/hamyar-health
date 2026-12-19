@@ -25,6 +25,7 @@ import {
 import {
   adminService,
   AdminReviewItem,
+  CommissionPolicy,
   ReviewModerationStatus
 } from '../../services/adminService';
 import { appointmentService, DoctorProfile, Specialty } from '../../services/appointmentService';
@@ -60,14 +61,23 @@ function reviewStatusLabel(status: ReviewModerationStatus): string {
   return REVIEW_STATUS_LABELS[status] ?? String(status);
 }
 
+function formatPercent(value: number | string): string {
+  const parsed = Number(value);
+  return Number.isFinite(parsed)
+    ? parsed.toLocaleString('fa-IR', { maximumFractionDigits: 2 })
+    : String(value);
+}
+
 export default function AdminDashboardPage() {
-  const [tab, setTab] = useState<'DOCTORS' | 'REVIEWS' | 'SPECIALTIES'>('DOCTORS');
+  const [tab, setTab] = useState<'DOCTORS' | 'REVIEWS' | 'SPECIALTIES' | 'COMMISSION'>('DOCTORS');
   const [doctorStatus, setDoctorStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
   const [reviewStatus, setReviewStatus] = useState<ReviewStatusFilter>('PENDING');
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
   const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
   const [selectedReview, setSelectedReview] = useState<AdminReviewItem | null>(null);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
+  const [commissionPolicy, setCommissionPolicy] = useState<CommissionPolicy | null>(null);
+  const [commissionRate, setCommissionRate] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -94,6 +104,17 @@ export default function AdminDashboardPage() {
           size: 50
         });
         setReviews(res?.content || []);
+      } else if (tab === 'COMMISSION') {
+        try {
+          const res = await adminService.getCommissionPolicy();
+          setCommissionPolicy(res);
+        } catch (err: unknown) {
+          if ((err as { status?: number } | null)?.status === 404) {
+            setCommissionPolicy(null);
+          } else {
+            throw err;
+          }
+        }
       } else {
         const res = await appointmentService.getSpecialties();
         setSpecialties(Array.isArray(res) ? res : []);
@@ -195,6 +216,25 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleCreateCommissionPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rate = commissionRate.trim();
+    if (!rate) return;
+    setSubmitting(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const policy = await adminService.createCommissionPolicy(rate);
+      setCommissionPolicy(policy);
+      setCommissionRate('');
+      setSuccessMsg('سیاست کارمزد جدید ثبت و فعال شد.');
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در ثبت سیاست کارمزد.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCreateSpecialty = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!specName.trim() || !specSlug.trim()) return;
@@ -221,7 +261,7 @@ export default function AdminDashboardPage() {
           پنل مدیریت سامانه
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          بررسی و تأیید پزشکان، مدیریت نظرات بیماران و تخصص‌های پزشکی
+          بررسی و تأیید پزشکان، مدیریت نظرات بیماران، تخصص‌های پزشکی و سیاست کارمزد
         </Typography>
       </Box>
 
@@ -229,6 +269,7 @@ export default function AdminDashboardPage() {
         <Tab value="DOCTORS" label="مدیریت پزشکان" />
         <Tab value="REVIEWS" label="تأیید نظرات" />
         <Tab value="SPECIALTIES" label="تخصص‌های پزشکی" />
+        <Tab value="COMMISSION" label="سیاست کارمزد" />
       </Tabs>
 
       {error && <ErrorState message={error} onRetry={loadData} />}
@@ -391,7 +432,7 @@ export default function AdminDashboardPage() {
             ))}
           </Stack>
         )
-      ) : (
+      ) : tab === 'SPECIALTIES' ? (
         <Stack spacing={2}>
           <Card>
             <CardContent>
@@ -435,6 +476,68 @@ export default function AdminDashboardPage() {
               ))}
             </Stack>
           )}
+        </Stack>
+      ) : (
+        <Stack spacing={2}>
+          <Card>
+            <CardContent>
+              {commissionPolicy ? (
+                <Stack spacing={1}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                    سیاست کارمزد فعال
+                  </Typography>
+                  <Typography variant="body2">
+                    نسخه: {commissionPolicy.version.toLocaleString('fa-IR')}
+                  </Typography>
+                  <Typography variant="body2">
+                    درصد کارمزد پلتفرم: {formatPercent(commissionPolicy.rate)}٪
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    تاریخ ثبت: {formatDateTime(commissionPolicy.createdAt)}
+                  </Typography>
+                </Stack>
+              ) : (
+                <Alert severity="warning">
+                  هنوز سیاست کارمزد فعالی ثبت نشده است. پرداخت نوبت‌ها تا ثبت سیاست ممکن نیست.
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <Box component="form" noValidate onSubmit={handleCreateCommissionPolicy}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={2}
+                  sx={{ alignItems: { sm: 'center' } }}
+                >
+                  <TextField
+                    label="درصد کارمزد پلتفرم"
+                    value={commissionRate}
+                    onChange={(e) => setCommissionRate(e.target.value)}
+                    required
+                    type="number"
+                    helperText="درصدی از مبلغ نوبت؛ از ۰ تا کمتر از ۱۰۰ با حداکثر دو رقم اعشار"
+                    slotProps={{
+                      htmlInput: { dir: 'ltr', min: 0, max: 99.99, step: 0.01 },
+                      formHelperText: { sx: { mx: 0 } }
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={submitting}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    ثبت و فعال‌سازی نسخه جدید
+                  </Button>
+                </Stack>
+              </Box>
+              <Typography variant="caption" color="text.secondary">
+                تغییر نرخ، نسخه جدید می‌سازد؛ پرداخت‌های قبلی نرخ ثبت‌شده خود را نگه می‌دارند.
+              </Typography>
+            </CardContent>
+          </Card>
         </Stack>
       )}
 
