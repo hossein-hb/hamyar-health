@@ -105,13 +105,19 @@ const slotLabel = (slot: AvailabilitySlot, selected: boolean): string => {
 };
 
 interface DoctorBookingPageProps {
+  initialSpecialtyId?: number;
   onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
 }
 
-export default function DoctorBookingPage({ onNavigate }: DoctorBookingPageProps = {}) {
+export default function DoctorBookingPage({
+  initialSpecialtyId,
+  onNavigate
+}: DoctorBookingPageProps = {}) {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
-  const [selectedSpecialty, setSelectedSpecialty] = useState<string>('');
+  const [selectedSpecialty, setSelectedSpecialty] = useState<string>(
+    initialSpecialtyId ? String(initialSpecialtyId) : ''
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

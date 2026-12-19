@@ -1,0 +1,149 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import AssessmentPage from './AssessmentPage';
+import { apiRequest } from '../../services/apiClient';
+
+vi.mock('../../services/apiClient', () => ({ apiRequest: vi.fn() }));
+
+const mockedApiRequest = vi.mocked(apiRequest);
+
+const assessment = (overrides: Record<string, unknown> = {}) => ({
+  id: 77,
+  text: 'از دیشب سرم درد می‌کند و سرگیجه دارم',
+  suggestedSpecialty: { specialtyId: 4, name: 'مغز و اعصاب' },
+  isEmergency: false,
+  emergencyMessage: null,
+  disclaimer: 'این نتیجه جایگزین معاینه پزشک نیست.',
+  nextStepSuggestion: 'BOOK_APPOINTMENT',
+  usefulnessRating: null,
+  createdAt: '2026-12-18T20:00:00Z',
+  ...overrides
+});
+
+describe('AssessmentPage', () => {
+  beforeEach(() => {
+    mockedApiRequest.mockReset();
+  });
+
+  it('submits symptoms and shows the recommended Persian specialty', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return { content: [], totalElements: 0, totalPages: 0, page: 0, size: 20 } as never;
+      }
+      if (url === '/assessments' && options?.method === 'POST') {
+        return assessment() as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'از دیشب سرم درد می‌کند و سرگیجه دارم' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'دریافت پیشنهاد تخصص' }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('suggested-specialty').textContent).toContain(
+        'تخصص پیشنهادی: مغز و اعصاب'
+      )
+    );
+    expect(mockedApiRequest).toHaveBeenCalledWith('/assessments', {
+      method: 'POST',
+      body: { text: 'از دیشب سرم درد می‌کند و سرگیجه دارم' }
+    });
+  });
+
+  it('shows a clear message instead of inventing a specialty for insufficient symptoms', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return { content: [], totalElements: 0, totalPages: 0, page: 0, size: 20 } as never;
+      }
+      if (url === '/assessments' && options?.method === 'POST') {
+        return assessment({
+          text: 'حالم خوب نیست',
+          suggestedSpecialty: null,
+          nextStepSuggestion: 'NONE'
+        }) as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'حالم خوب نیست' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'دریافت پیشنهاد تخصص' }));
+
+    await waitFor(() => expect(screen.getByTestId('no-specialty-message')).toBeTruthy());
+    expect(screen.queryByTestId('suggested-specialty')).toBeNull();
+  });
+
+  it('retrieves and displays the persisted specialty from assessment history', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url.startsWith('/assessments?')) {
+        return {
+          content: [assessment()],
+          totalElements: 1,
+          totalPages: 1,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      if (url === '/assessments/77') {
+        return assessment() as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('مغز و اعصاب')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'جزئیات' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('selected-specialty').textContent).toContain('تخصص: مغز و اعصاب')
+    );
+  });
+
+  it('opens doctor discovery filtered by the recommended specialty', async () => {
+    const onNavigate = vi.fn();
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return { content: [], totalElements: 0, totalPages: 0, page: 0, size: 20 } as never;
+      }
+      if (url === '/assessments' && options?.method === 'POST') {
+        return assessment() as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={onNavigate} />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'سردرد و سرگیجه' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'دریافت پیشنهاد تخصص' }));
+    await waitFor(() => expect(screen.getByTestId('suggested-specialty')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'جستجو و رزرو نوبت پزشک' }));
+    expect(onNavigate).toHaveBeenCalledWith('doctors-list', { specialtyId: 4 });
+  });
+
+  it('shows an error state when the analysis request fails', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return { content: [], totalElements: 0, totalPages: 0, page: 0, size: 20 } as never;
+      }
+      if (url === '/assessments' && options?.method === 'POST') {
+        throw new Error('');
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'سردرد' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'دریافت پیشنهاد تخصص' }));
+
+    await waitFor(() => expect(screen.getByText('خطا در تحلیل علائم.')).toBeTruthy());
+  });
+});

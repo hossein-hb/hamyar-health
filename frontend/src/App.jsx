@@ -180,6 +180,16 @@ const resolveRoute = (pathname, search = '', state = null) => {
       });
       return { screen: 'admin-tickets', params };
     }
+    if (exact[0] === 'doctors-list') {
+      const params = {};
+      const query = new URLSearchParams(search || '');
+      const raw = query.get('specialtyId');
+      const specialtyId = Number(raw);
+      if (raw !== null && Number.isSafeInteger(specialtyId) && specialtyId > 0) {
+        params.specialtyId = specialtyId;
+      }
+      return { screen: 'doctors-list', params };
+    }
     if (exact[0] === 'wallet') {
       const params = {};
       const query = new URLSearchParams(search || '');
@@ -257,6 +267,14 @@ const buildPath = (screenId, params = {}) => {
     });
     const qs = query.toString();
     return `/tickets/new${qs ? `?${qs}` : ''}`;
+  }
+  if (screenId === 'doctors-list') {
+    const query = new URLSearchParams();
+    if (params.specialtyId !== undefined && params.specialtyId !== null && params.specialtyId !== '') {
+      query.set('specialtyId', String(params.specialtyId));
+    }
+    const qs = query.toString();
+    return `/doctors${qs ? `?${qs}` : ''}`;
   }
   if (screenId === 'appointment-detail') {
     return params.id !== undefined && params.id !== null
@@ -537,7 +555,14 @@ export default function App() {
       case 'doctors-list':
       case 'appointment-booking':
       case 'appointment-summary':
-        return <DoctorBookingPage onNavigate={navigate} />;
+        return (
+          <DoctorBookingPage
+            initialSpecialtyId={
+              routeParams.specialtyId ? Number(routeParams.specialtyId) : undefined
+            }
+            onNavigate={navigate}
+          />
+        );
       case 'appointment-detail':
         return currentUser?.role === 'PATIENT' || currentUser?.role === 'DOCTOR' ? (
           <AppointmentDetailPage

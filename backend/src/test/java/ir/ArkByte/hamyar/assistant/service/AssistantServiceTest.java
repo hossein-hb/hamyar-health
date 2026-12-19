@@ -40,6 +40,7 @@ import ir.ArkByte.hamyar.common.exception.IntegrationUnavailableException;
 import ir.ArkByte.hamyar.common.integration.GeminiClient;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
+import ir.ArkByte.hamyar.doctor.service.SpecialtyResolver;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -80,7 +81,7 @@ class AssistantServiceTest {
         lenient().when(specialtyRepository.findByNameIgnoreCase("Neurology"))
                 .thenReturn(java.util.Optional.of(neurology));
         service = new AssistantService(interpreter, proposalService, specialtyRepository,
-                new RuleBasedSymptomAnalyzer(), CLOCK);
+                new SpecialtyResolver(specialtyRepository), new RuleBasedSymptomAnalyzer(), CLOCK);
     }
 
     private static AssistantChatRequest request(TurnRequest... turns) {

@@ -17,8 +17,11 @@ import { ErrorState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
 
 interface AssessmentPageProps {
-  onNavigate: (screenId: string) => void;
+  onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
 }
+
+const NO_SPECIALTY_MESSAGE =
+  'تخصص مشخصی از علائم شما تشخیص داده نشد. لطفاً علائم را کامل‌تر توضیح دهید یا با پزشک عمومی مشورت کنید.';
 
 const NEXT_STEP_LABEL: Record<string, string> = {
   BOOK_APPOINTMENT: 'برای دریافت نوبت، یک پزشک انتخاب کنید.',
@@ -137,10 +140,21 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
           {assessment.emergencyMessage && (
             <Alert severity="error">{assessment.emergencyMessage}</Alert>
           )}
-          {assessment.suggestedSpecialty?.name && (
-            <Typography variant="subtitle1" color="primary.main" sx={{ fontWeight: 700 }}>
+          {assessment.suggestedSpecialty?.name ? (
+            <Typography
+              variant="subtitle1"
+              color="primary.main"
+              sx={{ fontWeight: 700 }}
+              data-testid="suggested-specialty"
+            >
               تخصص پیشنهادی: {assessment.suggestedSpecialty.name}
             </Typography>
+          ) : (
+            !assessment.isEmergency && (
+              <Alert severity="warning" data-testid="no-specialty-message">
+                {NO_SPECIALTY_MESSAGE}
+              </Alert>
+            )
           )}
           {assessment.text && (
             <Typography variant="body2" color="text.secondary">{assessment.text}</Typography>
@@ -152,7 +166,17 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
             <Alert severity="info">{assessment.disclaimer}</Alert>
           )}
           <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1 }}>
-            <Button variant="contained" onClick={() => onNavigate('doctors-list')}>
+            <Button
+              variant="contained"
+              onClick={() =>
+                onNavigate(
+                  'doctors-list',
+                  assessment.suggestedSpecialty?.specialtyId
+                    ? { specialtyId: assessment.suggestedSpecialty.specialtyId }
+                    : {}
+                )
+              }
+            >
               جستجو و رزرو نوبت پزشک
             </Button>
             <Button variant="outlined" onClick={() => onNavigate('assistant')}>
@@ -218,9 +242,13 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
                     جزئیات ارزیابی {selected.id}
                   </Typography>
                   <Typography variant="body2" sx={{ my: 0.5 }}>{selected.text}</Typography>
-                  {selected.suggestedSpecialty?.name && (
-                    <Typography variant="body2" color="primary.main">
+                  {selected.suggestedSpecialty?.name ? (
+                    <Typography variant="body2" color="primary.main" data-testid="selected-specialty">
                       تخصص: {selected.suggestedSpecialty.name}
+                    </Typography>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary" data-testid="selected-no-specialty">
+                      تخصص مشخص نشد.
                     </Typography>
                   )}
                   <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1 }}>
@@ -253,7 +281,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
               {history.map((a) => (
                 <Box key={a.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
                   <Typography variant="subtitle2">
-                    {a.suggestedSpecialty?.name || 'بدون تخصص'}
+                    {a.suggestedSpecialty?.name || 'تخصص مشخص نشد'}
                     {a.isEmergency ? ' — احتمالا اورژانسی' : ''}
                   </Typography>
                   <Typography variant="body2">{a.text}</Typography>

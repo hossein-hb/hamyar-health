@@ -10,8 +10,11 @@ interface MySchedulePageProps {
   onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
 }
 
+const localDateString = (value: Date = new Date()): string =>
+  `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+
 export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateString());
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -29,6 +32,11 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
     } catch (err: unknown) { setError(extractErrorMessage(err, 'خطا در دریافت برنامه روزانه.')); }
     finally { setLoading(false); }
   }, [date]);
+
+  useEffect(() => {
+    void fetchAppointments();
+  }, [fetchAppointments]);
+
   const handleReschedule = async (id: number) => {
     const newSlotId = window.prompt('شناسه اسلات جدید را وارد کنید:');
     if (!newSlotId) return;

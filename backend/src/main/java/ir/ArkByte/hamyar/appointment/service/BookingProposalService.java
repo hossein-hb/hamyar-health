@@ -47,6 +47,7 @@ import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
+import ir.ArkByte.hamyar.doctor.service.SpecialtyResolver;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
@@ -71,6 +72,7 @@ public class BookingProposalService {
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
     private final SpecialtyRepository specialtyRepository;
+    private final SpecialtyResolver specialtyResolver;
     private final UserRepository userRepository;
     private final AppointmentMapper appointmentMapper;
     private final AppointmentService appointmentService;
@@ -84,6 +86,7 @@ public class BookingProposalService {
                                   AvailabilitySlotRepository slotRepository,
                                   DoctorRepository doctorRepository,
                                   SpecialtyRepository specialtyRepository,
+                                  SpecialtyResolver specialtyResolver,
                                   UserRepository userRepository,
                                   AppointmentMapper appointmentMapper,
                                   AppointmentService appointmentService,
@@ -95,6 +98,7 @@ public class BookingProposalService {
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.specialtyRepository = specialtyRepository;
+        this.specialtyResolver = specialtyResolver;
         this.userRepository = userRepository;
         this.appointmentMapper = appointmentMapper;
         this.appointmentService = appointmentService;
@@ -511,10 +515,7 @@ public class BookingProposalService {
     }
 
     private Specialty specialtyNamed(String name) {
-        if (name == null) {
-            return null;
-        }
-        return specialtyRepository.findByNameIgnoreCase(name).orElse(null);
+        return specialtyResolver.resolve(name).orElse(null);
     }
 
     /** One real booking option read from the database (the booking assistant). */
