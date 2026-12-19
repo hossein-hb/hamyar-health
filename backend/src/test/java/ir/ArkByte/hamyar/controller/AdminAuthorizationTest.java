@@ -3,6 +3,7 @@ package ir.ArkByte.hamyar.controller;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -66,6 +67,32 @@ class AdminAuthorizationTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.code").value("AUTH-011"));
 
         verify(adminService, never()).verify(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("ROLE_PATIENT and ROLE_DOCTOR cannot read or moderate reviews")
+    void nonAdminCannotModerateReviews() throws Exception {
+        for (RoleName role : new RoleName[] {RoleName.PATIENT, RoleName.DOCTOR}) {
+            mockMvc.perform(get("/admin/reviews").with(as(role)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AUTH-011"));
+            mockMvc.perform(get("/admin/reviews/9").with(as(role)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AUTH-011"));
+            mockMvc.perform(patch("/admin/reviews/9/approve").with(as(role)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AUTH-011"));
+            mockMvc.perform(patch("/admin/reviews/9/reject").with(as(role)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AUTH-011"));
+        }
+
+        verify(adminService, never()).reviews(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        verify(adminService, never()).approveReview(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+        verify(adminService, never()).rejectReview(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
     }
 

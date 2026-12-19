@@ -12,6 +12,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminReviewSummaryResponse;
 import ir.ArkByte.hamyar.admin.mapper.AdminMapper;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
@@ -44,7 +45,7 @@ class AdminMapperTest {
     }
 
     @Test
-    void reviewSummaryUsesIdsOnly() {
+    void reviewSummaryCarriesDoctorAuthorAndModerationDetails() {
         User patient = TestFixtures.user(42L, RoleName.PATIENT);
         AvailabilitySlot slot = TestFixtures.slot(345L, doctor);
         Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, null);
@@ -55,11 +56,35 @@ class AdminMapperTest {
         assertEquals(7L, response.id());
         assertEquals(501L, response.appointmentId());
         assertEquals(12L, response.doctorId());
+        assertEquals("کاربر 12", response.doctorName());
         assertEquals(42L, response.patientId());
+        assertEquals("کاربر 42", response.patientName());
         assertEquals(5, response.rating());
-        assertFalse(response.isApproved());
+        assertEquals(ReviewModerationStatus.PENDING, response.moderationStatus());
         assertNotNull(response.comment());
+        assertNull(response.moderatedAt());
+        assertNull(response.moderatorId());
+        assertNull(response.moderatorName());
         TestFixtures.assertNoForbiddenComponents(response);
+    }
+
+    @Test
+    void approvedReviewCarriesModeratorAndTimestamp() {
+        User patient = TestFixtures.user(42L, RoleName.PATIENT);
+        User admin = TestFixtures.user(1L, RoleName.ADMIN);
+        AvailabilitySlot slot = TestFixtures.slot(345L, doctor);
+        Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, null);
+        DoctorReview review = TestFixtures.review(7L, doctor, patient, appointment);
+        review.setModerationStatus(ReviewModerationStatus.APPROVED);
+        review.setApprovedBy(admin);
+        review.setModeratedAt(TestFixtures.NOW);
+
+        AdminReviewSummaryResponse response = mapper.toReviewSummary(review);
+
+        assertEquals(ReviewModerationStatus.APPROVED, response.moderationStatus());
+        assertEquals(TestFixtures.NOW, response.moderatedAt());
+        assertEquals(1L, response.moderatorId());
+        assertEquals("کاربر 1", response.moderatorName());
     }
 
     @Test

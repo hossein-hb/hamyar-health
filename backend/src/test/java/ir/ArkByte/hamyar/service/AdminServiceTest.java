@@ -23,6 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 import ir.ArkByte.hamyar.admin.api.dto.AdminDoctorSummaryResponse;
 import ir.ArkByte.hamyar.admin.api.dto.AdminRejectDoctorRequest;
@@ -30,6 +34,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminReviewSummaryResponse;
 import ir.ArkByte.hamyar.admin.mapper.AdminMapper;
 import ir.ArkByte.hamyar.admin.service.AdminService;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
@@ -159,21 +164,88 @@ class AdminServiceTest {
         verify(accessTokenStore, never()).revokeAllForUser(any());
     }
 
-    @Test
-    @DisplayName("approving a review publishes it with the approving admin")
-    void reviewApprovalPublishes() {
-        User admin = TestFixtures.user(1L, RoleName.ADMIN);
+    private DoctorReview pendingReviewWithAdmin(User admin) {
         User patient = TestFixtures.user(10L, RoleName.PATIENT);
         DoctorReview review = TestFixtures.review(9L, doctor, patient,
                 TestFixtures.appointment(501L, patient, doctor, TestFixtures.slot(5L, doctor), null));
         when(reviewRepository.findById(9L)).thenReturn(Optional.of(review));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
-        when(reviewRepository.save(any(DoctorReview.class))).thenAnswer(call -> call.getArgument(0));
+        lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        lenient().when(reviewRepository.save(any(DoctorReview.class)))
+                .thenAnswer(call -> call.getArgument(0));
+        return review;
+    }
+
+    @Test
+    @DisplayName("approving a review publishes it with the approving admin")
+    void reviewApprovalPublishes() {
+        User admin = TestFixtures.user(1L, RoleName.ADMIN);
+        DoctorReview review = pendingReviewWithAdmin(admin);
 
         AdminReviewSummaryResponse response = adminService.approveReview(1L, 9L);
 
-        assertTrue(response.isApproved());
+        assertEquals(ReviewModerationStatus.APPROVED, response.moderationStatus());
+        assertEquals(TestFixtures.NOW, response.moderatedAt());
+        assertEquals(1L, response.moderatorId());
+        assertEquals(ReviewModerationStatus.APPROVED, review.getModerationStatus());
         assertNotNull(review.getApprovedBy());
         assertEquals(1L, review.getApprovedBy().getId().longValue());
+    }
+
+    @Test
+    @DisplayName("rejecting a review stores REJECTED with the moderator and timestamp")
+    void reviewRejectionPersists() {
+        User admin = TestFixtures.user(1L, RoleName.ADMIN);
+        DoctorReview review = pendingReviewWithAdmin(admin);
+
+        AdminReviewSummaryResponse response = adminService.rejectReview(1L, 9L);
+
+        assertEquals(ReviewModerationStatus.REJECTED, response.moderationStatus());
+        assertEquals(ReviewModerationStatus.REJECTED, review.getModerationStatus());
+        assertEquals(TestFixtures.NOW, review.getModeratedAt());
+        assertEquals(1L, review.getApprovedBy().getId().longValue());
+    }
+
+    @Test
+    @DisplayName("an already moderated review cannot be moderated again")
+    void alreadyModeratedReviewIsRejectedWithConflict() {
+        User admin = TestFixtures.user(1L, RoleName.ADMIN);
+        DoctorReview review = pendingReviewWithAdmin(admin);
+        review.setModerationStatus(ReviewModerationStatus.APPROVED);
+
+        assertThrows(ConflictException.class, () -> adminService.approveReview(1L, 9L));
+        assertThrows(ConflictException.class, () -> adminService.rejectReview(1L, 9L));
+    }
+
+    @Test
+    @DisplayName("the admin list passes the requested moderation status to the repository")
+    void reviewListFiltersByStatus() {
+        when(reviewRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(Page.empty());
+
+        var response = adminService.reviews(ReviewModerationStatus.PENDING, null,
+                PageRequest.of(0, 20));
+
+        assertEquals(0, response.content().size());
+        verify(reviewRepository).findAll(any(Specification.class), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("review details include author, doctor and moderation state")
+    void reviewDetailIsMapped() {
+        User patient = TestFixtures.user(10L, RoleName.PATIENT);
+        DoctorReview review = TestFixtures.review(9L, doctor, patient,
+                TestFixtures.appointment(501L, patient, doctor, TestFixtures.slot(5L, doctor), null));
+        review.setModerationStatus(ReviewModerationStatus.REJECTED);
+        review.setApprovedBy(TestFixtures.user(1L, RoleName.ADMIN));
+        review.setModeratedAt(TestFixtures.NOW);
+        when(reviewRepository.findDetailedById(9L)).thenReturn(Optional.of(review));
+
+        AdminReviewSummaryResponse response = adminService.review(9L);
+
+        assertEquals("کاربر 20", response.doctorName());
+        assertEquals("کاربر 10", response.patientName());
+        assertEquals(ReviewModerationStatus.REJECTED, response.moderationStatus());
+        assertEquals(TestFixtures.NOW, response.moderatedAt());
+        assertEquals("کاربر 1", response.moderatorName());
     }
 }

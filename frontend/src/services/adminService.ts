@@ -1,15 +1,22 @@
 import { apiRequest } from './apiClient';
 import type { DoctorProfile, PageResponse, Specialty } from './appointmentService';
 
+export type ReviewModerationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
 export interface AdminReviewItem {
   id: number;
   appointmentId: number;
   doctorId: number;
-  patientName?: string;
+  doctorName?: string | null;
+  patientId: number;
+  patientName?: string | null;
   rating: number;
   comment?: string | null;
-  approved: boolean;
+  moderationStatus: ReviewModerationStatus;
   createdAt: string;
+  moderatedAt?: string | null;
+  moderatorId?: number | null;
+  moderatorName?: string | null;
 }
 
 export const adminService = {
@@ -37,17 +44,24 @@ export const adminService = {
       body: payload
     }),
 
-  listReviews: (params: { approved?: boolean; page?: number; size?: number } = {}) => {
+  listReviews: (
+    params: { status?: ReviewModerationStatus; page?: number; size?: number } = {}
+  ) => {
     const query = new URLSearchParams();
-    if (params.approved !== undefined) query.set('approved', String(params.approved));
+    if (params.status) query.set('status', params.status);
     if (params.page !== undefined) query.set('page', String(params.page));
     if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();
     return apiRequest<PageResponse<AdminReviewItem>>(`/admin/reviews${qs ? `?${qs}` : ''}`);
   },
 
+  getReview: (id: number) => apiRequest<AdminReviewItem>(`/admin/reviews/${id}`),
+
   approveReview: (id: number) =>
     apiRequest<AdminReviewItem>(`/admin/reviews/${id}/approve`, { method: 'PATCH' }),
+
+  rejectReview: (id: number) =>
+    apiRequest<AdminReviewItem>(`/admin/reviews/${id}/reject`, { method: 'PATCH' }),
 
   createSpecialty: (payload: { name: string; slug: string }) =>
     apiRequest<Specialty>('/admin/specialties', {

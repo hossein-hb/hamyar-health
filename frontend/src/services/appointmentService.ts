@@ -21,6 +21,7 @@ export interface DoctorReview {
   id: number;
   rating: number;
   comment?: string | null;
+  moderationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   createdAt: string;
 }
 

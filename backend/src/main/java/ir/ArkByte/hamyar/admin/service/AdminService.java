@@ -22,6 +22,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AssessmentScenarioResponse;
 import ir.ArkByte.hamyar.admin.mapper.AdminMapper;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewSpecifications;
 import ir.ArkByte.hamyar.audit.service.AuditService;
@@ -198,29 +199,52 @@ public class AdminService {
         return doctorMapper.toSpecialty(specialtyRepository.save(specialty));
     }
 
-    /** Sprint 3: GET /admin/reviews - moderation queue. */
-    public PageResponse<AdminReviewSummaryResponse> reviews(Boolean isApproved, Pageable pageable) {
+    /** Sprint 3: GET /admin/reviews - moderation queue, optionally filtered by status. */
+    public PageResponse<AdminReviewSummaryResponse> reviews(ReviewModerationStatus status,
+                                                            Boolean isApproved,
+                                                            Pageable pageable) {
+        ReviewModerationStatus filter = status;
+        if (filter == null && isApproved != null) {
+            filter = isApproved ? ReviewModerationStatus.APPROVED
+                    : ReviewModerationStatus.PENDING;
+        }
         Page<DoctorReview> page = reviewRepository.findAll(
-                DoctorReviewSpecifications.withApproval(isApproved), pageable);
+                DoctorReviewSpecifications.withStatus(filter), pageable);
         return PageMapper.toPageResponse(page, adminMapper::toReviewSummary);
     }
 
-    /**
-     * Sprint 3: PATCH /admin/reviews/{id}/approve - approving publishes the review; there is
-     * intentionally no reject state (an unapproved review simply stays unapproved).
-     */
+    /** All details of one review, whatever its moderation status. */
+    public AdminReviewSummaryResponse review(Long reviewId) {
+        DoctorReview review = reviewRepository.findDetailedById(reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("نظر یافت نشد"));
+        return adminMapper.toReviewSummary(review);
+    }
+
+    /** PATCH /admin/reviews/{id}/approve - approving publishes the review. */
     @Transactional
     public AdminReviewSummaryResponse approveReview(Long adminId, Long reviewId) {
+        return moderateReview(adminId, reviewId, ReviewModerationStatus.APPROVED);
+    }
+
+    /** PATCH /admin/reviews/{id}/reject - rejects a pending review; it stays private. */
+    @Transactional
+    public AdminReviewSummaryResponse rejectReview(Long adminId, Long reviewId) {
+        return moderateReview(adminId, reviewId, ReviewModerationStatus.REJECTED);
+    }
+
+    private AdminReviewSummaryResponse moderateReview(Long adminId, Long reviewId,
+                                                      ReviewModerationStatus target) {
         DoctorReview review = reviewRepository.findById(reviewId)
                 .orElseThrow(() -> new ResourceNotFoundException("نظر یافت نشد"));
-        if (review.isApproved()) {
-            throw ConflictException.invalidState("این نظر قبلاً تایید شده است");
+        if (review.getModerationStatus() != ReviewModerationStatus.PENDING) {
+            throw ConflictException.invalidState("این نظر قبلاً بررسی شده است");
         }
         User admin = userRepository.findById(adminId)
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
         auditService.recordActor(adminId);
-        review.setApproved(true);
+        review.setModerationStatus(target);
         review.setApprovedBy(admin);
+        review.setModeratedAt(clock.instant());
         return adminMapper.toReviewSummary(reviewRepository.save(review));
     }
 

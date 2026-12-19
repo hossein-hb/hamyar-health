@@ -309,6 +309,7 @@ public class AppointmentMapper {
                 review.getId(),
                 review.getRating(),
                 review.getComment(),
+                review.getModerationStatus(),
                 review.getCreatedAt());
     }
 

@@ -7,6 +7,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminReviewSummaryResponse;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
+import ir.ArkByte.hamyar.user.domain.User;
 
 /**
  * Stateless mappings of the admin verification and moderation queues.
@@ -39,16 +40,22 @@ public class AdminMapper {
                 doctor.getCreatedAt());
     }
 
-    /** Review row of the moderation queue; no patient identity beyond the id. */
+    /** Review row of the moderation queue with doctor, author and moderator details. */
     public AdminReviewSummaryResponse toReviewSummary(DoctorReview review) {
+        User moderator = review.getApprovedBy();
         return new AdminReviewSummaryResponse(
                 review.getId(),
                 review.getAppointment().getId(),
                 review.getDoctor().getId(),
+                review.getDoctor().getUser().getFullName(),
                 review.getPatient().getId(),
+                review.getPatient().getFullName(),
                 review.getRating() == null ? null : review.getRating().intValue(),
                 review.getComment(),
-                review.isApproved(),
-                review.getCreatedAt());
+                review.getModerationStatus(),
+                review.getCreatedAt(),
+                review.getModeratedAt(),
+                moderator == null ? null : moderator.getId(),
+                moderator == null ? null : moderator.getFullName());
     }
 }

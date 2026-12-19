@@ -20,6 +20,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.ReviewResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
@@ -79,6 +80,7 @@ class ReviewServiceTest {
                 new CreateReviewRequest(5, "خیلی خوب بود"));
 
         assertEquals(Short.valueOf((short) 5), response.rating());
+        assertEquals(ReviewModerationStatus.PENDING, response.moderationStatus());
     }
 
     @Test

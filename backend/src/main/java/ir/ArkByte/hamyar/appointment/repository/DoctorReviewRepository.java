@@ -25,8 +25,13 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
 
     /** API 3.7.7: the moderation queue, built from {@code DoctorReviewSpecifications}. */
     @Override
-    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user"})
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "approvedBy"})
     Page<DoctorReview> findAll(Specification<DoctorReview> spec, Pageable pageable);
+
+    /** API 3.7.9: complete details of one review for the moderation console. */
+    @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user", "approvedBy"})
+    @Query("select r from DoctorReview r where r.id = :id")
+    Optional<DoctorReview> findDetailedById(@Param("id") Long id);
 
     /** API 4.3.3: public reviews of a doctor, approved only; newest first via the pageable sort. */
     @EntityGraph(attributePaths = {"patient", "doctor", "doctor.user"})
@@ -34,7 +39,7 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
             select r
               from DoctorReview r
              where r.doctor.id = :doctorId
-               and r.isApproved = true
+               and r.moderationStatus = ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus.APPROVED
             """)
     Page<DoctorReview> findApprovedByDoctor(@Param("doctorId") Long doctorId, Pageable pageable);
 
@@ -53,7 +58,7 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
             select coalesce(avg(r.rating), 0) as average, count(r) as reviewCount
               from DoctorReview r
              where r.doctor.id = :doctorId
-               and r.isApproved = true
+               and r.moderationStatus = ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus.APPROVED
             """)
     RatingSummary summarizeApproved(@Param("doctorId") Long doctorId);
 
@@ -62,7 +67,7 @@ public interface DoctorReviewRepository extends JpaRepository<DoctorReview, Long
             select r.doctor.id as doctorId, avg(r.rating) as average, count(r) as reviewCount
               from DoctorReview r
              where r.doctor.id in :doctorIds
-               and r.isApproved = true
+               and r.moderationStatus = ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus.APPROVED
              group by r.doctor.id
             """)
     List<RatingSummaryByDoctor> summarizeApprovedForDoctors(

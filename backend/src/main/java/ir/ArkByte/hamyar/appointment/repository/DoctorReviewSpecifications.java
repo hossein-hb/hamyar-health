@@ -3,6 +3,7 @@ package ir.ArkByte.hamyar.appointment.repository;
 import org.springframework.data.jpa.domain.Specification;
 
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 
 /**
  * Predicate of the review moderation queue (API 3.7.7).
@@ -16,10 +17,10 @@ public final class DoctorReviewSpecifications {
     private DoctorReviewSpecifications() {
     }
 
-    /** Reviews of both approval states, or only the requested one. */
-    public static Specification<DoctorReview> withApproval(Boolean isApproved) {
-        return (root, query, cb) -> isApproved == null
+    /** Reviews of every moderation status, or only the requested one. */
+    public static Specification<DoctorReview> withStatus(ReviewModerationStatus status) {
+        return (root, query, cb) -> status == null
                 ? cb.conjunction()
-                : cb.equal(root.get("isApproved"), isApproved);
+                : cb.equal(root.get("moderationStatus"), status);
     }
 }

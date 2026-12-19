@@ -9,6 +9,8 @@ import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -63,12 +65,16 @@ public class DoctorReview {
     @Column(name = "comment", columnDefinition = "text")
     private String comment;
 
-    @Column(name = "is_approved", nullable = false)
-    private boolean isApproved = false;               // DB default FALSE
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_status", nullable = false, length = 20)
+    private ReviewModerationStatus moderationStatus = ReviewModerationStatus.PENDING;
 
     @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE RESTRICT
     @JoinColumn(name = "approved_by")
     private User approvedBy;
+
+    @Column(name = "moderated_at")
+    private Instant moderatedAt;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -106,7 +112,7 @@ public class DoctorReview {
 
     @Override
     public String toString() {
-        return "DoctorReview{id=" + id + ", rating=" + rating + ", isApproved=" + isApproved + "}";
+        return "DoctorReview{id=" + id + ", rating=" + rating + ", moderationStatus=" + moderationStatus + "}";
     }
 
 

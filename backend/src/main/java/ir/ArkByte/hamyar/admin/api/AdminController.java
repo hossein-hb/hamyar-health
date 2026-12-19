@@ -26,6 +26,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminSpecialtyRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AssessmentScenarioResponse;
 import ir.ArkByte.hamyar.admin.service.AdminService;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
@@ -186,27 +187,48 @@ public class AdminController {
     /** 3.7.7 (S3) - the review moderation queue. */
     @Operation(operationId = "listReviewsForAdmin", summary = "List reviews for moderation",
             description = """
-                    The moderation queue, newest first, with the appointment, doctor and patient
-                    ids. Filter by `isApproved` to see what is still waiting (`false`) or what is
-                    already public (`true`).
+                    The moderation queue, newest first, with the appointment, doctor, author and
+                    moderator details. Filter by `status` (`PENDING`, `APPROVED`, `REJECTED`);
+                    omit it to see all reviews. The legacy `isApproved` flag is also accepted.
 
                     Requires `ROLE_ADMIN`.
                     """)
     @ApiResponses(@ApiResponse(responseCode = "200", description = "One page of reviews."))
     @GetMapping("/reviews")
     public PageResponse<AdminReviewSummaryResponse> reviews(
+            @RequestParam(required = false) ReviewModerationStatus status,
             @RequestParam(required = false) Boolean isApproved,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
             Pageable pageable) {
-        return adminService.reviews(isApproved, pageable);
+        return adminService.reviews(status, isApproved, pageable);
     }
 
-    /** 3.7.8 (S3) - approve a review; there is no reject state. */
+    /** 3.7.9 (S3) - complete details of one review. */
+    @Operation(operationId = "getReviewForAdmin", summary = "Read one review for moderation",
+            description = """
+                    All details of one review: text, rating, doctor, author, submission date,
+                    moderation status, moderation timestamp and moderator. Available for PENDING,
+                    APPROVED and REJECTED reviews.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The review details."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the review does not "
+                    + "exist.")
+    })
+    @GetMapping("/reviews/{id}")
+    public AdminReviewSummaryResponse review(
+            @Parameter(description = "Review id.", example = "88") @PathVariable Long id) {
+        return adminService.review(id);
+    }
+
+    /** 3.7.8 (S3) - approve a pending review. */
     @Operation(operationId = "approveReview", summary = "Approve a review",
             description = """
-                    Makes a review public: it then appears in `GET /doctors/{id}/reviews` and counts
-                    towards the doctor's rating. There is deliberately no reject state; a review
-                    that is not approved simply stays invisible.
+                    Makes a pending review public: it then appears in
+                    `GET /doctors/{id}/reviews` and counts towards the doctor's rating. A review
+                    that is already approved or rejected cannot be moderated again.
 
                     Requires `ROLE_ADMIN`.
                     """)
@@ -215,13 +237,36 @@ public class AdminController {
             @ApiResponse(responseCode = "404", description = "`RES-001` the review does not "
                     + "exist."),
             @ApiResponse(responseCode = "409", description = "`BIZ-004` the review is already "
-                    + "approved.")
+                    + "moderated.")
     })
     @PatchMapping("/reviews/{id}/approve")
     public AdminReviewSummaryResponse approveReview(
             @AuthenticationPrincipal HamyarPrincipal principal,
             @Parameter(description = "Review id.", example = "88") @PathVariable Long id) {
         return adminService.approveReview(principal.id(), id);
+    }
+
+    /** 3.7.10 (S3) - reject a pending review. */
+    @Operation(operationId = "rejectReview", summary = "Reject a review",
+            description = """
+                    Marks a pending review as rejected. A rejected review stays invisible on the
+                    doctor's public page and in the rating average. A review that is already
+                    moderated cannot be changed.
+
+                    Requires `ROLE_ADMIN`.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The rejected review."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` the review does not "
+                    + "exist."),
+            @ApiResponse(responseCode = "409", description = "`BIZ-004` the review is already "
+                    + "moderated.")
+    })
+    @PatchMapping("/reviews/{id}/reject")
+    public AdminReviewSummaryResponse rejectReview(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @Parameter(description = "Review id.", example = "88") @PathVariable Long id) {
+        return adminService.rejectReview(principal.id(), id);
     }
 
     /** 4.2.1 (S4) - the static KPI-6 assessment scenario set. */

@@ -71,6 +71,7 @@ public class ReviewService {
                 .orElseThrow(() -> new ResourceNotFoundException("کاربر یافت نشد"));
         DoctorReview review = appointmentMapper.toNewReview(request, appointment.getDoctor(), patient,
                 appointment);
+        review.setModerationStatus(ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus.PENDING);
         auditService.recordActor(userId);
         return appointmentMapper.toReviewResponse(reviewRepository.save(review));
     }

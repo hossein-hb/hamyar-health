@@ -33,6 +33,7 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.BookingProposal;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
+import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
@@ -343,12 +344,13 @@ class AppointmentMapperTest {
         assertSame(appointment, review.getAppointment());
         assertEquals((short) 5, review.getRating());
         assertEquals("خیلی خوب بود", review.getComment());
-        assertFalse(review.isApproved());
+        assertEquals(ReviewModerationStatus.PENDING, review.getModerationStatus());
 
         TestFixtures.setField(review, "id", 1L);
         ReviewResponse response = mapper.toReviewResponse(review);
         assertEquals(1L, response.id());
         assertEquals((short) 5, response.rating());
+        assertEquals(ReviewModerationStatus.PENDING, response.moderationStatus());
         assertNotNull(response.comment());
         TestFixtures.assertNoForbiddenComponents(response);
     }

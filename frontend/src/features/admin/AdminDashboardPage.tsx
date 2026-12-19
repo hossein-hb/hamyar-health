@@ -10,6 +10,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   Stack,
   Tab,
   Tabs,
@@ -21,22 +22,57 @@ import {
   Cancel as RejectIcon,
   Add as AddIcon
 } from '@mui/icons-material';
-import { adminService, AdminReviewItem } from '../../services/adminService';
+import {
+  adminService,
+  AdminReviewItem,
+  ReviewModerationStatus
+} from '../../services/adminService';
 import { appointmentService, DoctorProfile, Specialty } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
+import { formatDateTime } from '../tickets/ticketLabels';
+
+type ReviewStatusFilter = 'ALL' | ReviewModerationStatus;
+
+const REVIEW_STATUS_LABELS: Record<ReviewModerationStatus, string> = {
+  PENDING: 'در انتظار بررسی',
+  APPROVED: 'تأیید شده',
+  REJECTED: 'رد شده'
+};
+
+const REVIEW_STATUS_COLORS: Record<
+  ReviewModerationStatus,
+  'warning' | 'success' | 'error'
+> = {
+  PENDING: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'error'
+};
+
+const REVIEW_STATUS_FILTERS: Array<{ value: ReviewStatusFilter; label: string }> = [
+  { value: 'ALL', label: 'همه' },
+  { value: 'PENDING', label: REVIEW_STATUS_LABELS.PENDING },
+  { value: 'APPROVED', label: REVIEW_STATUS_LABELS.APPROVED },
+  { value: 'REJECTED', label: REVIEW_STATUS_LABELS.REJECTED }
+];
+
+function reviewStatusLabel(status: ReviewModerationStatus): string {
+  return REVIEW_STATUS_LABELS[status] ?? String(status);
+}
 
 export default function AdminDashboardPage() {
   const [tab, setTab] = useState<'DOCTORS' | 'REVIEWS' | 'SPECIALTIES'>('DOCTORS');
   const [doctorStatus, setDoctorStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
+  const [reviewStatus, setReviewStatus] = useState<ReviewStatusFilter>('PENDING');
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
   const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
+  const [selectedReview, setSelectedReview] = useState<AdminReviewItem | null>(null);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Reject dialog
+  // Reject doctor dialog
   const [rejectDoctorId, setRejectDoctorId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -53,7 +89,10 @@ export default function AdminDashboardPage() {
         const res = await adminService.listDoctors({ status: doctorStatus, size: 50 });
         setDoctors(res?.content || []);
       } else if (tab === 'REVIEWS') {
-        const res = await adminService.listReviews({ approved: false, size: 50 });
+        const res = await adminService.listReviews({
+          status: reviewStatus === 'ALL' ? undefined : reviewStatus,
+          size: 50
+        });
         setReviews(res?.content || []);
       } else {
         const res = await appointmentService.getSpecialties();
@@ -64,7 +103,7 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, doctorStatus]);
+  }, [tab, doctorStatus, reviewStatus]);
 
   useEffect(() => {
     loadData();
@@ -104,18 +143,55 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const applyReviewUpdate = (updated: AdminReviewItem) => {
+    setReviews((prev) => {
+      if (reviewStatus === 'PENDING' && updated.moderationStatus !== 'PENDING') {
+        return prev.filter((item) => item.id !== updated.id);
+      }
+      return prev.map((item) => (item.id === updated.id ? updated : item));
+    });
+    setSelectedReview((prev) => (prev && prev.id === updated.id ? updated : prev));
+  };
+
   const handleApproveReview = async (id: number) => {
     setSubmitting(true);
     setError('');
     setSuccessMsg('');
     try {
-      await adminService.approveReview(id);
+      const updated = await adminService.approveReview(id);
+      applyReviewUpdate(updated);
       setSuccessMsg('نظر بیمار تأیید و منتشر شد.');
-      loadData();
+      await loadData();
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در تأیید نظر.'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRejectReview = async (id: number) => {
+    setSubmitting(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const updated = await adminService.rejectReview(id);
+      applyReviewUpdate(updated);
+      setSuccessMsg('نظر بیمار رد شد.');
+      await loadData();
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در رد نظر.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenReview = async (id: number) => {
+    setError('');
+    try {
+      const detail = await adminService.getReview(id);
+      setSelectedReview(detail);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در دریافت جزئیات نظر.'));
     }
   };
 
@@ -181,6 +257,19 @@ export default function AdminDashboardPage() {
         </Stack>
       )}
 
+      {tab === 'REVIEWS' && (
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+          {REVIEW_STATUS_FILTERS.map((filter) => (
+            <Chip
+              key={filter.value}
+              label={filter.label}
+              color={reviewStatus === filter.value ? 'primary' : 'default'}
+              onClick={() => setReviewStatus(filter.value)}
+            />
+          ))}
+        </Stack>
+      )}
+
       {loading ? (
         <LoadingState />
       ) : tab === 'DOCTORS' ? (
@@ -231,30 +320,72 @@ export default function AdminDashboardPage() {
         )
       ) : tab === 'REVIEWS' ? (
         reviews.length === 0 ? (
-          <EmptyState title="نظری در انتظار تأیید نیست" />
+          <EmptyState title="نظری در این وضعیت یافت نشد" />
         ) : (
           <Stack spacing={2}>
             {reviews.map((r) => (
-              <Card key={r.id}>
-                <CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+              <Card key={r.id} data-testid={`review-card-${r.id}`}>
+                <CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                   <Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                      امتیاز: {r.rating} از ۵ — {r.patientName || `نوبت #${r.appointmentId}`}
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                        نظر #{r.id}
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={reviewStatusLabel(r.moderationStatus)}
+                        color={REVIEW_STATUS_COLORS[r.moderationStatus] ?? 'default'}
+                      />
+                    </Stack>
+                    <Typography variant="body2" color="text.secondary">
+                      پزشک: {r.doctorName || '—'} (شناسه {r.doctorId}) — نویسنده:{' '}
+                      {r.patientName || '—'} (شناسه {r.patientId})
+                    </Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      امتیاز: {r.rating} از ۵
                     </Typography>
                     {r.comment && (
                       <Typography variant="body2" color="text.secondary">
                         {r.comment}
                       </Typography>
                     )}
+                    <Typography variant="caption" color="text.secondary">
+                      تاریخ ثبت: {formatDateTime(r.createdAt)}
+                    </Typography>
                   </Box>
-                  <Button
-                    variant="contained"
-                    size="small"
-                    disabled={submitting}
-                    onClick={() => handleApproveReview(r.id)}
-                  >
-                    انتشار نظر
-                  </Button>
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={() => handleOpenReview(r.id)}
+                    >
+                      مشاهده جزئیات
+                    </Button>
+                    {r.moderationStatus === 'PENDING' && (
+                      <>
+                        <Button
+                          variant="contained"
+                          color="success"
+                          size="small"
+                          startIcon={<ApproveIcon />}
+                          disabled={submitting}
+                          onClick={() => handleApproveReview(r.id)}
+                        >
+                          تأیید
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          size="small"
+                          startIcon={<RejectIcon />}
+                          disabled={submitting}
+                          onClick={() => handleRejectReview(r.id)}
+                        >
+                          رد
+                        </Button>
+                      </>
+                    )}
+                  </Stack>
                 </CardContent>
               </Card>
             ))}
@@ -327,6 +458,62 @@ export default function AdminDashboardPage() {
             </Button>
           </DialogActions>
         </Box>
+      </Dialog>
+
+      <Dialog
+        open={selectedReview !== null}
+        onClose={() => setSelectedReview(null)}
+        maxWidth="sm"
+        fullWidth
+      >
+        {selectedReview && (
+          <>
+            <DialogTitle>جزئیات نظر #{selectedReview.id}</DialogTitle>
+            <DialogContent dividers>
+              <Stack spacing={1.25}>
+                <Typography variant="body2">شناسه نظر: {selectedReview.id}</Typography>
+                <Typography variant="body2">
+                  متن نظر: {selectedReview.comment?.trim() ? selectedReview.comment : 'بدون متن'}
+                </Typography>
+                <Typography variant="body2">
+                  امتیاز: {selectedReview.rating} از ۵
+                </Typography>
+                <Typography variant="body2">
+                  پزشک: {selectedReview.doctorName || '—'} (شناسه {selectedReview.doctorId})
+                </Typography>
+                <Typography variant="body2">
+                  نویسنده: {selectedReview.patientName || '—'} (شناسه {selectedReview.patientId})
+                </Typography>
+                <Typography variant="body2">
+                  تاریخ ثبت: {formatDateTime(selectedReview.createdAt)}
+                </Typography>
+                <Divider />
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Typography variant="body2">وضعیت بررسی:</Typography>
+                  <Chip
+                    size="small"
+                    label={reviewStatusLabel(selectedReview.moderationStatus)}
+                    color={REVIEW_STATUS_COLORS[selectedReview.moderationStatus] ?? 'default'}
+                  />
+                </Stack>
+                {selectedReview.moderatedAt && (
+                  <Typography variant="body2">
+                    تاریخ بررسی: {formatDateTime(selectedReview.moderatedAt)}
+                  </Typography>
+                )}
+                {selectedReview.moderatorName && (
+                  <Typography variant="body2">
+                    بررسی‌کننده: {selectedReview.moderatorName}
+                    {selectedReview.moderatorId ? ` (شناسه ${selectedReview.moderatorId})` : ''}
+                  </Typography>
+                )}
+              </Stack>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2 }}>
+              <Button onClick={() => setSelectedReview(null)}>بستن</Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
     </Stack>
   );
