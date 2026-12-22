@@ -5,10 +5,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * JaaS (Jitsi as a Service) settings of the video visits; prefix {@code hamyar.jaas}.
  *
- * <p>The feature is off by default so an installation without JaaS credentials keeps the previous
- * behaviour: the session endpoint returns the stored join URL and signs nothing. Turning it on
- * requires the App ID, the API key id ({@code kid}) and the PKCS#8 private key; the signing service
- * refuses to start otherwise. No value here is ever written to a response except the App ID and the
+ * <p>JaaS is the only meeting provider. The signer refuses to start when the feature is enabled
+ * without the App ID, the API key id ({@code kid}) and the PKCS#8 private key. Enabling or disabling
+ * JaaS does not change whether persisted session information can be retrieved:
+ * {@code GET /appointments/{id}/session} still answers 200 with the stored session data and null
+ * {@code joinUrl} and {@code meeting} when the feature is disabled, and the link endpoint can store
+ * a link without exposing it as a joinable meeting. Only an enabled JaaS configuration produces a
+ * usable meeting connection. No value here is ever written to a response except the App ID and the
  * public host, which the browser SDK needs.</p>
  */
 @ConfigurationProperties(prefix = "hamyar.jaas")

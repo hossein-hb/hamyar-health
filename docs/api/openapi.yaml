@@ -5205,6 +5205,13 @@ paths:
         written on the slot, because the slot owns the room; it must be an `https://`
         URL of at most 500 characters. An in-person appointment has no link to replace.
 
+        JaaS is the only meeting provider. When JaaS is enabled the room is managed by
+        the server: a client-chosen room would not match the signed `room` claim, and
+        the request answers `422 BIZ-010` without changing the stored link. When JaaS
+        is disabled the supplied link is saved on the slot, and the response carries
+        the persisted session data with `joinUrl: null` and `meeting: null`; the stored
+        link is never exposed as a joinable meeting.
+
         Requires `ROLE_DOCTOR` and ownership of the appointment.
       operationId: updateSessionLink
       parameters:
@@ -5224,11 +5231,22 @@ paths:
         required: true
       responses:
         "200":
-          description: The attendance details with the new link.
+          description: "The persisted attendance details after saving the link when JaaS is disabled; joinUrl and meeting are null."
           content:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SessionInfoResponse"
+              examples:
+                jaasDisabledLinkSaved:
+                  summary: Link saved with JaaS disabled
+                  value:
+                    sessionType: VIRTUAL
+                    locationAddress: null
+                    joinUrl: null
+                    meeting: null
+                    startAt: "2026-11-12T08:00:00Z"
+                    endAt: "2026-11-12T08:30:00Z"
+                    status: CONFIRMED
         "404":
           description: '`RES-001` the appointment does not exist or does not belong
             to this doctor.'
@@ -5244,7 +5262,7 @@ paths:
                 $ref: "#/components/schemas/SessionInfoResponse"
         "422":
           description: '`BIZ-010` the appointment is an in-person visit and has no
-            video link.'
+            video link, or JaaS is enabled and the managed room cannot be replaced.'
           content:
             '*/*':
               schema:
@@ -19656,12 +19674,20 @@ paths:
         patient and the doctor of that appointment:
 
         * `IN_PERSON` - `sessionType`, `locationAddress`, `startAt`, `endAt`, `status`;
-        * `VIRTUAL` - the same plus `joinUrl`, which is `null` outside the window.
+        * `VIRTUAL` - the same plus `joinUrl` and `meeting` when JaaS is enabled; both are
+          `null` when JaaS is disabled.
 
         The window opens 15 minutes before `startAt` and closes at `endAt`; asking
         earlier or later answers `403 AUTH-012` with the moment the link becomes
         available. The first read inside the window marks the virtual session
-        `IN_PROGRESS`.
+        `IN_PROGRESS`, whether JaaS is enabled or disabled.
+
+        For a `VIRTUAL` visit when JaaS is enabled, `meeting` carries `domain`, `appId`,
+        `room`, a short-lived signed token and `expiresAt`. The room is the same for the
+        doctor and the patient; the token is bound to that room and to the calling party.
+        When JaaS is disabled, the response still carries the persisted session fields,
+        with `joinUrl: null` and `meeting: null`; a stored link is never exposed as a
+        joinable meeting. No JaaS room or token interaction occurs in that case.
       operationId: getSessionInfo
       parameters:
       - name: id
@@ -19674,11 +19700,37 @@ paths:
         example: 501
       responses:
         "200":
-          description: The attendance details.
+          description: "The attendance details. With JaaS disabled, joinUrl and meeting are null while the persisted session fields remain present."
           content:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SessionInfoResponse"
+              examples:
+                jaasEnabledVirtual:
+                  summary: Virtual visit with JaaS enabled
+                  value:
+                    sessionType: VIRTUAL
+                    locationAddress: null
+                    joinUrl: "https://8x8.vc/vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe/hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60"
+                    meeting:
+                      domain: "8x8.vc"
+                      appId: "vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe"
+                      room: "hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60"
+                      token: "signed-rs256-token"
+                      expiresAt: "2026-11-12T08:40:00Z"
+                    startAt: "2026-11-12T08:00:00Z"
+                    endAt: "2026-11-12T08:30:00Z"
+                    status: CONFIRMED
+                jaasDisabledVirtual:
+                  summary: Virtual visit with JaaS disabled
+                  value:
+                    sessionType: VIRTUAL
+                    locationAddress: null
+                    joinUrl: null
+                    meeting: null
+                    startAt: "2026-11-12T08:00:00Z"
+                    endAt: "2026-11-12T08:30:00Z"
+                    status: CONFIRMED
         "403":
           description: "`AUTH-011` the caller is not one of the two parties, or `AUTH-012`\
             \ the request is outside the availability window."
@@ -23391,9 +23443,7 @@ components:
       - joinUrl
     SessionInfoResponse:
       type: object
-      description: "Attendance details of one appointment, returned only to its two\
-        \ parties. `joinUrl` is null for in-person visits and null outside the availability\
-        \ window."
+      description: "Attendance details of one appointment, returned only to its two parties. joinUrl and meeting are null for in-person visits, outside the availability window, and when JaaS is disabled."
       properties:
         sessionType:
           type: string
@@ -23407,11 +23457,17 @@ components:
           description: Clinic address for `IN_PERSON`; null for `VIRTUAL`.
           example: تهران، خیابان ولیعصر، پلاک ۱۰
         joinUrl:
-          type: string
+          type:
+          - string
+          - "null"
           format: uri
-          description: Video join URL for `VIRTUAL` inside the availability window;
-            null otherwise.
-          example: https://meet.example.com/hamyar-501
+          description: "Video join URL for a `VIRTUAL` visit inside the availability window when JaaS is enabled; null for in-person visits, outside the window, or when JaaS is disabled."
+          example: https://8x8.vc/vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe/hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60
+        meeting:
+          description: "JaaS meeting data of a `VIRTUAL` visit inside the availability window when JaaS is enabled; null for in-person visits, outside the window, or when JaaS is disabled."
+          anyOf:
+          - $ref: "#/components/schemas/SessionMeetingResponse"
+          - type: "null"
         startAt:
           type: string
           format: date-time
@@ -23438,6 +23494,36 @@ components:
       - sessionType
       - startAt
       - status
+    SessionMeetingResponse:
+      type: object
+      description: "JaaS meeting data of one visit: host, App ID, room, one short-lived signed token and its expiry."
+      properties:
+        domain:
+          type: string
+          description: JaaS host the browser SDK connects to.
+          example: "8x8.vc"
+        appId:
+          type: string
+          description: JaaS App ID the token was signed for.
+          example: "vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe"
+        room:
+          type: string
+          description: "Room of this visit. Never a wildcard and never chosen by the client."
+          example: "hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60"
+        token:
+          type: string
+          description: Signed RS256 token, scoped to this room and to the calling party.
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Moment the token stops being accepted (ISO-8601, UTC)."
+          example: "2026-11-12T08:40:00Z"
+      required:
+      - appId
+      - domain
+      - expiresAt
+      - room
+      - token
     AdminSpecialtyRequest:
       type: object
       description: "Body of `POST /admin/specialties` and `PUT /admin/specialties/{id}`."
