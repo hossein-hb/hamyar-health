@@ -57,6 +57,16 @@ class JaasRoomServiceTest {
     }
 
     @Test
+    @DisplayName("a room URL follows the JaaS format https://8x8.vc/{APP_ID}/{ROOM}")
+    void roomUrlFollowsTheJaasFormat() {
+        String room = generator.newRoom();
+
+        assertEquals("https://8x8.vc/" + APP_ID + "/" + room, generator.url(room));
+        assertEquals(room, generator.roomOf(generator.url(room)));
+        assertFalse(generator.roomOf("https://8x8.vc/" + room) != null);
+    }
+
+    @Test
     @DisplayName("a legacy meet.jit.si link is replaced by a managed room of this tenant")
     void legacyLinkIsRotated() {
         Appointment appointment = TestFixtures.appointment(501L, patient, slot.getDoctor(), slot,

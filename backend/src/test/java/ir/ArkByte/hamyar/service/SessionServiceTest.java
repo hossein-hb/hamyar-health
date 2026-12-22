@@ -36,6 +36,7 @@ import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.VirtualSessionRepository;
 import ir.ArkByte.hamyar.appointment.service.SessionService;
+import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.exception.SessionWindowException;
@@ -142,6 +143,8 @@ class SessionServiceTest {
         SessionInfoResponse response = sessionService.session(PATIENT_ID, APPOINTMENT_ID);
 
         assertNotNull(response.meeting());
+        assertEquals(ROOM, response.meeting().room());
+        assertEquals("https://8x8.vc/" + APP_ID + "/" + ROOM, response.joinUrl());
         verify(tokenIssuer).issue(ROOM, PATIENT_ID, patient.getFullName(), NOW,
                 appointment.getEndAt(), false);
     }
@@ -210,16 +213,148 @@ class SessionServiceTest {
     }
 
     @Test
-    @DisplayName("with JaaS disabled the response keeps the previous shape")
-    void disabledJaasKeepsThePreviousResponse() {
+    @DisplayName("with JaaS disabled the response keeps the persisted session, never a raw URL")
+    void disabledJaasReturnsPersistedSessionWithoutMeeting() {
+        slot.setMeetingUrl("https://example.com/raw-room");
+        VirtualSession session = new VirtualSession(appointment);
+        when(virtualSessionRepository.findByAppointmentId(APPOINTMENT_ID))
+                .thenReturn(Optional.of(session));
         when(appointmentRepository.findByIdForParty(APPOINTMENT_ID, PATIENT_ID))
                 .thenReturn(Optional.of(appointment));
 
         SessionInfoResponse response = sessionService.session(PATIENT_ID, APPOINTMENT_ID);
 
+        assertEquals(ConsultationType.VIRTUAL, response.sessionType());
+        assertEquals(appointment.getStartAt(), response.startAt());
+        assertEquals(appointment.getEndAt(), response.endAt());
+        assertEquals(appointment.getStatus(), response.status());
+        assertNull(response.joinUrl());
         assertNull(response.meeting());
-        assertEquals(slot.getMeetingUrl(), response.joinUrl());
+        assertEquals(VirtualSessionStatus.IN_PROGRESS, session.getStatus());
+        assertEquals(NOW, session.getStartedAt());
+        verify(virtualSessionRepository).save(session);
         verifyNoInteractions(tokenIssuer, roomService);
+    }
+
+    @Test
+    @DisplayName("with JaaS disabled the doctor also receives the persisted session, never a raw URL")
+    void disabledJaasDoctorReceivesPersistedSessionWithoutMeeting() {
+        slot.setMeetingUrl("https://example.com/raw-room");
+        when(appointmentRepository.findByIdForParty(APPOINTMENT_ID, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        SessionInfoResponse response = sessionService.session(DOCTOR_USER_ID, APPOINTMENT_ID);
+
+        assertEquals(ConsultationType.VIRTUAL, response.sessionType());
+        assertEquals(appointment.getStartAt(), response.startAt());
+        assertEquals(appointment.getEndAt(), response.endAt());
+        assertEquals(appointment.getStatus(), response.status());
+        assertNull(response.joinUrl());
+        assertNull(response.meeting());
+        verifyNoInteractions(tokenIssuer, roomService);
+    }
+
+    @Test
+    @DisplayName("with JaaS enabled the token is issued and the session is promoted")
+    void enabledJaasPromotesTheScheduledSession() {
+        enableJaas();
+        stubToken(PATIENT_ID, false);
+        VirtualSession session = new VirtualSession(appointment);
+        when(virtualSessionRepository.findByAppointmentId(APPOINTMENT_ID))
+                .thenReturn(Optional.of(session));
+        when(appointmentRepository.findByIdForParty(APPOINTMENT_ID, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+
+        SessionInfoResponse response = sessionService.session(PATIENT_ID, APPOINTMENT_ID);
+
+        assertNotNull(response.meeting());
+        assertEquals(VirtualSessionStatus.IN_PROGRESS, session.getStatus());
+        assertEquals(NOW, session.getStartedAt());
+        verify(virtualSessionRepository).save(session);
+    }
+
+    @Test
+    @DisplayName("with JaaS disabled the doctor saves the link without exposing it")
+    void disabledJaasUpdateLinkSavesTheLinkWithoutExposingIt() {
+        slot.setMeetingUrl("https://example.com/old-room");
+        when(appointmentRepository.findByIdAndDoctorUserId(APPOINTMENT_ID, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        SessionInfoResponse response = sessionService.updateLink(DOCTOR_USER_ID, APPOINTMENT_ID,
+                new ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest(
+                        "https://example.com/room"));
+
+        assertEquals("https://example.com/room", slot.getMeetingUrl());
+        verify(slotRepository).save(slot);
+        assertEquals(ConsultationType.VIRTUAL, response.sessionType());
+        assertEquals(appointment.getStartAt(), response.startAt());
+        assertEquals(appointment.getEndAt(), response.endAt());
+        assertEquals(appointment.getStatus(), response.status());
+        assertNull(response.joinUrl());
+        assertNull(response.meeting());
+        verifyNoInteractions(tokenIssuer, roomService);
+    }
+
+    @Test
+    @DisplayName("with JaaS enabled the managed room is refused and the slot is untouched")
+    void enabledJaasUpdateLinkIsRefused() {
+        enableJaas();
+        slot.setMeetingUrl("https://example.com/old-room");
+        when(appointmentRepository.findByIdAndDoctorUserId(APPOINTMENT_ID, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        assertThrows(BusinessRuleViolationException.class, () -> sessionService.updateLink(
+                DOCTOR_USER_ID, APPOINTMENT_ID,
+                new ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest(
+                        "https://example.com/room")));
+
+        assertEquals("https://example.com/old-room", slot.getMeetingUrl());
+        verify(slotRepository, never()).save(any());
+        verifyNoInteractions(tokenIssuer, roomService);
+    }
+
+    @Test
+    @DisplayName("a doctor who does not own the appointment cannot update the link")
+    void updateLinkRejectsANonOwner() {
+        when(appointmentRepository.findByIdAndDoctorUserId(APPOINTMENT_ID, 77L))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> sessionService.updateLink(77L,
+                APPOINTMENT_ID,
+                new ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest(
+                        "https://example.com/room")));
+        verifyNoInteractions(tokenIssuer, roomService);
+        verify(slotRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("an in-person appointment has no link to update")
+    void updateLinkRejectsInPersonAppointment() {
+        appointment.setSessionType(ConsultationType.IN_PERSON);
+        when(appointmentRepository.findByIdAndDoctorUserId(APPOINTMENT_ID, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        assertThrows(BusinessRuleViolationException.class, () -> sessionService.updateLink(
+                DOCTOR_USER_ID, APPOINTMENT_ID,
+                new ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest(
+                        "https://example.com/room")));
+        verifyNoInteractions(tokenIssuer, roomService);
+        verify(slotRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("a cancelled appointment has no link to update")
+    void updateLinkRejectsAnInactiveAppointment() {
+        appointment.setStatus(AppointmentStatus.CANCELLED);
+        when(appointmentRepository.findByIdAndDoctorUserId(APPOINTMENT_ID, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(appointment));
+
+        assertThrows(ConflictException.class, () -> sessionService.updateLink(
+                DOCTOR_USER_ID, APPOINTMENT_ID,
+                new ir.ArkByte.hamyar.appointment.api.dto.SessionLinkRequest(
+                        "https://example.com/room")));
+        verifyNoInteractions(tokenIssuer, roomService);
+        verify(slotRepository, never()).save(any());
     }
 
     @Test
