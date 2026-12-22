@@ -37,9 +37,11 @@ import ir.ArkByte.hamyar.video.service.SignedJaasToken;
  * window that starts 15 minutes before the visit; the first fetch inside that window promotes the
  * scheduled session to {@code IN_PROGRESS} (ERD D21).</p>
  *
- * <p>When JaaS is enabled the same response also carries a token signed for exactly one room and
- * for exactly this caller: the doctor becomes the moderator, the patient does not. The room comes
- * from the slot or is rotated there; the client never sends a room, a user id or a role.</p>
+ * <p>When JaaS is enabled the response carries a token signed for exactly one room and for
+ * exactly this caller: the doctor becomes the moderator, the patient does not. The room comes
+ * from the slot or is rotated there; the client never sends a room, a user id or a role.
+ * When JaaS is disabled the response keeps the persisted session data with null {@code joinUrl}
+ * and {@code meeting}, so a stored link is never released as a joinable route.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -97,10 +99,8 @@ public class SessionService {
                     appointment.getStartAt());
         }
         startIfScheduled(appointment);
-
         if (!jaasProperties.isEnabled()) {
-            return appointmentMapper.toSessionInfo(appointment, true,
-                    appointment.getSlot().getMeetingUrl(), null);
+            return appointmentMapper.toSessionInfo(appointment, true, null, null);
         }
         return withMeeting(appointment, userId, now);
     }
@@ -125,7 +125,13 @@ public class SessionService {
                 roomService.joinUrl(room), meeting);
     }
 
-    /** Sprint 3: PUT /appointments/{id}/session/link - the doctor replaces the video link. */
+    /**
+     * Sprint 3: PUT /appointments/{id}/session/link - the doctor replaces the video link.
+     *
+     * <p>When JaaS is disabled the link is stored on the slot but returned only as persisted
+     * session data with null {@code joinUrl} and {@code meeting}. When JaaS is enabled the managed
+     * room stays in place and the replacement is refused with 422 BIZ-010.</p>
+     */
     @Transactional
     public SessionInfoResponse updateLink(Long userId, Long appointmentId,
                                           SessionLinkRequest request) {
@@ -139,15 +145,16 @@ public class SessionService {
             throw ConflictException.invalidState("این نوبت فعال نیست");
         }
         if (jaasProperties.isEnabled()) {
-            // A client-supplied room would not match the signed room claim, so the managed room
-            // stays in place and the replacement is refused instead of silently ignored.
+            // JaaS is the only meeting provider: a client-supplied room would not match the
+            // signed room claim, so the managed room stays in place and the replacement is
+            // refused instead of silently ignored.
             throw new BusinessRuleViolationException(
                     "اتاق جلسه به‌صورت خودکار ساخته می‌شود و قابل جایگزینی نیست");
         }
         AvailabilitySlot slot = appointment.getSlot();
         appointmentMapper.applySessionLink(slot, request);
         slotRepository.save(slot);
-        return appointmentMapper.toSessionInfo(appointment, true, slot.getMeetingUrl(), null);
+        return appointmentMapper.toSessionInfo(appointment, true, null, null);
     }
 
     /**

@@ -8,12 +8,14 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 
 /**
  * Attendance details of one appointment returned only to its two parties (API 3.5.9).
- * {@code joinUrl} is null for in-person visits and null outside the availability window;
- * {@code meeting} carries the JaaS room and token when that integration is enabled.
+ * {@code joinUrl} is null for in-person visits, outside the availability window, and when JaaS is
+ * disabled; {@code meeting} carries the JaaS room and token for active virtual visits inside the
+ * window when JaaS is enabled, and is null when JaaS is disabled.
  */
 @Schema(description = "Attendance details of one appointment, returned only to its two parties. "
-        + "`joinUrl` is null for in-person visits and null outside the availability window; "
-        + "`meeting` is null when JaaS is disabled.")
+        + "`joinUrl` is null for in-person visits, outside the availability window, and when JaaS "
+        + "is disabled; `meeting` carries the JaaS room and token for virtual visits when JaaS is "
+        + "enabled.")
 public record SessionInfoResponse(
         @Schema(description = "Concrete delivery mode.", example = "VIRTUAL",
                 allowableValues = {"IN_PERSON", "VIRTUAL"},
@@ -23,12 +25,12 @@ public record SessionInfoResponse(
                 example = "تهران، خیابان ولیعصر، پلاک ۱۰",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String locationAddress,
-        @Schema(description = "Video join URL for `VIRTUAL` inside the availability window; null "
-                + "otherwise.", example = "https://8x8.vc/hamyar-501",
+        @Schema(description = "Video join URL for `VIRTUAL` inside the availability window when "
+                + "JaaS is enabled; null otherwise.", example = "https://8x8.vc/hamyar-501",
                 format = "uri", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String joinUrl,
         @Schema(description = "JaaS meeting data of a `VIRTUAL` visit inside the availability "
-                + "window; null for in-person visits and while JaaS is disabled.",
+                + "window when JaaS is enabled; null for in-person visits or disabled JaaS.",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         SessionMeetingResponse meeting,
         @Schema(description = "Start of the appointment (ISO-8601, UTC).",

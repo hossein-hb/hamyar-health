@@ -49,21 +49,27 @@ public class SessionController {
                     patient and the doctor of that appointment:
 
                     * `IN_PERSON` - `sessionType`, `locationAddress`, `startAt`, `endAt`, `status`;
-                    * `VIRTUAL` - the same plus `joinUrl`, which is `null` outside the window.
+                    * `VIRTUAL` - the same plus `joinUrl` when JaaS is enabled, which is `null`
+                    outside the window or when JaaS is disabled.
 
                     The window opens 15 minutes before `startAt` and closes at `endAt`; asking
                     earlier or later answers `403 AUTH-012` with the moment the link becomes
                     available. The first read inside the window marks the virtual session
-                    `IN_PROGRESS`.
+                    `IN_PROGRESS`, whether JaaS is enabled or disabled.
 
-                    When JaaS is enabled the response also carries `meeting`: the host, the App
-                    ID, the room, one short-lived signed token and its expiry. The token is bound
-                    to that one room and to this caller (the doctor is the moderator, the patient
-                    is not), so it cannot be reused for another visit. The client never sends a
-                    room, a user id or a role.
+                    For a `VIRTUAL` visit when JaaS is enabled the response also carries
+                    `meeting`: the host, the App ID, the `room`, one short-lived signed token and
+                    its expiry. The token is bound to that one room and to this caller (the
+                    doctor is the moderator, the patient is not), so it cannot be reused for
+                    another visit. The client never sends a room, a user id or a role.
+
+                    When JaaS is disabled the response keeps the persisted session data with
+                    `joinUrl=null` and `meeting=null`; a stored link is never released as a
+                    joinable route.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The attendance details."),
+            @ApiResponse(responseCode = "200", description = "The attendance details; "
+                    + "`joinUrl` and `meeting` are null when JaaS is disabled."),
             @ApiResponse(responseCode = "403", description = "`AUTH-011` the caller is not one of "
                     + "the two parties, or `AUTH-012` the request is outside the availability "
                     + "window."),
@@ -88,21 +94,25 @@ public class SessionController {
                     written on the slot, because the slot owns the room; it must be an `https://`
                     URL of at most 500 characters. An in-person appointment has no link to replace.
 
-                    While JaaS is enabled the room is managed by the server, because a client-chosen
-                    room would not match the signed `room` claim; the request then answers
-                    `422 BIZ-010`.
+                    JaaS is the only meeting provider. When JaaS is enabled the room is managed by
+                    the server: a client-chosen room would not match the signed `room` claim, and
+                    the request answers `422 BIZ-010` without changing the stored link. When JaaS
+                    is disabled the supplied link is saved on the slot, and the response carries
+                    the persisted session data with `joinUrl=null` and `meeting=null`, so the
+                    stored link is never exposed as a joinable meeting.
 
                     Requires `ROLE_DOCTOR` and ownership of the appointment.
                     """)
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The attendance details with the new "
-                    + "link."),
+            @ApiResponse(responseCode = "200", description = "The attendance details; "
+                    + "`joinUrl` and `meeting` are null when JaaS is disabled."),
             @ApiResponse(responseCode = "404", description = "`RES-001` the appointment does not "
                     + "exist or does not belong to this doctor."),
             @ApiResponse(responseCode = "409", description = "`BIZ-004` the appointment is not "
                     + "active."),
             @ApiResponse(responseCode = "422", description = "`BIZ-010` the appointment is an "
-                    + "in-person visit and has no video link.")
+                    + "in-person visit, or JaaS is enabled and the managed room cannot be "
+                    + "replaced.")
     })
     @PutMapping("/{id}/session/link")
     @PreAuthorize("hasRole('DOCTOR')")
