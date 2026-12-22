@@ -1,5 +1,34 @@
 # ۱۴. معماری تست
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام کلاس‌های تست، بسته‌ها و ابزارها داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- شمارش‌های قدیمی این فصل (۳۳ کلاس، ۲۱۷ تست، بدون `Testcontainers`) با مخزن فعلی نمی‌خوانند: اکنون **۱۳۴ فایل `*Test*.java`** وجود دارد و `pom.xml` وابستگی‌های `Testcontainers` (`postgresql`، `testcontainers`، `junit-jupiter` نسخهٔ 1.21.4) را دارد. تست‌های یکپارچه‌سازی PostgreSQL هم واقعاً وجود دارند، مثل `AttendanceReportPostgresIntegrationTest`، `JaasWebhookPostgresTransactionTest`، `AuthLifecycleIntegrationTest` و چند تست مالی/نوبت.
+- **۱۵ فایل تست در `backend/src/test/java/ir/ArkByte/hamyar/video/`** وجود دارد: `JaasTokenIssuerTest`، `JaasSignatureVerifierTest`، `JaasRoomServiceTest`، `JaasWebhookIntakeServiceTest`، `JaasWebhookProcessingTest`، `JaasWebhookProcessingSchedulerTest`، `JaasWebhookProcessingStateServiceTest`، `JaasWebhookPostgresTransactionTest`، `JaasRoomBindingHandlerTest`، `JaasParticipantConnectionTest`، `JaasParticipantIdentityTest`، `JaasAttendanceServiceTest`، `JaasConnectionDurationServiceTest`، `JaasAttendanceEndToEndAcceptanceTest` و `AttendanceReportPostgresIntegrationTest`.
+- تست‌های کنترلر ویدیو: `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`؛ تست‌های وب‌هوک/پردازش و حضور در بستهٔ `video` و `service` وجود دارند.
+- **در کد فعلی وجود ندارد:** آزمونی برای پورت/انتخاب ارائه‌دهنده، جدول `failover`، `Jitsi` سلف‌هاست یا لینک جایگزین مشترک (چون این قابلیت‌ها هنوز پیاده نشده‌اند).
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- آزمون‌های لازم پس از پیاده‌سازی:
+  - `ProviderSelectionService`: ترتیب دقیق `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK`، idempotency درخواست‌های تکراری، هم‌زمانی‌امن با قفل ردیف، و عدم جابه‌جایی خودکار جلسهٔ فعال پس از بازیابی ارائه‌دهندهٔ بالاتر.
+  - `VideoProvider`: قرارداد `createRoom`/`join`/`getStatus`/`healthCheck` برای هر سه آداپتور؛ عدم ارسال راز/کلید در پاسخ.
+  - `healthCheck`: چهار سرویس `Jitsi` (`web`، `prosody`، `jicofo`، `jvb`) و سلامت `JaaS` (اتصال، احراز، ساخت اتاق) و نگاشت به `ProviderStatus`.
+  - لینک جایگزین مشترک: یکسان بودن `URL` برای هر دو طرف، انقضا، و `403/404` برای غیرطرف نوبت یا بیرون از پنجره.
+  - وب‌هوک: امضای نامعتبر `401`، تکرار رویداد (`idempotency_key`)، رویدادهای خارج از ترتیب، و پذیرش/رد امضا برای هر ارائه‌دهنده.
+- آزمون‌های منفی اختیاری: تأیید عدم وجود `JWT`/راز در بدنهٔ پاسخ جلسه و لاگ‌ها.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| مستندات تست قدیمی | به‌روزرسانی جداول شمارش و افزودن بستهٔ `video` و تست‌های PostgreSQL |
+| نبود تست برای قابلیت‌های هدف | افزودن تست‌های انتخاب، `failover`، سلامت، لینک جایگزین پس از پیاده‌سازی |
+| تست `SessionService` در نسخهٔ قدیمی «غایب» بود | اکنون `SessionServiceTest` و `SessionControllerTest` وجود دارند؛ مستند قدیمی باید اصلاح شود |
+
+---
+
 ## ۱۴.۱ چیدمان و اندازه
 
 همهٔ تست‌ها در `src/test/java` هستند و **یک** ریشهٔ سورس تست وجود دارد (بدون فاز integration-test و بدون
@@ -158,3 +187,10 @@ mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نم�
    اجزای آن قاعده‌های API را می‌شکند یا نه.
 4. `./mvnw test -Dtest='*ControllerTest'` — کل برش وب (۵۶ مورد) را در چند ثانیه روی زنجیرهٔ امنیتی واقعی
    اجرا می‌کند.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (شمارش فعلی فایل‌های تست، وجود `Testcontainers` و ۱۵ تست ماژول `video`)، ب (آزمون‌های هدف PRD) و ج (شکاف) اضافه شد.
+- تصریح شد که `SessionServiceTest`، `SessionControllerTest`، `JaasWebhookControllerTest` و `AttendanceReportPostgresIntegrationTest` اکنون وجود دارند و ادعای «بدون Testcontainers/بدون تست `SessionService`» کهنه است.

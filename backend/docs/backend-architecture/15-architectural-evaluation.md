@@ -1,5 +1,51 @@
 # ۱۵. ارزیابی معماری
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام کلاس‌ها، مسیر `endpoint`ها و اصطلاحات فنی داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند.
+
+## الف) وضعیت فعلی (As-Is) — ارزیابی برش ویدیو
+
+**نقاط قوت تأییدشده در کد:**
+
+| نقطه قوت | شاهد |
+|---|---|
+| اتاق تصادفی غیرقابل‌حدس و چرخش اتاق | `MeetingUrlGenerator` (`hamyar-<32hex>`)، `JaasRoomService.roomFor` |
+| توکن `RS256` محدود به اتاق/کاربر/نقش و محدود به `endAt + 10m` | `JaasTokenIssuer.issue`/`expiresAt`/`context` |
+| وب‌هوک امضاشده با مقایسهٔ زمان‌ثابت و تلورانس زمانی | `JaasSignatureVerifier.verify` |
+| صندوق ورودی idempotent و مقاوم به تکرار/خارج از ترتیب | `JaasWebhookIntakeService.store`، `JaasWebhookClaimService`، `JaasParticipantConnectionService` |
+| کنترل مجوز طرفین و پنجرهٔ زمانی و `no-store` | `SessionService.session`، `SessionController.forbidCaching` |
+| گزارش حضور مشتق و بدون حدس هویت | `JaasAttendanceService`، `AttendanceReportService` |
+
+**ایرادها/شکاف‌های تأییدشده در برش ویدیو:**
+
+| شکاف | شاهد |
+|---|---|
+| گره‌خوردگی کامل به `JaaS` و نبود لایهٔ انتزاع | `SessionService`، `JaasProperties`، `MeetingUrlGenerator`؛ نبود `VideoProvider` |
+| نبود انتخاب متمرکز، `failover` و `reconnect` | جست‌وجو در `src/main/java` برای `provider`/`fallback` در `session` نتیجه‌ای ندارد |
+| نبود فیلدهای PRD روی `VirtualSession` | `VirtualSession` فقط `startedAt`/`endedAt`/`recordingUrl`/`status` را دارد؛ فایل `V43__jaas_doctor_call_start.sql` خارج از خط پایهٔ `main` است |
+| نبود لینک جایگزین مشترک | `SessionService.updateLink` با `JaaS` فعال `422 BIZ-010` می‌دهد و با `JaaS` غیرفعال لینک را ذخیره می‌کند ولی `joinUrl`/`meeting` تهی برمی‌گرداند؛ لینک جایگزین مشترک و انقضا وجود ندارد |
+| نبود اتصال بک‌اند به `Jitsi` سلف‌هاست | `infra/jitsi` فقط زیرساخت آماده است؛ هیچ `HAMYAR_JITSI_*` یا آداپتور `HS256` نیست |
+| نبود سلامت/مشاهده‌پذیری ویدیو | بدون `Actuator`، بدون `healthCheck`، لاگ‌های متنى محدود |
+| نبود `endpoint`های وضعیت/پایان صریح/بازگشت | فقط `GET /session`، `PUT /session/link`، `GET /attendance-report` و `POST /webhooks/jaas` |
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- برش ویدیو باید به یک معماری چند‌ارائه‌دهنده با پورت مشترک (`createRoom`، `join`، `getStatus`، `healthCheck`)، `ProviderSelectionService` با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` و انتخاب متمرکز/هم‌زمانی‌امن/idempotent تبدیل شود.
+- `VirtualSession` باید فیلدهای `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` را داشته باشد و پشتهٔ چهارکانتینری `Jitsi` با `JWT` auth و `health check` به بک‌اند وصل شود (فقط `jvb` با `UDP 10000` عمومی).
+- انتقال شفاف جریان رسانهٔ زنده پشتیبانی نمی‌شود؛ `failover` با خروج و ورود مجدد هر دو طرف انجام می‌شود و بازیابی ارائه‌دهندهٔ بالاتر جلسهٔ فعال را خودکار تغییر نمی‌دهد.
+- رازها فقط سمت سرور، امضای وب‌هوک برای هر ارائه‌دهنده، و لاگ‌های ساختاریافته بدون `JWT`/راز الزامی است.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| اولویت | اقدام |
+|---|---|
+| ۱ | تعریف پورت `VideoProvider` و انتقال `JaaS` موجود به آداپتور؛ افزودن آداپتور `FALLBACK_LINK` |
+| ۲ | مهاجرت `VirtualSession` (پیشنهاد `V45`) و `enum`های `Provider`/`ProviderStatus` |
+| ۳ | `ProviderSelectionService` با قفل/ثبت تصمیم و کش کوتاه سلامت |
+| ۴ | آداپتور `SELF_HOSTED_JITSI` + پیکربندی `HAMYAR_JITSI_*` + `healthCheck` چهار سرویس |
+| ۵ | لینک جایگزین مشترک، `reconnect`/`failover` و لاگ‌های مشاهده‌پذیری |
+
+---
+
 هرچه زیر **تأییدشده** آمده در سورس یا پیکربندی فعلی قابل مشاهده است و همراه با محل آن بیان شده. هرچه زیر
 **ریسک** آمده به استقرار یا تغییر آینده وابسته است، و هرچه زیر **پیشنهاد** آمده یک گزینه است نه یک ایراد.
 برای تولید این فصل هیچ کدی تغییر نکرده است.
@@ -247,3 +293,10 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
 معماری منسجم و آگاهانه کوچک است. ایرادهای تأییدشده در **بهداشت پیکربندی** (P1–P3، P11، P12)، **یکدستی
 ابطال نشست** (P4–P6) و **زمان‌بند** (P8) متمرکزند — هیچ‌کدام ساختاری نیستند و همه بدون دست زدن به چیدمان
 ماژول‌ها قابل رفع‌اند.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (ارزیابی مستند برش ویدیو با شاهد کد)، ب (هدف چند‌ارائه‌دهنده PRD) و ج (اولویت‌بندی اقدامات) اضافه شد.
+- نقاط قوت واقعی `JaaS` (توکن، وب‌هوک idempotent، گزارش حضور) و شکاف‌های واقعی (نبود پورت/انتخاب/`failover`/لینک جایگزین/اتصال `Jitsi`) ثبت شد.

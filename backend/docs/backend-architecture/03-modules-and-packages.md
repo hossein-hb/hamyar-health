@@ -1,5 +1,41 @@
 # ۳. ماژول‌ها و پکیج‌ها
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام پکیج‌ها، کلاس‌ها، مسیر `endpoint`ها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند. نمودار `Mermaid` ذاتاً چپ‌به‌راست است.
+
+## الف) وضعیت فعلی (As-Is)
+
+- درخت فعلی مخزن بیش از ۱۰ ماژول کسب‌وکار قدیمی دارد: پکیج‌های هم‌سطح موجود `admin`، `appointment`، `assessment`، `assistant`، `audit`، `auth`، `common`، `doctor`، `location`، `notification`، `payment`، `reminder`، `ticket`، `user`، `video` و `wallet` هستند (۱۶ پکیج).
+- ماژول `video` (`backend/src/main/java/ir/ArkByte/hamyar/video/`) شامل:
+
+| پکیج | محتوا |
+|---|---|
+| `video/api` | `JaasWebhookController` (`POST /webhooks/jaas`) |
+| `video/config` | `JaasConfig`، `JaasProperties` (پیشوند `hamyar.jaas`) |
+| `video/domain` | `JaasWebhookEvent`، `JaasWebhookEventStatus` (`PENDING`، `PROCESSING`، `PROCESSED`، `FAILED`، `IGNORED`)، `JaasParticipantConnection` |
+| `video/repository` | `JaasWebhookEventRepository`، `JaasParticipantConnectionRepository` |
+| `video/service` | `JaasTokenIssuer`، `JaasRoomService`، `JaasSignatureVerifier`، `JaasRoomBindingResolver`/`JaasRoomBindingHandler`، `JaasParticipantConnectionService`/`Handler`، `JaasParticipantIdentityResolver`، `JaasWebhookIntakeService`/`EventWriter`/`ClaimService`/`EventProcessor`/`ProcessingScheduler`/`ProcessingStateService`، `JaasAttendanceService`، `JaasConnectionDurationService` و کلاس‌های دادهٔ آن‌ها |
+
+- `appointment/service/SessionService` و `doctor/service/MeetingUrlGenerator` به کلاس‌های `JaaS` مستقیماً وابسته‌اند. `appointment/api/SessionController` نیز `GET /appointments/{id}/attendance-report` را ارائه می‌دهد که در جدول قدیمی این فصل نیامده است.
+- **در کد فعلی وجود ندارد:** پورت مشترک ارائه‌دهنده، `enum`های `Provider`/`ProviderStatus`، سرویس انتخاب، لینک جایگزین مشترک و هر کلاس مربوط به `Jitsi` سلف‌هاست در بک‌اند.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- ماژول `video` به یک لایهٔ انتزاع ارائه‌دهنده مجهز می‌شود: یک پورت با `createRoom`، `join`، `getStatus` و `healthCheck` و سه پیاده‌سازی برای `SELF_HOSTED_JITSI`، `JAAS` و `FALLBACK_LINK`.
+- `ProviderSelectionService` با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` انتخاب می‌کند؛ انتخاب فقط در بک‌اند، هم‌زمانی‌امن و در حد امکان idempotent است و روی `VirtualSession` ذخیره می‌شود.
+- کلاس‌های `JaaS` موجود (توکن، اتاق، وب‌هوک، حضور) به آداپتور `JaasProvider` پشت پورت تبدیل می‌شوند و `SessionService` دیگر به `Jaas*` وابسته نیست.
+- ارائه‌دهندهٔ `SELF_HOSTED_JITSI` پشتهٔ `infra/jitsi` (چهار سرویس `web`، `prosody`، `jicofo`، `jvb`) را با `JWT` auth و `health check` پوشش می‌دهد.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| ماژول `video` فقط `JaaS`-محور است | افزودن پورت و آداپتورهای ارائه‌دهنده |
+| نبود `ProviderSelectionService` | سرویس انتخاب متمرکز با قفل و ثبت تصمیم |
+| نبود `enum`های داده | تعریف `Provider` و `ProviderStatus` و افزودن فیلدهای `VirtualSession` |
+| جدول‌ها/ماژول‌های قدیمی ناقص | ماژول‌های `assistant`، `payment`، `wallet`، `ticket` و `video` از این پس باید در نقشهٔ ماژول‌ها دیده شوند |
+
+---
+
 اپلیکیشن **۱۰ ماژول کسب‌وکار به‌همراه یک ماژول مشترک** (`common`) دارد — در مجموع ۱۱ پکیج هم‌سطح. هر بخش زیر مسئولیت ماژول،
 پکیج‌ها، کلاس‌های مهم، موجودیت‌هایی که مالک آن‌هاست، APIهایی که ارائه می‌دهد و ماژول‌هایی که به آن‌ها
 وابسته است را بیان می‌کند.
@@ -101,7 +137,8 @@
 `GET /doctors/{id}/slots`، `GET /doctors/{id}/next-available`.
 
 **وابسته به:** `appointment` (`AppointmentRepository` برای اشغال اسلات، `DoctorReviewRepository` برای
-امتیاز، `AppointmentService` برای برنامهٔ پزشک)، `location` (`AddressService`، `Address`)، `common`.
+امتیاز، `AppointmentService` برای برنامهٔ پزشک)، `video` (`JaasProperties` در `MeetingUrlGenerator`)،
+`location` (`AddressService`، `Address`)، `common`.
 
 **جزئیات پیاده‌سازی قابل توجه:**
 
@@ -369,8 +406,16 @@ flowchart TD
     common --> user
 ```
 
-`appointment ↔ doctor`، `appointment ↔ reminder`، `assessment ↔ appointment` و `user ↔ reminder`
-**چرخهٔ سطح ماژول** هستند، اما چرخه بین *کلاس‌ها* هستند، نه بین beanهای Spring: هیچ چرخهٔ
+`appointment ↔ doctor`، `appointment ↔ reminder`، `assessment ↔ appointment`، `user ↔ reminder` و
+`appointment ↔ video` **چرخهٔ سطح ماژول** هستند، اما چرخه بین *کلاس‌ها* هستند، نه بین beanهای Spring: هیچ چرخهٔ
 constructor-injection وجود ندارد (در غیر این صورت برنامه از بالا آمدن امتناع می‌کرد). یال‌های واقعی
 سطح کلاس در
 [12-module-dependencies.md](12-module-dependencies.md) فهرست شده‌اند.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (ماژول `video` و محتویات واقعی آن و ماژول‌های افزوده‌شده)، ب (پورت/آداپتور و `ProviderSelectionService`) و ج (شکاف) اضافه شد.
+- جدول ماژول `video` با کلاس‌های واقعی `JaaS` تکمیل شد و وابستگی `doctor → video` ثبت شد.
+- چرخهٔ ماژولی `appointment ↔ video` در نمودار/توضیح اضافه شد.

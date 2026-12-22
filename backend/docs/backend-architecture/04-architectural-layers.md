@@ -1,5 +1,33 @@
 # ۴. توضیح لایه‌به‌لایه
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام کلاس‌ها، متدها، مسیر `endpoint`ها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند. نمودار `Mermaid` ذاتاً چپ‌به‌راست است.
+
+## الف) وضعیت فعلی (As-Is)
+
+- لایه‌بندی غالب همچنان `api` → `service` → `repository` → `domain` با `mapper` است. شمارش‌های بخش‌های قدیمی (۲۴ موجودیت، ۸۷ DTO و ۹ mapper) با مخزن فعلی نمی‌خواند: اکنون **۴۴ کلاس `@Entity`** و **۲۸ کنترلر** وجود دارد.
+- در برش ویدیو، لایهٔ `api` شامل `appointment/api/SessionController` (`GET /{id}/session`، `PUT /{id}/session/link`، `GET /{id}/attendance-report`) و `video/api/JaasWebhookController` (`POST /webhooks/jaas`) است. لایهٔ `service` شامل `SessionService`، `AttendanceReportService` و کلاس‌های `Jaas*` در ماژول `video` است.
+- `SessionService.session` در یک تراکنش `startIfScheduled` را اجرا می‌کند؛ وقتی `JaaS` فعال است `JaasRoomService.roomFor` را صدا می‌زند و `JaasTokenIssuer.issue` را با `moderator = doctor.id.equals(userId)` فراخوانی می‌کند؛ وقتی `JaaS` غیرفعال است دادهٔ ذخیره‌شده را با `joinUrl=null` و `meeting=null` و پاسخ `200` برمی‌گرداند. `SessionService.updateLink` با `JaaS` فعال عمداً `422 BIZ-010` برمی‌گرداند و با `JaaS` غیرفعال لینک را ذخیره می‌کند و پاسخ بدون `joinUrl`/`meeting` می‌دهد.
+- لایهٔ DTO ویدیو: `SessionInfoResponse` (با `joinUrl` و `meeting`)، `SessionMeetingResponse` (`domain`، `appId`، `room`، `token`، `expiresAt`)، `SessionLinkRequest`، `AttendanceReportResponse` و DTOهای حضور. هیچ DTOای برای `provider`، `providerStatus` یا `failover` وجود ندارد. فیلد `API` برای اتاق `meeting.room` است و `roomName` در `API` وجود ندارد.
+- **در کد فعلی وجود ندارد:** پورت انتزاعی ارائه‌دهنده در لایهٔ سرویس، آداپتورهای `SELF_HOSTED_JITSI`/`FALLBACK_LINK`، و منطق انتخاب/`failover` در لایهٔ سرویس.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- یک پورت `VideoProvider` در لایهٔ سرویس `video` با `createRoom`، `join`، `getStatus` و `healthCheck` تعریف می‌شود؛ آداپتورهای `SelfHostedJitsiProvider`، `JaasProvider` و `FallbackLinkProvider` پشت آن قرار می‌گیرند.
+- `ProviderSelectionService` در لایهٔ سرویس با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` تصمیم می‌گیرد؛ کنترلر همچنان فقط `SessionService` را صدا می‌زند و هیچ منطق انتخاب یا `fallback` در کنترلر/فرانت‌اند نیست.
+- `SessionService` فقط به پورت و `ProviderSelectionService` وابسته می‌شود؛ توکن `HS256` سلف‌هاست و لینک جایگزین مشترک هر یک در آداپتور خود ساخته می‌شوند.
+- DTOها به‌صورت افزایشی فیلدهای اختیاری مانند `provider` و `providerStatus` می‌گیرند؛ ساختار فعلی `SessionInfoResponse` و `SessionMeetingResponse` حفظ می‌شود.
+- انتخاب هم‌زمانی‌امن و idempotent است: الگوی `@Lock(PESSIMISTIC_WRITE)` موجود در `VirtualSessionRepository.findByIdForUpdate` و ثبت تصمیم روی `VirtualSession` به کار می‌رود.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| `SessionService` به کلاس‌های `JaaS` گره خورده | استخراج پورت و انتقال منطق به آداپتورها |
+| نبود `ProviderSelectionService` در لایهٔ سرویس | افزودن سرویس انتخاب متمرکز با قفل و ثبت تصمیم |
+| نبود DTO/`enum` چند‌ارائه‌دهنده | افزودن `Provider`/`ProviderStatus` و فیلدهای افزایشی DTO |
+
+---
+
 هر ماژول کسب‌وکار همان شش برش را تکرار می‌کند. این فصل توضیح می‌دهد هر برش در *این* کد چه می‌کند، با
 کلاس‌ها، annotationها و قراردادهای مشخصی که با آن‌ها روبه‌رو می‌شوید.
 
@@ -274,6 +302,8 @@ User *—1 Role                 Appointment 1—* MedicalDocument 1—* Document
 | `AppointmentStatus` | `PENDING`، `CONFIRMED`، `CANCELLED`، `COMPLETED` | `appointments.status` |
 | `BookingProposalStatus` | `DRAFT`، `CONFIRMED`، `REJECTED`، `EXPIRED` | `booking_proposals.status` |
 | `VirtualSessionStatus` | `SCHEDULED`، `IN_PROGRESS`، `COMPLETED`، `CANCELLED` | `virtual_sessions.status` |
+| `Provider` (هدف PRD) | `SELF_HOSTED_JITSI`، `JAAS`، `FALLBACK_LINK` | **پیاده‌سازی نشده** |
+| `ProviderStatus` (هدف PRD) | `AVAILABLE`، `DEGRADED`، `UNAVAILABLE`، `UNKNOWN` | **پیاده‌سازی نشده** |
 | `ReminderStatus` | `CONFIRMED`، `COMPLETED`، `CANCELLED`، `DISMISSED` | `reminders.status` |
 | `ReminderType` | `APPOINTMENT` | `reminders.type` |
 | `NotificationType` | `REMINDER_DUE`، `APPOINTMENT_BOOKED`، `APPOINTMENT_RESCHEDULED`، `APPOINTMENT_CANCELLED`، `APPOINTMENT_COMPLETED`، `DOCTOR_VERIFIED`، `DOCTOR_REJECTED`، `TEST`، `OTP` | `notifications.type` |
@@ -400,3 +430,11 @@ User *—1 Role                 Appointment 1—* MedicalDocument 1—* Document
 | `common/config/PasswordConfig` | bean `BCryptPasswordEncoder` |
 | `common/config/OpenApiConfig` | Info، اسکیمای `bearerAuth`، server |
 | `common/config/ApiErrorResponsesCustomizer` | پاسخ‌های خطای مشترک روی هر عملیات |
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (لایه‌های فعلی ویدیو و وابستگی مستقیم به `JaaS`)، ب (پورت/آداپتور و DTOهای افزایشی) و ج (شکاف) اضافه شد.
+- `Provider` و `ProviderStatus` به‌عنوان `enum`های هدف و «پیاده‌سازی نشده» به جدول شمارشی‌ها افزوده شدند.
+- شمارش‌های کهنهٔ موجودیت/DTO/کنترلر در بخش الف اصلاح شد.

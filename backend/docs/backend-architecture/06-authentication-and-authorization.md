@@ -1,5 +1,35 @@
 # ۶. احراز هویت و مجوز دسترسی
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام کلاس‌ها، مسیر `endpoint`ها، فیلدها و کدهای خطا داخل بک‌تیک قرار گرفته‌اند. نمودارهای `Mermaid` ذاتاً چپ‌به‌راست‌اند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- احراز هویت API بدون‌حالت است: `JwtAuthenticationFilter` توکن `Bearer`/کوکی `hamyar_access_token` را با `JwtAccessTokenIssuer` (`HS256`، عمر ۹۰۰ ثانیه) بررسی می‌کند، زنده‌بودن آن را در `AccessTokenStore` (Redis) و فعال‌بودن حساب را در `ActiveUserDirectory` چک می‌کند. (بخش‌های تفصیلی زیر که از محدودیت‌های قدیمی می‌گویند با کد فعلی هم‌خوان شده‌اند.)
+- در ویدیو: `SessionController.session` با `@AuthenticationPrincipal` فقط `principal.id()` را می‌دهد و `SessionService.session` مالکیت را با `AppointmentRepository.findByIdForParty(appointmentId, userId)` اعمال می‌کند؛ پنجرهٔ مجاز ۱۵ دقیقه پیش از `startAt` تا `endAt` است (`SessionWindowException`، `403 AUTH-012`). هدرهای `Cache-Control: no-store` و `Pragma: no-cache` روی پاسخ‌های جلسه ست می‌شوند (`SessionController.forbidCaching`).
+- نقش در جلسه از نوبت گرفته می‌شود: `boolean moderator = appointment.getDoctor().getUser().getId().equals(userId)` و توکن `JaaS` با `moderator="true"` (رشته) فقط برای پزشک صادر می‌شود (`SessionService.withMeeting`، `JaasTokenIssuer.context`).
+- وب‌هوک `POST /webhooks/jaas` در `SecurityConfig` از CSRF مستثنی و `permitAll` است؛ احراز هویت آن امضای `HMAC-SHA256` هدر `X-Jaas-Signature` است (`JaasSignatureVerifier.verify`). بدون `JAAS_WEBHOOK_SECRET` پاسخ `503 SRV-002` است و هیچ رویدادی پذیرفته نمی‌شود.
+- رازها فقط سمت سرور خوانده می‌شوند (`JAAS_PRIVATE_KEY`، `JAAS_API_KEY_ID`، `JAAS_WEBHOOK_SECRET` از `JaasProperties`) و `SessionMeetingResponse` فقط `domain`، `appId`، `room`، `token` و `expiresAt` را برمی‌گرداند؛ کلید خصوصی، `kid`، پرچم `moderator` یا دادهٔ شخصی در پاسخ نیست. با `JaaS` غیرفعال، `GET /session` پاسخ `200` با دادهٔ ذخیره‌شده و `joinUrl=null`/`meeting=null` می‌دهد.
+- **در کد فعلی وجود ندارد:** احراز هویت مبتنی بر `JWT` برای `Jitsi` سلف‌هاست (`HS256` با راز مشترک)، اعتبارسنجی وب‌هوک ارائه‌دهنده‌های غیر از `JaaS`، و هر کنترل مجوزی برای `provider status`/`reconnect`/`failover`.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- انتخاب ارائه‌دهنده فقط در بک‌اند انجام می‌شود؛ کلاینت نه ارائه‌دهنده انتخاب می‌کند و نه `fallback` را تحریک می‌کند.
+- فقط **پزشک و بیمار تعیین‌شدهٔ همان نوبت** اجازهٔ ورود دارند؛ نقش از رکورد نوبت گرفته می‌شود، نه از درخواست. مرز پنجرهٔ زمانی و `no-store` حفظ می‌شود.
+- رازهای امضای `JWT` (چه `JaaS` و چه `Jitsi` سلف‌هاست) **فقط سمت سرور** می‌مانند؛ فرانت‌اند هرگز راز ارائه‌دهنده، کلید امضا یا اعتبارنامهٔ زیرساخت داخلی را دریافت نمی‌کند.
+- اعتبارسنجی امضای وب‌هوک برای هر ارائه‌دهندهٔ دارای وب‌هوک الزامی است؛ برای `JaaS` همان `HMAC-SHA256` موجود و برای `Jitsi` سلف‌هاست فقط سازوکار تأییدشده و مستند (در صورت پشتیبانی ارائه‌دهنده).
+- توکن ورود هر ارائه‌دهنده محدود به همان اتاق، همان کاربر و همان نقش است؛ توکن `HS256` سلف‌هاست با `JWT_APP_ID`/`JWT_APP_SECRET` امضا می‌شود و فقط در بک‌اند نگه داشته می‌شود.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود صدور/اعتبارسنجی توکن `Jitsi` سلف‌هاست | افزودن آداپتور `HS256` با راز سمت سرور و کنترل `iss`/`aud`/`sub` مطابق `infra/jitsi/README.md` |
+| نبود وب‌هوک چند‌ارائه‌دهنده | مسیر/اعتبارسنج مؤلفه‌ای برای هر ارائه‌دهنده با امضای اجباری |
+| نبود `endpoint`های `status`/`reconnect`/`failover` | هر مسیر جدید باید همان قاعدهٔ `findByIdForParty` و `@PreAuthorize` را رعایت کند |
+| خطر نشت راز در لاگ/پاسخ | آزمون منفی و بازبینی DTO/لاگ برای یقین از عدم ارسال `token`/راز به جاهای غیرمجاز |
+
+---
+
 ## ۶.۱ مدل در یک بند
 
 این API **بدون‌حالت** است: نه `HttpSession`، نه context امنیتی سمت سرور. فراخوان هویت خود را با یک
@@ -460,6 +490,7 @@ Redis را — فهرست ایرادهای تأییدشده در فصل ۱۵.
 | نقش | endpointها |
 |---|---|
 | `ROLE_DOCTOR` (۱۱) | `GET/PUT /doctors/me/profile`، `GET /doctors/me/appointments`، پنج عملیات `/doctors/me/slots…`، `PATCH /appointments/{id}/complete`، `PUT /appointments/{id}/session/link`، `GET /doctors/me/appointments/{id}/patient-summary` |
+| هر دو طرف نوبت (بدون `@PreAuthorize` نقش) | `GET /appointments/{id}/session`، `GET /appointments/{id}/attendance-report` (مالکیت با `findByIdForParty`) |
 | `ROLE_PATIENT` (۲) | `PUT /appointments/{id}/share-summary`، `POST /appointments/{id}/review` |
 | `ROLE_ADMIN` (۱، سطح کلاس) | همهٔ هندلرهای `/admin/**` |
 
@@ -498,3 +529,12 @@ Redis را — فهرست ایرادهای تأییدشده در فصل ۱۵.
   یک `@Bean` از `SecurityConfig` است (نه `@Component`، تا Boot آن را دوباره در زنجیرهٔ servlet ثبت نکند).
 - هش رمز: `BCryptPasswordEncoder` (`common/config/PasswordConfig`) — salted، عمداً کند، با محدودیت ۷۲
   بایتی ورودی که با `@Size(max = 72)` + `@Pattern` روی DTOهای رمز رعایت می‌شود.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (وضعیت فعلی احراز هویت ویدیو و وب‌هوک)، ب (هدف امنیتی PRD) و ج (شکاف) اضافه شد.
+- قواعد امنیتی ویدیو: مالکیت با `findByIdForParty`، پنجرهٔ ۱۵ دقیقه‌ای، `no-store`، `permitAll` وب‌هوک با امضای `HMAC` و محدودیت راز به سرور مستند شد.
+- الزامات هدف (فقط پزشک/بیمار، راز سمت سرور، امضای وب‌هوک، توکن محدود به اتاق/کاربر/نقش) از PRD اضافه شد.
+- در نسخهٔ پیشین، رد `PUT /session/link` همیشه با `422 BIZ-010` ثبت شده بود؛ **به‌روزرسانی Phase 1:** رد `422` فقط با `JaaS` فعال است؛ با `JaaS` غیرفعال لینک ذخیره می‌شود و پاسخ `joinUrl`/`meeting` تهی دارد.

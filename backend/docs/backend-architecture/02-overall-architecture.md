@@ -1,5 +1,32 @@
 # ۲. معماری کلی
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و اصطلاحات فنی، نام کلاس‌ها، مسیر `endpoint`ها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند. نمودارهای `Mermaid` و `ASCII` ذاتاً چپ‌به‌راست‌اند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- سبک معماری همچنان **مونولیت ماژولار package-by-feature با برش سه‌لایه‌ای** است؛ پکیج‌های هم‌سطح فعلی شامل ماژول‌های قدیمی به‌همراه `video`، `assistant`، `payment`، `wallet` و `ticket` هستند.
+- ماژول `video` (`backend/src/main/java/ir/ArkByte/hamyar/video/`) امروز فقط پیاده‌سازی `JaaS` است: `api/JaasWebhookController`، `config/JaasProperties`/`JaasConfig`، `domain/JaasWebhookEvent`/`JaasParticipantConnection`، `repository/`، `service/Jaas*` (شامل `JaasTokenIssuer`، `JaasRoomService`، `JaasSignatureVerifier`، پردازش وب‌هوک و محاسبهٔ حضور).
+- `appointment/service/SessionService` مستقیماً به `JaasProperties`، `JaasTokenIssuer` و `JaasRoomService` وابسته است و `doctor/service/MeetingUrlGenerator` نیز به `JaasProperties` وابسته است؛ نتیجه: `appointment → video` و `doctor → video` و `video → appointment`/`doctor` (وابستگی حلقه‌ای در سطح ماژول).
+- **لایهٔ انتزاع ارائه‌دهنده در کد فعلی وجود ندارد**؛ فقط کلاس‌های `JaaS`-محور هستند. انتخاب ارائه‌دهنده، `failover`، `reconnect` و لینک جایگزین مشترک نیز وجود ندارند.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- لایهٔ `Provider Abstraction Layer` در ماژول `video` به‌صورت یک پورت (مشابه پورت‌های `SymptomAnalyzer`/`EmailNotificationSender`) با متدهای `createRoom`، `join`، `getStatus` و `healthCheck` اضافه می‌شود.
+- `ProviderSelectionService` انتخاب را فقط در بک‌اند و با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` انجام می‌دهد؛ انتخاب هم‌زمانی‌امن و در حد امکان idempotent است و روی `VirtualSession` ذخیره می‌شود.
+- فرانت‌اند هرگز ارائه‌دهنده انتخاب یا `fallback` نمی‌کند؛ `SessionService` فقط به پورت و سرویس انتخاب وابسته می‌شود، نه به کلاس‌های `JaaS`.
+- `failover` جریان رسانهٔ زنده را جابه‌جا نمی‌کند؛ هر دو طرف باید خارج و با دادهٔ جدید وارد شوند و بازیابی ارائه‌دهندهٔ بالاتر جلسهٔ فعال را خودکار تغییر نمی‌دهد.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود پورت و آداپتورهای ارائه‌دهنده | تعریف پورت در `video` و پیاده‌سازی `SelfHostedJitsiProvider`/`JaasProvider`/`FallbackLinkProvider` |
+| وابستگی مستقیم `SessionService` به `JAAS` | تزریق پورت و `ProviderSelectionService` به‌جای کلاس‌های `Jaas*` |
+| نبود سرویس انتخاب/سلامت | ساخت `ProviderSelectionService` با قفل ردیف جلسه و کش کوتاه `ProviderStatus` |
+| نبود `healthCheck` | افزودن سلامت چهار سرویس `Jitsi` و سلامت اتصال/احراز/ساخت اتاق `JaaS` |
+
+---
+
 ## ۲.۱ سبک معماری‌ای که واقعاً پیاده شده است
 
 بهترین توصیف برای این بک‌اند، **مونولیت ماژولار با ماژول‌بندی بر اساس قابلیت (package-by-feature) و یک
@@ -43,7 +70,9 @@ src/main/java/ir/ArkByte/hamyar/
 ├── assessment/                       تحلیل قاعده‌محور علائم + ارجاع
 ├── admin/                            تأیید، بازبینی، دادهٔ مرجع
 ├── location/                         استان/شهر/منطقه، آدرس ساخت‌یافته
-└── audit/                            انتشار شناسهٔ عامل برای تریگرها
+├── audit/                            انتشار شناسهٔ عامل برای تریگرها
+├── video/                            یکپارچه‌سازی ویدیو (`JaaS` امروز؛ زیرساخت `Jitsi` سلف‌هاست آماده)
+└── ماژول‌های افزوده‌شده: assistant/، payment/، wallet/، ticket/
 ```
 
 هر ماژول قابلیت همان شکل درونی را تکرار می‌کند:
@@ -202,6 +231,8 @@ sequenceDiagram
 
 ## ۲.۶ «پورت‌ها» کجا هستند
 
+> **بازبینی:** پورت ویدیو (`createRoom`، `join`، `getStatus`، `healthCheck`) در کد فعلی **وجود ندارد** و در حالت هدف اضافه می‌شود.
+
 | پورت | آداپتور(ها) | سازوکار انتخاب |
 |---|---|---|
 | `common/integration/SpeechToTextClient` | `NotConfiguredSpeechToTextClient` | تنها پیاده‌سازی؛ `IntegrationUnavailableException` پرتاب می‌کند |
@@ -212,6 +243,8 @@ sequenceDiagram
 دیگر (Redis، JPA، انتقال SMTP) مستقیماً استفاده می‌شود.
 
 ## ۲.۷ نمودار معماری با مرزهای ماژول
+
+> **یادداشت بازبینی:** در معماری هدف، یک پورت `VideoProvider` و سرویس `ProviderSelectionService` در ماژول `video` اضافه می‌شود و `appointment` فقط از طريق پورت با آنی صحبت می‌کند. جزئیات در [17-video-provider-architecture.md](17-video-provider-architecture.md).
 
 ```mermaid
 flowchart LR
@@ -299,3 +332,11 @@ flowchart LR
 > نکته: حلقهٔ `appointment ↔ doctor` در این نمودار نشان داده نشده است تا خوانایی حفظ شود؛ وجود آن در
 > [12-module-dependencies.md](12-module-dependencies.md) توضیح داده شده است (چرخهٔ سطح کلاس، نه چرخهٔ
 > bean).
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (وضعیت فعلی ماژول `video` و وابستگی مستقیم به `JaaS`)، ب (پورت ارائه‌دهنده/انتخاب متمرکز) و ج (شکاف) اضافه شد.
+- ماژول‌های `video`، `assistant`، `payment`، `wallet` و `ticket` به درخت ساختار افزوده شدند.
+- تصریح شد که پورت ویدیو و `ProviderSelectionService` در کد فعلی وجود ندارند و در حالت هدف اضافه می‌شوند.

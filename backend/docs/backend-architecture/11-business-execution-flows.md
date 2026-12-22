@@ -1,5 +1,87 @@
 # ۱۱. جریان‌های اجرایی مهم
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام کلاس‌ها، متدها، مسیر `endpoint`ها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند. نمودارهای `Mermaid` ذاتاً چپ‌به‌راست‌اند و متن فارسی پیرامون آن‌ها آمده است.
+
+## الف) وضعیت فعلی (As-Is) — جریان ورود و وب‌هوک
+
+**ورود به جلسهٔ مجازی (`GET /appointments/{id}/session`)**: `SessionController.session` هدر `no-store` را ست می‌کند و `SessionService.session` را صدا می‌زند. سرویس نوبت را با `findByIdForParty` می‌خواند، وضعیت `PENDING`/`CONFIRMED` را چک می‌کند، برای `IN_PERSON` پاسخ بدون لینک برمی‌گرداند، پنجرهٔ `[startAt - 15m, endAt]` را با `Clock` بررسی می‌کند (`SessionWindowException`) و سپس `startIfScheduled` وضعیت `SCHEDULED` را به `IN_PROGRESS` می‌برد (مستقل از `JaaS`). اگر `JaasProperties.isEnabled()` نباشد، دادهٔ ذخیره‌شدهٔ جلسه با `joinUrl=null` و `meeting=null` و پاسخ `200` برمی‌گردد. اگر `JaaS` فعال باشد، `withMeeting` نام اتاق را با `JaasRoomService.roomFor` تضمین می‌کند (`MeetingUrlGenerator` اتاق `hamyar-<32hex>` می‌سازد و در `availability_slots.meeting_url` می‌نویسد)، `JaasTokenIssuer.issue` توکن `RS256` را با `moderator` فقط برای پزشک صادر می‌کند و `SessionMeetingResponse` با فیلد `room` را برمی‌گرداند.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as بیمار یا پزشک
+    participant CT as SessionController
+    participant SS as SessionService
+    participant RS as JaasRoomService
+    participant TI as JaasTokenIssuer
+    participant DB as PostgreSQL
+    C->>CT: GET /appointments/{id}/session
+    CT->>SS: session(userId, id)
+    SS->>DB: AppointmentRepository.findByIdForParty
+    SS->>SS: بررسی وضعیت و پنجرهٔ [startAt-15m, endAt]
+    SS->>DB: VirtualSessionRepository.findByAppointmentId (startIfScheduled)
+    alt JaaS غیرفعال
+        SS-->>CT: SessionInfoResponse(joinUrl=null, meeting=null)
+    else JaaS فعال
+        SS->>RS: roomFor(appointment) [ساخت/بازخوانی اتاق]
+        RS->>DB: AvailabilitySlotRepository.save در صورت چرخش اتاق
+        SS->>TI: issue(room, callerId, name, now, endAt, moderator)
+        TI-->>SS: SignedJaasToken
+        SS-->>CT: SessionInfoResponse(joinUrl, meeting)
+    end
+    CT-->>C: 200 + Cache-Control: no-store
+```
+
+**وب‌هوک `JaaS` (`POST /webhooks/jaas`)**: `JaasWebhookController.receive` بدنهٔ خام را تا ۱۰۰KB می‌خواند، `JaasSignatureVerifier.verify` امضای `X-Jaas-Signature` (`t`، `v1`، `HMAC-SHA256`، تلورانس ۳۰۰s) را بررسی می‌کند، `JaasWebhookIntakeService.store` رویداد را با `idempotency_key` یکتا در `jaas_webhook_events` ذخیره می‌کند (`23505` = تکراری → `200`). `JaasWebhookProcessingScheduler` هر ۳۰ ثانیه رویدادهای `PENDING` را بر اساس `event_ts` می‌خواند، `JaasWebhookClaimService` با `UPDATE` شرطی و `claim_token` قفل می‌کند، `JaasWebhookEventProcessor` در تراکنش `REQUIRES_NEW` با `FOR UPDATE` هندلر را اجرا می‌کند (`JaasRoomBindingHandler` برای `ROOM_CREATED`/`ROOM_DESTROYED`، `JaasParticipantConnectionHandler` برای `PARTICIPANT_JOINED`/`PARTICIPANT_LEFT`) و خطا با `back-off` نمایی تا ۵ تلاش تکرار یا `FAILED` می‌شود.
+
+**در کد فعلی وجود ندارد:** جریان انتخاب ارائه‌دهنده، `failover`، `reconnect`، `healthCheck` و لینک جایگزین مشترک.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+**جریان انتخاب ارائه‌دهنده (هدف):** در ورود/درخواست جلسه، `ProviderSelectionService` با قفل ردیف جلسه وضعیت سلامت ارائه‌دهنده‌ها را می‌خواند (کش کوتاه `ProviderStatus`) و با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` یکی را انتخاب و روی `VirtualSession` ثبت می‌کند. اگر جلسه قبلاً ارائه‌دهندهٔ ثبت‌شده دارد، همان برگردانده می‌شود (idempotent) و بازیابی ارائه‌دهندهٔ بالاتر جلسهٔ فعال را تغییر نمی‌دهد.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as کلاینت (فرانت‌اند)
+    participant CT as SessionController
+    participant SS as SessionService
+    participant PS as ProviderSelectionService
+    participant PV as VideoProvider
+    participant DB as PostgreSQL
+    C->>CT: درخواست جلسه/ورود (بدون انتخاب ارائه‌دهنده)
+    CT->>SS: join/session(userId, id)
+    SS->>PS: select(session) [قفل ردیف]
+    PS->>DB: خواندن VirtualSession.provider ثبت‌شده
+    alt ارائه‌دهنده قبلاً ثبت شده
+        PS-->>SS: همان provider (idempotent)
+    else انتخاب اولیه/بازگشت صریح
+        PS->>PV: getStatus/healthCheck برای هر ارائه‌دهنده
+        PV-->>PS: ProviderStatus
+        PS->>PS: اولویت SELF_HOSTED_JITSI > JAAS > FALLBACK_LINK
+        PS->>DB: ثبت provider، provider_status، fallback_reason
+    end
+    SS->>PV: join(session, user)
+    PV-->>SS: JoinCredentials(url, token, expiresAt)
+    SS-->>CT: پاسخ با دادهٔ ورود
+    CT-->>C: 200
+```
+
+**جریان `failover` (هدف):** هنگام ناموجود شدن ارائه‌دهندهٔ انتخاب‌شده در یک جلسهٔ فعال، سرویس `failover` را آغاز می‌کند، `failover_count` را افزایش می‌دهد، `fallback_reason`/`provider_status` را ثبت می‌کند و پاسخ/اعلان `reconnect` می‌دهد. **انتقال شفاف جریان رسانهٔ زنده پشتیبانی نمی‌شود؛ هر دو شرکت‌کننده باید جلسه را ترک کنند و با دادهٔ ورود جدید دوباره وارد شوند.** `reconnect` صریح ارائه‌دهنده را دوباره ارزیابی می‌کند، اما بازیابی یک ارائه‌دهندهٔ بالاتر به‌خودی‌خود جلسهٔ فعال را جابه‌جا نمی‌کند.
+
+**لینک جایگزین مشترک (هدف):** وقتی هر دو ارائه‌دهندهٔ سالم موجود نباشند، `FALLBACK_LINK` انتخاب می‌شود؛ هر دو طرف همان `URL` را پس از کنترل `findByIdForParty` و داخل پنجره دریافت می‌کنند و `URL` تاریخ انقضا دارد.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| جریان ورود به `JaaS` گره خورده | افزودن گام انتخاب و آداپتور پورت |
+| نبود جریان `failover`/`reconnect` | پیاده‌سازی آغاز/پایان `failover`، افزایش `failover_count` و خروج/ورود دوباره |
+| نبود لینک جایگزین مشترک | افزودن جریان تولید/انقضا/برگرداندن همان `URL` برای دو طرف |
+| نبود `healthCheck` | افزودن بررسی سلامت و کش کوتاه `ProviderStatus` |
+
+---
+
 هر جریان زیر از کلاس‌ها و متدهای واقعی ردیابی شده است. جایی که یک گام «در همان تراکنش» رخ می‌دهد، داخل
 یک متد سرویس دارای `@Transactional` است.
 
@@ -364,3 +446,10 @@ sequenceDiagram
 5. `AuditService.recordActor` پیش از نوشتن حساس فراخوانی می‌شود در: ثبت‌نام، بازیابی رمز، ورود، رزرو،
    جابه‌جایی، لغو، تکمیل، ایجاد نظر، ایجاد ارزیابی و هر تغییر توسط مدیر.
 6. اعلان‌ها در همان تراکنش نوشته می‌شوند؛ شکست ایمیل هرگز آن را rollback نمی‌کند (به‌جز OTP).
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (جریان واقعی ورود و وب‌هوک `JaaS` همراه نمودار) و ب (جریان هدف انتخاب، `failover` و لینک جایگزین) و ج (شکاف) اضافه شد.
+- تأکید شد که انتقال شفاف رسانهٔ زنده پشتیبانی نمی‌شود و بازیابی ارائه‌دهنده جلسهٔ فعال را خودکار تغییر نمی‌دهد.

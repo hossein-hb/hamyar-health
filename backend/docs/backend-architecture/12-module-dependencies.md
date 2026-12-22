@@ -1,5 +1,34 @@
 # ۱۲. وابستگی‌های بین‌ماژولی
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام ماژول‌ها، کلاس‌ها و متدها داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند. ماتریس و نمودارها ذاتاً چپ‌به‌راست‌اند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- ماتریس بخش ۱۲.۱ ماژول ویدیو و ماژول‌های جدیدتر (`assistant`، `payment`، `wallet`، `ticket`) را ندارد. وابستگی‌های واقعی ویدیو در کد فعلی:
+  - `appointment → video`: `SessionService` به `JaasProperties`، `JaasTokenIssuer`، `JaasRoomService` و `SignedJaasToken` وابسته است؛ `AttendanceReportService` به `JaasAttendanceService`، `JaasWebhookProcessingStateService` و DTOهای حضور وابسته است.
+  - `doctor → video`: `MeetingUrlGenerator` به `JaasProperties` وابسته است.
+  - `video → appointment`: `JaasRoomService` و `JaasRoomBindingResolver`/`VirtualSessionRepository` به `VirtualSession`، `Appointment`، `VirtualSessionRepository` و `AppointmentStatus`/`ConsultationType` وابسته‌اند؛ `JaasAttendanceService` نیز به `VirtualSessionRepository` و `Appointment` نیاز دارد.
+  - `video → doctor`: `JaasRoomService`، `JaasRoomBindingResolver` و `JaasWebhookProcessingStateService` از `MeetingUrlGenerator` استفاده می‌کنند.
+  - `video → user/notification`: در کد فعلی ویدیو به `User`/`RoleName` برای تشخیص هویت شرکت‌کننده (`JaasParticipantIdentityResolver`) وابسته است؛ به `notification` وابسته نیست.
+- **در کد فعلی وجود ندارد:** پورت مشترک ارائه‌دهنده که وابستگی مستقیم `appointment`/`doctor` به `JaaS` را قطع کند، و ماژول/کلاس مستقل برای `Jitsi` سلف‌هاست یا `FALLBACK_LINK`.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- `appointment` و `doctor` فقط به پورت `VideoProvider` و `ProviderSelectionService` در ماژول `video` وابسته می‌شوند؛ آداپتورهای `SelfHostedJitsiProvider`، `JaasProvider` و `FallbackLinkProvider` جزئیات ارائه‌دهنده را پنهان می‌کنند.
+- `video` می‌تواند برای `healthCheck` به سرویس‌های سلامت/پیکربندی وابسته باشد، اما نباید فرانت‌اند یا منطق انتخاب در لایه‌ای دیگر داشته باشد. انتخاب فقط در بک‌اند و در `ProviderSelectionService` متمرکز است.
+- وابستگی مستقیم `MeetingUrlGenerator` به `JaasProperties` در حالت هدف به پورت/مدیریت اتاق منتقل می‌شود تا وابستگی `doctor → JaaS` حذف شود.
+- چرخهٔ `appointment ↔ video` در سطح ماژول می‌تواند باقی بماند، اما باید مثل چرخه‌های فعلی فقط بین کلاس‌ها باشد و هیچ چرخهٔ constructor-injection نسازد.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| وابستگی مستقیم `appointment`/`doctor` به `Jaas*` | انتقال به پشت پورت `VideoProvider` |
+| نبود آداپتور `Jitsi` سلف‌هاست و `FALLBACK_LINK` | افزودن پیاده‌سازی‌ها در ماژول `video` |
+| ماتریس قدیمی بدون `video`/`payment`/`wallet`/`ticket` | تکمیل ماتریس و بررسی چرخه‌های جدید |
+
+---
+
 ## ۱۲.۱ ماتریس سطح ماژول
 
 سطرها به ستون‌ها وابسته‌اند (خوانده‌شده از importها و امضای constructorها).
@@ -206,3 +235,10 @@ flowchart LR
    نگهداری شوند.
 6. **`AuditService` روی غیر PostgreSQL بی‌صدا no-op است** — برای تست‌های H2 درست است، اما یعنی یک dialect
    بدپیکربندی‌شده در production انتساب عامل را بدون هیچ خطایی متوقف می‌کند.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (وابستگی‌های واقعی `appointment ↔ video` و `doctor → video`)، ب (کاهش کوپلینگ با پورت و سرویس انتخاب) و ج (شکاف) اضافه شد.
+- وابستگی `video → user` برای تشخیص هویت و وابستگی `AttendanceReportService → video` ثبت شد.

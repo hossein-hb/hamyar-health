@@ -1,5 +1,33 @@
 # ۱۰. پیکربندی و راه‌اندازی اپلیکیشن
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام propertyها، متغیرهای محیطی، کلاس‌ها و فایل‌ها داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- پیکربندی ویدیو در `backend/src/main/resources/application.properties` فقط با پیشوند `hamyar.jaas` است: `enabled` (`JAAS_ENABLED` پیش‌فرض `false`)، `app-id`، `api-key-id`، `private-key` (کلید `PKCS#8`)، `jwt-ttl-seconds` (۳۶۰۰)، `domain` (`8x8.vc`)، `webhook-secret`، `webhook-timestamp-tolerance-seconds` (۳۰۰)، `webhook-processing-max-attempts` (۵)، `claim-lease-seconds` (۳۰۰)، `retry-base-seconds` (۳۰)، `batch-size` (۵۰) و دو بازهٔ نظرسنجی (۳۰۰۰۰/۶۰۰۰۰ میلی‌ثانیه). `JaasProperties` این مقادیر را bind می‌کند و `JaasTokenIssuer` هنگام فعال بودن `JaaS` نبود `app-id`/`api-key-id`/`private-key` را با استثنا رد می‌کند.
+- `compose.yaml` ریشه متغیرهای `JAAS_ENABLED`، `JAAS_APP_ID`، `JAAS_API_KEY_ID`، `JAAS_PRIVATE_KEY`، `JAAS_JWT_TTL_SECONDS`، `JAAS_DOMAIN`، `JAAS_WEBHOOK_SECRET` و پارامترهای پردازش وب‌هوک را به کانتینر `backend` می‌دهد؛ نام‌ها در `.env.example` ریشه هم هستند.
+- پشتهٔ `Jitsi` سلف‌هاست در `infra/jitsi/docker-compose.yaml` (پروژهٔ جدا `hamyar-jitsi`) و `infra/jitsi/.env.example` آماده است: `web`/`prosody`/`jicofo`/`jvb`، `PUBLIC_URL`، `DISABLE_HTTPS=1` پشت پروکسی لبه، `ENABLE_XMPP_WEBSOCKET=1`، `JVB_PORT=10000` (تنها `UDP` عمومی)، `ENABLE_AUTH=1`، `AUTH_TYPE=jwt`، `ENABLE_GUESTS=0`، `JWT_APP_ID`/`JWT_APP_SECRET`/`JWT_ACCEPTED_ISSUERS`/`JWT_ACCEPTED_AUDIENCES`/`JWT_ALLOW_EMPTY=0`. طبق `infra/jitsi/README.md` این پشته **هنوز راه‌اندازی نشده** و اتصال بک‌اند به آن (متغیرهای `HAMYAR_JITSI_*`) **در کد فعلی وجود ندارد**.
+- تعداد jobهای `@Scheduled` فعلی بیش از یک است: `ReminderDispatchScheduler`، `AppointmentPaymentExpiryScheduler` (`hamyar.appointment.payment-expiry.*`) و `JaasWebhookProcessingScheduler` (`hamyar.jaas.webhook-processing-*`).
+- `Actuator` و هیچ `endpoint` سلامت/متریک در `pom.xml`/کد نیست؛ `infra/jitsi/README.md` نیز نظارت را دستی/عملیاتی توصیه می‌کند.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- افزودن پیکربندی چند‌ارائه‌دهنده در `application.properties` (پیشنهاد پیشوند `hamyar.video.*`): اولویت/فعال‌بودن هر ارائه‌دهنده، بازهٔ `healthCheck` و TTL کش `ProviderStatus`، تنظیمات `Jitsi` سلف‌هاست (فعال‌سازی، دامنه، `appId`، راز `HS256`، `iss`/`aud`) و TTL/انقضای لینک جایگزین مشترک. مقادیر حساس فقط از متغیر محیطی خوانده شوند.
+- بک‌اند باید ارائه‌دهندهٔ `SELF_HOSTED_JITSI` را بشناسد (`HAMYAR_JITSI_*` مطابق `infra/jitsi/README.md`: `HAMYAR_JITSI_DOMAIN`، `HAMYAR_JITSI_APP_ID`، `HAMYAR_JITSI_APP_SECRET`، `HAMYAR_JITSI_TOKEN_TTL`، `HAMYAR_JITSI_ENABLED`). این متغیرها هنوز در `compose.yaml` ریشه نیستند و باید **بدون دست زدن به `JAAS_*`** اضافه شوند.
+- پشتهٔ `Jitsi` جدا از `compose.yaml` ریشه بماند (`name: hamyar-jitsi`، شبکه و `CONFIG` جدا)؛ استقرار production با فایل/پیکربندی مستقل (`PUBLIC_URL`، `JVB_ADVERTISE_IPS`، گواهی TLS در پروکسی لبه، پورت‌های `80/tcp`، `443/tcp`، `10000/udp`) انجام شود.
+- `healthCheck`های هدف: برای `Jitsi` سلف‌هاست `web`/`prosody`/`jicofo`/`jvb` و برای `JaaS` اتصال‌پذیری، خطای احراز هویت و خطای ساخت اتاق.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود `HAMYAR_JITSI_*` در بک‌اند و `compose.yaml` | افزودن property/کلاس پیکربندی و متغیر محیطی بدون تغییر تنظیمات `JAAS_*` |
+| نبود پیکربندی سلامت/اولویت/لینک جایگزین | افزودن `hamyar.video.*` با پیش‌فرض‌های امن |
+| نبود `Actuator`/سلامت | افزودن مکانیزم `healthCheck` مستقل یا `Actuator` اختیاری بدون شکستن بوت |
+| `Jitsi` سلف‌هاست راه‌اندازی نشده | استقرار جداگانه با DNS/TLS/فایروال و `UDP 10000` طبق `infra/jitsi/README.md` |
+
+---
+
 ## ۱۰.۱ نقطهٔ ورود
 
 `src/main/java/ir/ArkByte/hamyar/HamyarApplication.java`
@@ -200,3 +228,10 @@ HAMYAR_CORS_ALLOWED_ORIGIN=http://localhost:5173 \
 | `http://localhost:8080/swagger-ui/index.html` | Swagger UI |
 | `http://localhost:8080/` | صفحهٔ ابزاری درون‌بسته (`src/main/resources/static/index.html`) |
 | `http://localhost:8080/actuator/**` | **در دسترس نیست** (وابستگی Actuator وجود ندارد) |
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (تنظیمات `hamyar.jaas.*` و `compose.yaml`، پشتهٔ آمادهٔ `infra/jitsi` و نبود اتصال بک‌اند، تعداد واقعی jobها و نبود `Actuator`)، ب (پیکربندی هدف `HAMYAR_JITSI_*`، سلامت و لینک جایگزین) و ج (شکاف) اضافه شد.
+- تصریح شد که پشتهٔ `Jitsi` در پروژهٔ جدا `hamyar-jitsi` است و فقط `jvb` با `UDP 10000` به شبکهٔ عمومی نیاز دارد.

@@ -1,5 +1,47 @@
 # ۵. معماری API و endpointها
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و مسیر `endpoint`ها، متدهای HTTP، نام DTOها و کدهای خطا داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند.
+
+## الف) وضعیت فعلی (As-Is)
+
+قراردادهای پایهٔ بخش ۵.۱ تا ۵.۱۳ توضیح داده شده‌اند، اما شمارش و فهرست کنترلرها قدیمی است: مخزن فعلی **۲۸ کنترلر** دارد (از جمله `video/api/JaasWebhookController` و کنترلرهای `payment`، `wallet`، `ticket`، `assistant` و اسناد پزشکی). `endpoint`های ویدیوی فعلی:
+
+| متد + مسیر | احراز هویت | درخواست / پاسخ | رفتار فعلی (کد) |
+|---|---|---|---|
+| `GET /appointments/{id}/session` | طرفین نوبت (`findByIdForParty`) | — / `SessionInfoResponse` | پنجرهٔ ۱۵ دقیقه پیش تا `endAt`؛ ورود اول `SCHEDULED` را `IN_PROGRESS` می‌کند (مستقل از `JaaS`)؛ با `JaaS` فعال پاسخ شامل `joinUrl` و `meeting` با `room` و توکن `RS256` است؛ با `JaaS` غیرفعال پاسخ `200` با دادهٔ ذخیره‌شده و `joinUrl=null`/`meeting=null` است؛ هدر `Cache-Control: no-store` |
+| `PUT /appointments/{id}/session/link` | `ROLE_DOCTOR` + مالک | `SessionLinkRequest{joinUrl}` / `SessionInfoResponse` | با `JaaS` فعال **`422 BIZ-010`** برمی‌گرداند («اتاق جلسه به‌صورت خودکار ساخته می‌شود و قابل جایگزینی نیست») و چیزی ذخیره نمی‌کند؛ با `JaaS` غیرفعال لینک را ذخیره می‌کند و `200` با دادهٔ ذخیره‌شده و `joinUrl=null`/`meeting=null` می‌دهد و هیچ جلسهٔ `JaaS` جدیدی ساخته یا به‌روز نمی‌شود |
+| `GET /appointments/{id}/attendance-report` | طرفین نوبت | — / `AttendanceReportResponse` | گزارش حضور مشتق از رویدادهای ذخیره‌شدهٔ `JaaS`؛ برای نوبت حضوری `422 BIZ-010` |
+| `POST /webhooks/jaas` | عمومی با امضای `X-Jaas-Signature` (معاف از CSRF) | بدنهٔ خام JSON | `200` دریافت/تکراری، `400` بدنهٔ بد، `401` امضای نامعتبر، `413` حجم بیش از ۱۰۰KB، `415` نوع محتوا، `503` نبود راز وب‌هوک |
+| `GET /appointments/{id}/session` (بیرون پنجره) | طرفین | — | `403 AUTH-012` با زمان `availableFrom` (`SessionWindowException`) |
+
+**در کد فعلی وجود ندارد:** `endpoint`های وضعیت ارائه‌دهنده، `join` جداگانه، `end session` صریح، `reconnect` و رویداد `failover`؛ همچنین هیچ `endpoint`ی برای لینک جایگزین مشترک نیست.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+| قابلیت PRD | وضعیت فعلی | مسیر هدف (پیشنهادی، بدون شکسن قرارداد) |
+|---|---|---|
+| دریافت جلسهٔ مجازی | موجود: `GET /appointments/{id}/session` | حفظ مسیر و پاسخ؛ افزودن اختیاری `provider` و `providerStatus` |
+| ورود (`join`) | در پاسخهمان `GET /session` ادغام شده | حفظ `meeting`/`joinUrl`؛ در صورت نیاز `POST /appointments/{id}/session/join` افزایشی |
+| وضعیت ارائه‌دهنده (`provider status`) | **وجود ندارد** | `GET /appointments/{id}/session/provider-status` یا فیلد در پاسخ جلسه |
+| پایان جلسه (`end session`) | غیرمستقیم با `PATCH /appointments/{id}/complete|cancel` | `POST /appointments/{id}/session/end` افزایشی در صورت نیاز |
+| اتصال مجدد (`reconnect`) | **وجود ندارد** | `POST /appointments/{id}/session/reconnect` با ارزیابی مجدد و خروج/ورود دوباره |
+| رویداد `failover` | **وجود ندارد** | فیلد `failoverOccurred`/`fallbackReason` در پاسخ یا `GET /appointments/{id}/session/failover-events` |
+
+- انتخاب ارائه‌دهنده فقط در بک‌اند است؛ API هرگز از کلاینت ارائه‌دهنده یا `fallback` نمی‌پذیرد.
+- **هیچ تغییر شکستنی** در مسیرها، متدها، نام فیلدها یا کدهای خطای فعلی مجاز نیست؛ همهٔ افزوده‌ها اختیاری یا `endpoint` جدیدند.
+- `PUT /appointments/{id}/session/link` با `JaaS` فعال `422` است و با `JaaS` غیرفعال لینک را ذخیره می‌کند ولی `joinUrl`/`meeting` تهی برمی‌گرداند؛ هر تغییر رفتاری آن باید آگاهانه و مستند باشد و به لینک جایگزین مشترک PRD گره بخورد.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود `endpoint`های `provider status`/`reconnect`/`end`/`failover` | افزودن افزایشی با حفظ قرارداد |
+| نبود فیلدهای ارائه‌دهنده در پاسخ | افزودن `provider`/`providerStatus` به `SessionInfoResponse` به‌صورت اختیاری |
+| ناهم‌خوانی جدول قدیمی `PUT /session/link` | اصلاح مستندات به رفتار واقعی: `422 BIZ-010` با `JaaS` فعال و ذخیرهٔ لینک با پاسخ بدون دادهٔ ورود با `JaaS` غیرفعال |
+| لینک جایگزین مشترک | افزودن مسیر/رفتار با کنترل مجوز طرفین و انقضا |
+
+---
+
 ## ۵.۱ قراردادهایی که برای هر endpoint برقرار است
 
 | موضوع | قاعده | محل پیاده‌سازی |
@@ -154,7 +196,8 @@
 | متد + مسیر | هدف | احراز هویت | درخواست | پاسخ | موفقیت | خطاها |
 |---|---|---|---|---|---|---|
 | `GET /appointments/{id}/session` | جزئیات حضور؛ آدرس ورود فقط داخل پنجره | فقط طرفین | — | `SessionInfoResponse` | ۲۰۰ | ۴۰۳ `AUTH-011`/`AUTH-012` بیرون پنجره، ۴۰۴، ۴۰۹ `BIZ-004` لغو/تکمیل‌شده |
-| `PUT /appointments/{id}/session/link` | پزشک لینک ویدیوی اسلات را جایگزین می‌کند | `ROLE_DOCTOR` + مالک | `SessionLinkRequest{joinUrl}` | `SessionInfoResponse` | ۲۰۰ | ۴۰۴، ۴۰۹ `BIZ-004`، ۴۲۲ حضوری |
+| `PUT /appointments/{id}/session/link` | با `JaaS` فعال `422 BIZ-010` می‌دهد؛ با `JaaS` غیرفعال لینک را ذخیره می‌کند و `joinUrl`/`meeting` تهی برمی‌گرداند | `ROLE_DOCTOR` + مالک | `SessionLinkRequest{joinUrl}` | `SessionInfoResponse` | ۲۰۰ (فقط `JaaS` غیرفعال) | ۴۰۴، ۴۰۹ `BIZ-004`، ۴۲۲ `BIZ-010` (حضوری یا `JaaS` فعال) |
+| `GET /appointments/{id}/attendance-report` | گزارش حضور از رویدادهای `JaaS` | طرفین نوبت | — | `AttendanceReportResponse` | ۲۰۰ | ۴۰۴، ۴۲۲ حضوری |
 | `POST /voice-assistant/appointments` (JSON) | تحلیل متن به پیشنهاد `DRAFT` | هر نقش | `VoiceBookingRequest{text}` | `VoiceBookingResponse{transcript,proposal}` | ۲۰۱ | ۴۲۲ `BIZ-010` متن خالی |
 | `POST /voice-assistant/appointments` (multipart، part با نام `audio`) | تبدیل گفتار سپس تحلیل | هر نقش | فایل `audio` | `VoiceBookingResponse` | ۲۰۱ | ۴۱۳ `VAL-003`، ۴۱۵ `VAL-002`، ۴۲۲، ۵۰۳ `SRV-002` |
 | `GET /voice-assistant/appointments/{proposalId}` | خواندن یک پیشنهاد؛ پیش‌نویس کهنه `EXPIRED` می‌شود | مالک | — | `BookingProposalResponse` | ۲۰۰ | ۴۰۴ |
@@ -445,3 +488,12 @@ Scheduler انقضا (`AppointmentPaymentExpiryScheduler`): به‌صورت دو
 - **`OPTIONS`** توسط پیکربندی CORS مدیریت می‌شود (`allowedMethods` شامل آن است) و جداگانه مجوز نمی‌گیرد.
 - **بدون نسخه‌بندی** (بدون `/v1`)، بدون ETag/`If-Match` (قفل خوش‌بینانه فقط وقتی عدم‌تطابق `@Version`
   داخل تراکنش تشخیص داده شود، به‌صورت ۴۰۹ ظاهر می‌شود).
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (جدول واقعی `endpoint`های ویدیوی فعلی شامل `GET /webhooks/jaas` و `GET /attendance-report`)، ب (نگاشت قابلیت‌های PRD به مسیرهای افزایشی) و ج (شکاف) اضافه شد.
+- در نسخهٔ پیشین، رفتار `PUT /appointments/{id}/session/link` به‌صورت همیشگی `422 BIZ-010` ثبت شده بود؛ این ادعا کهنه است.
+- **به‌روزرسانی Phase 1:** `GET /session` و `PUT /session/link` با `JaaS` فعال/غیرفعال اصلاح شدند و فیلد `meeting.room` مستند شد؛ `roomName` در `API` وجود ندارد.
+- الزام «هیچ تغییر شکستنی» و منع انتخاب ارائه‌دهنده از سمت کلاینت ثبت شد.
