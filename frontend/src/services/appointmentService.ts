@@ -162,17 +162,19 @@ export interface AppointmentDetail {
   payment?: AppointmentPaymentSummary | null;
 }
 
+export interface SessionMeetingInfo {
+  domain?: string;
+  appId?: string;
+  room?: string;
+  token?: string;
+  expiresAt?: string;
+}
+
 export interface SessionInfo {
   sessionType: 'VIRTUAL' | 'IN_PERSON';
   locationAddress?: string | null;
   joinUrl?: string | null;
-  meeting?: {
-    domain?: string;
-    appId?: string;
-    room?: string;
-    token?: string;
-    expiresAt?: string;
-  } | null;
+  meeting?: SessionMeetingInfo | null;
   startAt: string;
   endAt: string;
   status: string;

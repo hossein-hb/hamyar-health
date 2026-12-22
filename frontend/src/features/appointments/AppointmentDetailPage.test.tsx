@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import AppointmentDetailPage from './AppointmentDetailPage';
 import { apiRequest } from '../../services/apiClient';
+import { loadJitsiExternalApi } from '../../services/jitsiExternalApi';
 import { formatDateTime, formatToman } from '../tickets/ticketLabels';
+
+vi.mock('../../services/jitsiExternalApi', () => ({
+  loadJitsiExternalApi: vi.fn()
+}));
 
 vi.mock('../../services/apiClient', () => {
   class ApiError extends Error {
@@ -18,6 +23,48 @@ vi.mock('../../services/apiClient', () => {
 });
 
 const mockedApiRequest = vi.mocked(apiRequest);
+const mockedLoadJitsiExternalApi = vi.mocked(loadJitsiExternalApi);
+
+type JitsiListener = (...args: unknown[]) => void;
+
+interface FakeJitsiOptions {
+  roomName: string;
+  parentNode: HTMLElement;
+  jwt: string;
+  onload?: () => void;
+}
+
+class FakeJitsiMeetExternalAPI {
+  static instances: FakeJitsiMeetExternalAPI[] = [];
+  domain: string;
+  options: FakeJitsiOptions;
+  disposed = false;
+  listeners = new Map<string, JitsiListener[]>();
+  removedListeners: Array<{ event: string; listener: JitsiListener }> = [];
+
+  constructor(domain: string, options: FakeJitsiOptions) {
+    this.domain = domain;
+    this.options = options;
+    FakeJitsiMeetExternalAPI.instances.push(this);
+    options.onload?.();
+  }
+
+  addListener(event: string, listener: JitsiListener) {
+    const current = this.listeners.get(event) ?? [];
+    current.push(listener);
+    this.listeners.set(event, current);
+  }
+
+  removeListener(event: string, listener: JitsiListener) {
+    this.removedListeners.push({ event, listener });
+    const current = this.listeners.get(event) ?? [];
+    this.listeners.set(event, current.filter((item) => item !== listener));
+  }
+
+  dispose() {
+    this.disposed = true;
+  }
+}
 
 const futureDeadline = () => new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
@@ -46,7 +93,9 @@ interface BackendOptions {
   reviewResponse?: Record<string, unknown>;
   reviewError?: unknown;
   session?: Record<string, unknown>;
+  sessionResponses?: Array<Record<string, unknown>>;
   sessionError?: unknown;
+  sessionGate?: Promise<void>;
 }
 
 function createBackend(options: BackendOptions = {}) {
@@ -58,7 +107,8 @@ function createBackend(options: BackendOptions = {}) {
       currency: 'IRT',
       ...(options.wallet ?? {})
     } as Record<string, any>,
-    getCount: 0
+    getCount: 0,
+    sessionCount: 0
   };
 
   mockedApiRequest.mockImplementation(
@@ -107,7 +157,14 @@ function createBackend(options: BackendOptions = {}) {
         ) as never;
       }
       if (url === `/appointments/${state.appointment.id}/session` && method === 'GET') {
+        const sessionCall = state.sessionCount++;
+        if (options.sessionGate) await options.sessionGate;
         if (options.sessionError) return Promise.reject(options.sessionError);
+        if (options.sessionResponses) {
+          return (options.sessionResponses[
+            Math.min(sessionCall, options.sessionResponses.length - 1)
+          ] ?? {}) as never;
+        }
         return (options.session ?? {}) as never;
       }
       if (url === `/appointments/${state.appointment.id}` && method === 'GET') {
@@ -142,9 +199,28 @@ async function flushAsync() {
   });
 }
 
+const jaasSession = (overrides: Record<string, unknown> = {}) => ({
+  sessionType: 'VIRTUAL',
+  joinUrl: 'https://8x8.vc/vpaas-magic-cookie-test-app/hamyar-test-room',
+  meeting: {
+    domain: '8x8.vc',
+    appId: 'vpaas-magic-cookie-test-app',
+    room: 'hamyar-test-room',
+    token: 'signed-jaas-token',
+    expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString()
+  },
+  startAt: baseAppointment.startAt,
+  endAt: baseAppointment.endAt,
+  status: 'CONFIRMED',
+  ...overrides
+});
+
 describe('AppointmentDetailPage', () => {
   beforeEach(() => {
     mockedApiRequest.mockReset();
+    mockedLoadJitsiExternalApi.mockReset();
+    mockedLoadJitsiExternalApi.mockResolvedValue(FakeJitsiMeetExternalAPI as never);
+    FakeJitsiMeetExternalAPI.instances = [];
   });
 
   afterEach(() => {
@@ -193,16 +269,8 @@ describe('AppointmentDetailPage', () => {
     ).toBe(true);
   });
 
-  it('reloads session details after wallet payment confirms a virtual appointment', async () => {
-    createBackend({
-      session: {
-        sessionType: 'VIRTUAL',
-        joinUrl: 'https://meet.example.test/room-after-pay',
-        startAt: baseAppointment.startAt,
-        endAt: baseAppointment.endAt,
-        status: 'CONFIRMED'
-      }
-    });
+  it('shows the join action after wallet payment and fetches session data on confirmation', async () => {
+    createBackend({ session: jaasSession() });
     render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
 
     await screen.findByTestId('payment-countdown');
@@ -213,12 +281,19 @@ describe('AppointmentDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'پرداخت از کیف پول' }));
 
     expect(await screen.findByText('پرداخت با موفقیت انجام شد و نوبت تأیید شد.')).toBeDefined();
-    expect((await screen.findByTestId('session-join-url')).textContent).toContain(
-      'https://meet.example.test/room-after-pay'
-    );
     expect(
       mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
     ).toHaveLength(1);
+
+    fireEvent.click(await screen.findByTestId('join-meeting-button'));
+
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(2);
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
   });
 
   it('does not show CONFIRMED or success when payment returns but appointment is still pending', async () => {
@@ -606,26 +681,52 @@ describe('AppointmentDetailPage', () => {
     expect(screen.queryByTestId('appointment-paid-at')).toBeNull();
   });
 
-  it('shows the virtual join link only when the session endpoint returns it', async () => {
+  it('fetches the session on page load for a virtual appointment and maps meeting.room to the meeting entry', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: jaasSession({ status: 'IN_PROGRESS' })
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(1);
+    expect(screen.getByTestId('session-details').textContent).toContain('IN_PROGRESS');
+    expect(screen.queryByText(/8x8\.vc/)).toBeNull();
+  });
+
+  it('shows persisted session info and no join action when JaaS is disabled (meeting is null)', async () => {
     createBackend({
       appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
       session: {
         sessionType: 'VIRTUAL',
         joinUrl: 'https://meet.example.test/room-1',
+        meeting: null,
         startAt: baseAppointment.startAt,
         endAt: baseAppointment.endAt,
-        status: 'CONFIRMED'
+        status: 'IN_PROGRESS'
       }
     });
-    const first = render(
-      <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
-    );
-    expect((await screen.findByTestId('session-join-url')).textContent).toContain(
-      'https://meet.example.test/room-1'
-    );
-    first.unmount();
-    cleanup();
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
 
+    expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
+      'در دسترس نیست'
+    );
+    expect(screen.getByTestId('session-details').textContent).toContain('IN_PROGRESS');
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
+    expect(screen.queryByText(/meet\.example\.test/)).toBeNull();
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+    expect(screen.queryByTestId('manual-join-link')).toBeNull();
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(1);
+  });
+
+  it('shows the AUTH-012 window notice on page load without exposing a join action', async () => {
     createBackend({
       appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
       sessionError: {
@@ -638,6 +739,7 @@ describe('AppointmentDetailPage', () => {
     expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
       'از ۱۵ دقیقه پیش از شروع'
     );
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
     expect(screen.queryByTestId('session-join-url')).toBeNull();
   });
 
@@ -672,6 +774,7 @@ describe('AppointmentDetailPage', () => {
     expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
       'لغو یا تکمیل شده است'
     );
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
     expect(screen.queryByTestId('session-join-url')).toBeNull();
     expect(screen.queryByTestId('session-error')).toBeNull();
   });
@@ -691,6 +794,7 @@ describe('AppointmentDetailPage', () => {
       'دسترسی ندارید'
     );
     expect(screen.queryByTestId('session-unavailable')).toBeNull();
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
     expect(screen.queryByTestId('session-join-url')).toBeNull();
   });
 
@@ -709,13 +813,7 @@ describe('AppointmentDetailPage', () => {
           paidAt: '2026-12-10T08:05:00.000Z'
         }
       },
-      session: {
-        sessionType: 'VIRTUAL',
-        joinUrl: 'https://meet.example.test/doctor-room',
-        startAt: baseAppointment.startAt,
-        endAt: baseAppointment.endAt,
-        status: 'CONFIRMED'
-      }
+      session: jaasSession()
     });
     render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={onNavigate} />);
 
@@ -733,11 +831,415 @@ describe('AppointmentDetailPage', () => {
     expect(
       mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/wallet'))
     ).toHaveLength(0);
-    expect((await screen.findByTestId('session-join-url')).textContent).toContain(
-      'https://meet.example.test/doctor-room'
-    );
+    fireEvent.click(await screen.findByTestId('join-meeting-button'));
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    expect(FakeJitsiMeetExternalAPI.instances[0].options.jwt).toBe('signed-jaas-token');
     fireEvent.click(screen.getByRole('button', { name: 'بازگشت' }));
     expect(onNavigate).toHaveBeenCalledWith('doctor-dashboard');
+  });
+
+  it('joins a JaaS meeting with the fresh session token through the IFrame API', async () => {
+    const session = jaasSession();
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    const joinButton = await screen.findByTestId('join-meeting-button');
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(1);
+
+    fireEvent.click(joinButton);
+
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(2);
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
+    expect(mockedLoadJitsiExternalApi).toHaveBeenCalledWith(
+      '8x8.vc',
+      'vpaas-magic-cookie-test-app'
+    );
+    const instance = FakeJitsiMeetExternalAPI.instances[0];
+    expect(instance.domain).toBe('8x8.vc');
+    expect(instance.options.roomName).toBe('vpaas-magic-cookie-test-app/hamyar-test-room');
+    expect(instance.options.jwt).toBe('signed-jaas-token');
+    expect(instance.options.parentNode).toBe(screen.getByTestId('jaas-meeting-container'));
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+    expect(screen.queryByTestId('manual-join-link')).toBeNull();
+    expect(screen.queryByRole('link', { name: /ورود به جلسه/ })).toBeNull();
+  });
+
+  it('uses authenticated Jitsi entry for both doctor and patient with their own token', async () => {
+    const roles = ['DOCTOR', 'PATIENT'] as const;
+    for (const role of roles) {
+      FakeJitsiMeetExternalAPI.instances = [];
+      mockedLoadJitsiExternalApi.mockClear();
+      const token = role === 'DOCTOR' ? 'doctor-jaas-token' : 'patient-jaas-token';
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession({
+          meeting: {
+            domain: '8x8.vc',
+            appId: 'vpaas-magic-cookie-test-app',
+            room: 'hamyar-test-room',
+            token,
+            expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString()
+          }
+        })
+      });
+      const view = render(
+        <AppointmentDetailPage appointmentId={501} role={role} onNavigate={vi.fn()} />
+      );
+
+      fireEvent.click(await screen.findByTestId('join-meeting-button'));
+      await waitFor(() => {
+        expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+      });
+      expect(FakeJitsiMeetExternalAPI.instances[0].options.jwt).toBe(token);
+      view.unmount();
+      cleanup();
+    }
+  });
+
+  it('does not expose the meeting entry when the page-load meeting has missing authentication data', async () => {
+    const session = jaasSession({
+      meeting: {
+        domain: '8x8.vc',
+        appId: 'vpaas-magic-cookie-test-app',
+        room: 'hamyar-test-room',
+        token: '',
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString()
+      }
+    });
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
+      'در دسترس نیست'
+    );
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+    expect(screen.queryByTestId('manual-join-link')).toBeNull();
+  });
+
+  it('does not expose the meeting entry for an expired page-load meeting token', async () => {
+    const session = jaasSession({
+      meeting: {
+        domain: '8x8.vc',
+        appId: 'vpaas-magic-cookie-test-app',
+        room: 'hamyar-test-room',
+        token: 'expired-token',
+        expiresAt: new Date(Date.now() - 60 * 1000).toISOString()
+      }
+    });
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
+      'در دسترس نیست'
+    );
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+  });
+
+  it('shows the unavailable video service message when the session endpoint has no meeting', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: {
+        sessionType: 'VIRTUAL',
+        joinUrl: null,
+        meeting: null,
+        startAt: baseAppointment.startAt,
+        endAt: baseAppointment.endAt,
+        status: 'IN_PROGRESS'
+      }
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+    expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
+      'در دسترس نیست'
+    );
+    expect(screen.queryByTestId('join-meeting-button')).toBeNull();
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(screen.queryByTestId('session-join-url')).toBeNull();
+    expect(screen.queryByTestId('manual-join-link')).toBeNull();
+  });
+
+  it('uses the fresh token from the Join request instead of the page-load token', async () => {
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    const createSession = (token: string) =>
+      jaasSession({
+        meeting: {
+          domain: '8x8.vc',
+          appId: 'vpaas-magic-cookie-test-app',
+          room: 'hamyar-test-room',
+          token,
+          expiresAt
+        }
+      });
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionResponses: [createSession('page-load-token'), createSession('fresh-join-token')]
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    const joinButton = await screen.findByTestId('join-meeting-button');
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    fireEvent.click(joinButton);
+
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    expect(FakeJitsiMeetExternalAPI.instances[0].options.jwt).toBe('fresh-join-token');
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(2);
+  });
+
+  it('uses the fresh room from the Join response', async () => {
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    const createSession = (room: string) =>
+      jaasSession({
+        meeting: {
+          domain: '8x8.vc',
+          appId: 'vpaas-magic-cookie-test-app',
+          room,
+          token: 'signed-jaas-token',
+          expiresAt
+        }
+      });
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionResponses: [createSession('hamyar-page-room'), createSession('hamyar-fresh-room')]
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    fireEvent.click(await screen.findByTestId('join-meeting-button'));
+
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    expect(FakeJitsiMeetExternalAPI.instances[0].options.roomName).toBe(
+      'vpaas-magic-cookie-test-app/hamyar-fresh-room'
+    );
+  });
+
+  it('does not initialize JaaS with the page-load token when the fresh Join request fails', async () => {
+    const options: BackendOptions = {
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: jaasSession()
+    };
+    createBackend(options);
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    const joinButton = await screen.findByTestId('join-meeting-button');
+    options.sessionError = { status: 500, code: 'SRV-001', message: 'خطای سرور در دریافت جلسه' };
+    fireEvent.click(joinButton);
+
+    expect((await screen.findByTestId('session-error')).textContent).toContain(
+      'خطای سرور در دریافت جلسه'
+    );
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('jaas-meeting')).toBeNull();
+  });
+
+  it('does not initialize JaaS when the fresh Join response has meeting null', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionResponses: [
+        jaasSession(),
+        jaasSession({ joinUrl: null, meeting: null })
+      ]
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    fireEvent.click(await screen.findByTestId('join-meeting-button'));
+
+    expect((await screen.findByTestId('join-error')).textContent).toContain('در دسترس نیست');
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('jaas-meeting')).toBeNull();
+  });
+
+  it('does not initialize JaaS when the fresh Join response has an expired token', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      sessionResponses: [
+        jaasSession(),
+        jaasSession({
+          meeting: {
+            domain: '8x8.vc',
+            appId: 'vpaas-magic-cookie-test-app',
+            room: 'hamyar-test-room',
+            token: 'expired-fresh-token',
+            expiresAt: new Date(Date.now() - 60 * 1000).toISOString()
+          }
+        })
+      ]
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    fireEvent.click(await screen.findByTestId('join-meeting-button'));
+
+    expect((await screen.findByTestId('join-error')).textContent).toContain('اعتبار');
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('jaas-meeting')).toBeNull();
+  });
+
+  it('does not initialize JaaS when the fresh Join meeting has missing or invalid fields', async () => {
+    const validMeeting = {
+      domain: '8x8.vc',
+      appId: 'vpaas-magic-cookie-test-app',
+      room: 'hamyar-test-room',
+      token: 'fresh-join-token',
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString()
+    };
+    const invalidMeetings = [
+      { ...validMeeting, domain: '' },
+      { ...validMeeting, appId: '' },
+      { ...validMeeting, room: '' },
+      { ...validMeeting, token: '' },
+      { ...validMeeting, expiresAt: 'not-a-date' }
+    ];
+    for (const meeting of invalidMeetings) {
+      createBackend({
+        appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+        sessionResponses: [jaasSession(), jaasSession({ meeting })]
+      });
+      const view = render(
+        <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
+      );
+
+      fireEvent.click(await screen.findByTestId('join-meeting-button'));
+
+      expect((await screen.findByTestId('join-error')).textContent).toContain('دوباره تلاش کنید');
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+      expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('jaas-meeting')).toBeNull();
+      view.unmount();
+      cleanup();
+      mockedLoadJitsiExternalApi.mockClear();
+    }
+  });
+
+  it('does not initialize JaaS when the fresh Join request settles after unmount', async () => {
+    let releaseSession!: () => void;
+    const sessionGate = new Promise<void>((resolve) => {
+      releaseSession = resolve;
+    });
+    const options: BackendOptions = {
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: jaasSession()
+    };
+    createBackend(options);
+    const view = render(
+      <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />
+    );
+
+    const joinButton = await screen.findByTestId('join-meeting-button');
+    options.sessionGate = sessionGate;
+    fireEvent.click(joinButton);
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(2);
+    view.unmount();
+
+    await act(async () => {
+      releaseSession();
+    });
+    await flushAsync();
+
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(0);
+    expect(mockedLoadJitsiExternalApi).not.toHaveBeenCalled();
+  });
+
+  it('disposes the Jitsi instance and removes its listener when leaving the meeting', async () => {
+    createBackend({
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: jaasSession()
+    });
+    render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+    fireEvent.click(await screen.findByTestId('join-meeting-button'));
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    const instance = FakeJitsiMeetExternalAPI.instances[0];
+    expect(instance.listeners.get('readyToClose')).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId('leave-meeting-button'));
+
+    await waitFor(() => {
+      expect(instance.disposed).toBe(true);
+    });
+    expect(
+      instance.removedListeners.some((entry) => entry.event === 'readyToClose')
+    ).toBe(true);
+    expect(screen.queryByTestId('jaas-meeting')).toBeNull();
+  });
+
+  it('does not create duplicate session requests or Jitsi instances on repeated Join clicks', async () => {
+    let releaseSession!: () => void;
+    const sessionGate = new Promise<void>((resolve) => {
+      releaseSession = resolve;
+    });
+    const options: BackendOptions = {
+      appointment: { status: 'CONFIRMED', paymentExpiresAt: null },
+      session: jaasSession()
+    };
+    createBackend(options);
+    render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+    const joinButton = await screen.findByTestId('join-meeting-button');
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(1);
+
+    options.sessionGate = sessionGate;
+    fireEvent.click(joinButton);
+    fireEvent.click(joinButton);
+    fireEvent.click(joinButton);
+
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(2);
+
+    await act(async () => {
+      releaseSession();
+    });
+
+    await waitFor(() => {
+      expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    });
+    expect(await screen.findByTestId('jaas-meeting')).toBeDefined();
+    expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1);
+    expect(mockedLoadJitsiExternalApi).toHaveBeenCalledTimes(1);
+    expect(
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+    ).toHaveLength(2);
   });
 
   it('does not load wallet or session for a doctor viewing a pending-payment appointment', async () => {

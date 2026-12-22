@@ -16,12 +16,14 @@ import {
   ArrowBack as BackIcon,
   Cancel as CancelIcon,
   EventAvailable as EventIcon,
-  Payment as PaymentIcon
+  Payment as PaymentIcon,
+  VideoCall as VideoCallIcon
 } from '@mui/icons-material';
 import {
   appointmentService,
   type AppointmentDetail,
-  type SessionInfo
+  type SessionInfo,
+  type SessionMeetingInfo
 } from '../../services/appointmentService';
 import type { UserRole } from '../../types/auth';
 import { paymentService } from '../../services/paymentService';
@@ -49,6 +51,7 @@ import { isDeadlinePassed, usePaymentCountdown } from './usePaymentCountdown';
 import ReviewForm from '../reviews/ReviewForm';
 import MedicalDocumentsSection from './MedicalDocumentsSection';
 import PrescriptionDocumentsSection from './PrescriptionDocumentsSection';
+import JaasMeeting, { type JaasMeetingConfig } from './JaasMeeting';
 
 interface AppointmentDetailPageProps {
   appointmentId: number;
@@ -65,6 +68,22 @@ const isExpiredError = (err: unknown, message: string): boolean => {
   return conflict && (message.includes('مهلت پرداخت') || message.includes('منقضی'));
 };
 
+// Map the API session meeting (meeting.room) to the internal JaasMeeting prop (roomName).
+const toJaasMeetingConfig = (
+  meeting: SessionMeetingInfo | null | undefined
+): JaasMeetingConfig | null => {
+  if (!meeting) return null;
+  const domain = meeting.domain?.trim() ?? '';
+  const appId = meeting.appId?.trim() ?? '';
+  const roomName = meeting.room?.trim() ?? '';
+  const token = meeting.token?.trim() ?? '';
+  if (!domain || !appId || !roomName || !token) return null;
+  const expiresAtRaw = meeting.expiresAt?.trim();
+  const expiresAt = expiresAtRaw ? Date.parse(expiresAtRaw) : Number.NaN;
+  if (expiresAtRaw && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) return null;
+  return { domain, appId, roomName, token, expiresAt: expiresAtRaw ? meeting.expiresAt : undefined };
+};
+
 export default function AppointmentDetailPage({
   appointmentId,
   role,
@@ -77,6 +96,9 @@ export default function AppointmentDetailPage({
   const [sessionLoading, setSessionLoading] = useState(false);
   const [sessionNotice, setSessionNotice] = useState('');
   const [sessionError, setSessionError] = useState('');
+  const [activeMeeting, setActiveMeeting] = useState<JaasMeetingConfig | null>(null);
+  const [joinLoading, setJoinLoading] = useState(false);
+  const [joinError, setJoinError] = useState('');
   const [wallet, setWallet] = useState<WalletResponse | null>(null);
   const [walletError, setWalletError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -90,6 +112,8 @@ export default function AppointmentDetailPage({
   const mountedRef = useRef(true);
   const appointmentRequestRef = useRef(0);
   const sessionRequestRef = useRef(0);
+  const joinRequestRef = useRef(0);
+  const joiningRef = useRef(false);
   const retryTimerRef = useRef<number | null>(null);
   const isDoctor = role === 'DOCTOR';
   const isPatient = !isDoctor && role !== 'ADMIN';
@@ -200,11 +224,16 @@ export default function AppointmentDetailPage({
     clearRetryTimer();
     appointmentRequestRef.current += 1;
     sessionRequestRef.current += 1;
+    joinRequestRef.current += 1;
+    joiningRef.current = false;
     setAppointment(null);
     setSession(null);
     setSessionLoading(false);
     setSessionNotice('');
     setSessionError('');
+    setActiveMeeting(null);
+    setJoinLoading(false);
+    setJoinError('');
     setWallet(null);
     setWalletError('');
     setActionError('');
@@ -338,6 +367,11 @@ export default function AppointmentDetailPage({
       setCancelDialogOpen(false);
       setLocalExpired(false);
       setInsufficientBalance(false);
+      setSession(null);
+      setSessionNotice('');
+      setSessionError('');
+      setActiveMeeting(null);
+      setJoinError('');
       setSuccess('نوبت با موفقیت لغو شد.');
       void loadWallet();
     } catch (err: unknown) {
@@ -353,6 +387,86 @@ export default function AppointmentDetailPage({
     if (!appointment) return;
     onNavigate?.('wallet', { returnAppointmentId: appointment.id });
   };
+
+  const handleJoinMeeting = async () => {
+    if (!appointment || joiningRef.current || activeMeeting) return;
+    const requestId = ++joinRequestRef.current;
+    joiningRef.current = true;
+    setJoinLoading(true);
+    setJoinError('');
+    setSessionNotice('');
+    setSessionError('');
+    try {
+      const info = await appointmentService.getSessionInfo(appointment.id);
+      if (!mountedRef.current || requestId !== joinRequestRef.current) return;
+      setSession(info);
+
+      if (info.sessionType !== 'VIRTUAL') {
+        setJoinError('این نوبت ویدیویی نیست.');
+        return;
+      }
+
+      if (info.meeting == null) {
+        setJoinError(
+          'سرویس جلسه ویدیویی در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.'
+        );
+        return;
+      }
+
+      const meeting: SessionMeetingInfo = info.meeting;
+      const domain = meeting.domain?.trim() ?? '';
+      const appId = meeting.appId?.trim() ?? '';
+      const roomName = meeting.room?.trim() ?? '';
+      const token = meeting.token?.trim() ?? '';
+      if (!domain || !appId || !roomName || !token) {
+        setJoinError(
+          'اطلاعات احراز هویت جلسه ویدیویی در دسترس نیست. لطفاً دوباره تلاش کنید.'
+        );
+        return;
+      }
+      const expiresAtRaw = meeting.expiresAt?.trim();
+      const expiresAt = expiresAtRaw ? Date.parse(expiresAtRaw) : Number.NaN;
+      if (expiresAtRaw && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) {
+        setJoinError('اعتبار نشست جلسه ویدیویی پایان یافته است. لطفاً دوباره تلاش کنید.');
+        return;
+      }
+      setActiveMeeting({
+        domain,
+        appId,
+        roomName,
+        token,
+        expiresAt: expiresAtRaw ? meeting.expiresAt : undefined
+      });
+    } catch (err: unknown) {
+      if (!mountedRef.current || requestId !== joinRequestRef.current) return;
+      const record = err as { status?: number; code?: string } | null;
+      if (record?.status === 403 && record?.code === 'AUTH-012') {
+        setSessionNotice(
+          extractErrorMessage(err, 'لینک جلسه از ۱۵ دقیقه پیش از شروع ویزیت در دسترس است.')
+        );
+      } else if (record?.code === 'BIZ-004') {
+        setSession(null);
+        setSessionNotice(
+          extractErrorMessage(err, 'وضعیت این نوبت تغییر کرده است و اطلاعات جلسه در دسترس نیست.')
+        );
+      } else if (record?.status === 503) {
+        setJoinError(
+          extractErrorMessage(err, 'سرویس جلسه ویدیویی در حال حاضر پیکربندی نشده است.')
+        );
+      } else {
+        setSessionError(extractErrorMessage(err, 'خطا در دریافت اطلاعات جلسه.'));
+      }
+    } finally {
+      if (requestId === joinRequestRef.current) {
+        joiningRef.current = false;
+        if (mountedRef.current) setJoinLoading(false);
+      }
+    }
+  };
+
+  const handleCloseMeeting = useCallback(() => {
+    setActiveMeeting(null);
+  }, []);
 
   if (loading) {
     return <LoadingState message="در حال دریافت جزئیات نوبت..." />;
@@ -402,6 +516,8 @@ export default function AppointmentDetailPage({
       : appointment.cancellationReason === 'RESCHEDULED'
       ? 'جابه‌جا شده'
       : null;
+  const sessionMeeting =
+    session?.sessionType === 'VIRTUAL' ? toJaasMeetingConfig(session.meeting) : null;
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 880, mx: 'auto' }}>
@@ -593,44 +709,96 @@ export default function AppointmentDetailPage({
               <Typography variant="h6" sx={{ fontWeight: 700 }}>
                 اطلاعات حضور
               </Typography>
-              {sessionLoading && (
-                <Typography variant="body2" color="text.secondary" data-testid="session-loading">
-                  در حال دریافت اطلاعات جلسه...
-                </Typography>
-              )}
-              {!sessionLoading && sessionError && (
-                <Alert severity="warning" data-testid="session-error">
-                  {sessionError}
-                </Alert>
-              )}
-              {!sessionLoading && !sessionError && sessionNotice && (
-                <Alert severity="info" data-testid="session-unavailable">
-                  {sessionNotice}
-                </Alert>
-              )}
-              {!sessionLoading && !sessionError && !sessionNotice &&
-                session?.sessionType === 'IN_PERSON' && session.locationAddress && (
-                <Typography variant="body1" data-testid="session-address">
-                  نشانی مطب: {session.locationAddress}
-                </Typography>
-              )}
-              {!sessionLoading && !sessionError && !sessionNotice &&
-                session?.sessionType === 'VIRTUAL' && session.joinUrl && (
-                <Stack spacing={0.5}>
-                  <Typography variant="body1" data-testid="session-join-url">
-                    لینک جلسه: {session.joinUrl}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    این لینک فقط تا پایان زمان جلسه در دسترس است.
-                  </Typography>
+
+              {appointment.sessionType === 'IN_PERSON' ? (
+                <>
+                  {sessionLoading && (
+                    <Typography variant="body2" color="text.secondary" data-testid="session-loading">
+                      در حال دریافت اطلاعات جلسه...
+                    </Typography>
+                  )}
+                  {!sessionLoading && sessionError && (
+                    <Alert severity="warning" data-testid="session-error">
+                      {sessionError}
+                    </Alert>
+                  )}
+                  {!sessionLoading && !sessionError && sessionNotice && (
+                    <Alert severity="info" data-testid="session-unavailable">
+                      {sessionNotice}
+                    </Alert>
+                  )}
+                  {!sessionLoading && !sessionError && !sessionNotice &&
+                    session?.sessionType === 'IN_PERSON' && session.locationAddress && (
+                    <Typography variant="body1" data-testid="session-address">
+                      نشانی مطب: {session.locationAddress}
+                    </Typography>
+                  )}
+                  {!sessionLoading && !sessionError && !sessionNotice &&
+                    session?.sessionType === 'IN_PERSON' && !session.locationAddress && (
+                    <Typography variant="body2" color="text.secondary" data-testid="session-unavailable">
+                      اطلاعات حضور در حال حاضر در دسترس نیست.
+                    </Typography>
+                  )}
+                </>
+              ) : (
+                <Stack spacing={1.5}>
+                  {sessionLoading && (
+                    <Typography variant="body2" color="text.secondary" data-testid="session-loading">
+                      در حال دریافت اطلاعات جلسه...
+                    </Typography>
+                  )}
+                  {!sessionLoading && sessionError && (
+                    <Alert severity="warning" data-testid="session-error">
+                      {sessionError}
+                    </Alert>
+                  )}
+                  {!sessionLoading && !sessionError && sessionNotice && (
+                    <Alert severity="info" data-testid="session-unavailable">
+                      {sessionNotice}
+                    </Alert>
+                  )}
+                  {joinError && (
+                    <Alert severity="error" data-testid="join-error">
+                      {joinError}
+                    </Alert>
+                  )}
+                  {!sessionLoading && !sessionError && !sessionNotice && session && (
+                    <>
+                      <Typography variant="body2" color="text.secondary" data-testid="session-details">
+                        وضعیت جلسه: {session.status} — زمان جلسه: {formatDateTime(session.startAt)} تا{' '}
+                        {formatDateTime(session.endAt)}
+                      </Typography>
+                      {activeMeeting ? (
+                        <JaasMeeting meeting={activeMeeting} onClose={handleCloseMeeting} />
+                      ) : sessionMeeting ? (
+                        <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+                          <Typography variant="body2" color="text.secondary">
+                            برای ورود به جلسه ویدیویی، دکمه زیر را بزنید. اطلاعات ورود در زمان جلسه
+                            از سرور دریافت می‌شود.
+                          </Typography>
+                          <Button
+                            variant="contained"
+                            startIcon={<VideoCallIcon />}
+                            onClick={() => void handleJoinMeeting()}
+                            disabled={joinLoading}
+                            data-testid="join-meeting-button"
+                          >
+                            {joinLoading ? 'در حال آماده‌سازی ورود...' : 'ورود به جلسه'}
+                          </Button>
+                        </Stack>
+                      ) : (
+                        <Alert severity="info" data-testid="session-unavailable">
+                          سرویس جلسه ویدیویی در حال حاضر در دسترس نیست.
+                        </Alert>
+                      )}
+                    </>
+                  )}
+                  {!sessionLoading && !sessionError && !sessionNotice && !session && (
+                    <Typography variant="body2" color="text.secondary" data-testid="session-unavailable">
+                      اطلاعات حضور در حال حاضر در دسترس نیست.
+                    </Typography>
+                  )}
                 </Stack>
-              )}
-              {!sessionLoading && !sessionError && !sessionNotice &&
-                ((session?.sessionType === 'VIRTUAL' && !session.joinUrl) ||
-                  (session?.sessionType === 'IN_PERSON' && !session.locationAddress)) && (
-                <Typography variant="body2" color="text.secondary" data-testid="session-unavailable">
-                  اطلاعات حضور در حال حاضر در دسترس نیست.
-                </Typography>
               )}
             </Stack>
           </CardContent>

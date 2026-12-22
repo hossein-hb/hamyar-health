@@ -89,3 +89,33 @@ describe('appointmentService reviews', () => {
     expect(mockedApiRequest).toHaveBeenCalledWith('/doctors/12/reviews');
   });
 });
+
+describe('appointmentService session', () => {
+  beforeEach(() => {
+    mockedApiRequest.mockReset();
+  });
+
+  it('reads the session contract with meeting.room from GET /appointments/{id}/session', async () => {
+    const session = {
+      sessionType: 'VIRTUAL' as const,
+      joinUrl: 'https://8x8.vc/vpaas-magic-cookie-test-app/hamyar-test-room',
+      meeting: {
+        domain: '8x8.vc',
+        appId: 'vpaas-magic-cookie-test-app',
+        room: 'hamyar-test-room',
+        token: 'signed-jaas-token',
+        expiresAt: '2026-12-17T09:45:00.000Z'
+      },
+      startAt: '2026-12-17T09:00:00.000Z',
+      endAt: '2026-12-17T09:30:00.000Z',
+      status: 'CONFIRMED'
+    };
+    mockedApiRequest.mockResolvedValue(session as never);
+
+    const result = await appointmentService.getSessionInfo(501);
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
+    expect(result.meeting?.room).toBe('hamyar-test-room');
+    expect(result.meeting && 'roomName' in result.meeting).toBe(false);
+  });
+});
