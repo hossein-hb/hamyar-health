@@ -12,7 +12,7 @@
 - **وضعیت نهایی Phase 1:** مراحل `Stages 1–7A` و `Phase 1 Final Verification` کامل شدند. وضعیت نهایی `VERIFIED_WITH_LIMITATIONS` است؛ این وضعیت به معنای تکمیل تأیید در محیط تولید نیست.
 - در کد فعلی، ویدیو **فقط با `JAAS`** کار می‌کند. لایهٔ انتزاع ارائه‌دهنده، سرویس انتخاب، پایش سلامت، `failover`، `reconnect` و لینک جایگزین مشترک وجود ندارند.
 - پشتهٔ `Self-hosted Jitsi` در `infra/jitsi/` آماده شده اما **اجرا نشده** و هیچ اتصالی از بک‌اند به آن وجود ندارد.
-- شمارش‌های تأییدشدهٔ مخزن: **۲۸ کنترلر** (`*Controller.java`)، **۴۴ کلاس `@Entity`**، **۴۴ مهاجرت** (`V1` تا `V44`)، **۱۳۴ فایل `*Test*.java`** و **۱۵ فایل تست در ماژول `video`**. تعداد **۳۵ فایل جاوا** در `backend/src/main/java/ir/ArkByte/hamyar/video/` و **۱۸ سند** در `backend/docs/backend-architecture/` (شامل `README.md` و سند `17`) وجود دارد.
+- شمارش‌های تأییدشدهٔ خط پایهٔ `main`: **۲۸ کنترلر** (`*Controller.java`)، **۴۴ کلاس `@Entity`**، **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`) و **۱۳۴ فایل `*Test*.java`**. درخت کاری **۴۴ فایل مهاجرت** دارد چون `V43__jaas_doctor_call_start.sql` ردیابی‌نشده و خارج از Phase 1 است. **۱۵ فایل تست در ماژول `video`**، **۳۵ فایل جاوا** در `backend/src/main/java/ir/ArkByte/hamyar/video/` و **۱۸ سند** در `backend/docs/backend-architecture/` (شامل `README.md` و سند `17`) وجود دارد.
 
 ### ۱.۱. به‌روزرسانی Phase 1 (Stages 1–7A) و Final Verification
 
@@ -21,7 +21,7 @@
 - `PUT /appointments/{id}/session/link`: با `JaaS` غیرفعال، پس از بررسی‌های موجود مجوز، وضعیت و اعتبارسنجی نشانی، لینک ذخیره می‌شود و پاسخ `joinUrl=null` و `meeting=null` دارد؛ با `JaaS` فعال، رفتار موجود `422 BIZ-010` حفظ می‌شود و ذخیره‌سازی ناخواسته‌ای رخ نمی‌دهد.
 - فیلد `API` برابر `meeting.room` است؛ ویژگی داخلی فرانت‌اند `JaasMeeting.roomName` یک جزئیات پیاده‌سازی باقی می‌ماند و در `API` وجود ندارد.
 - فرانت‌اند: اطلاعات جلسه در بارگذاری صفحهٔ نوبت برای وضعیت‌های پشتیبانی‌شده دریافت می‌شود؛ دکمهٔ ورود فقط وقتی پیکربندی معتبر جلسه در دسترس باشد نمایش داده می‌شود؛ اقدام ورود دوباره اطلاعات جلسه را تازه می‌گیرد و از توکن و اتاق تازه استفاده می‌کند؛ پیکربندی‌های منقضی یا نامعتبر رد می‌شوند؛ محافظت‌های کلیک تکراری، درخواست کهنه، جداسازی از صفحه (`unmount`) و نمونهٔ تکراری `Jitsi` با تست پوشش داده شده‌اند. تماس مرورگر واقعی تست نشده است.
-- شواهد تست: مجموعهٔ رگرسیون انتخابی بک‌اند: ۲۷۰ تست اجرا شد، ۰ خرابی، ۰ خطا، و ۱۳ تست به دلیل در دسترس نبودن `HAMYAR_PG_TEST_URL` رد شد. فرانت‌اند: ۳۹ فایل تست، ۳۰۲ تست قبول شد و `type-check` قبول شد. تست‌های هدفمند فرانت‌اند (`AppointmentDetailPage.test.tsx`، `JaasMeeting.test.tsx` و `appointmentService.test.ts`) نیز قبول شدند. تست‌های ردشدهٔ PostgreSQL قبول‌شده محسوب نمی‌شوند.
+- شواهد تست (اجرای تازه): مجموعهٔ رگرسیون Phase 1 بک‌اند شامل تست‌های `video`، `SessionServiceTest`، `SessionControllerTest`، `AttendanceReportControllerTest`، `AttendanceReportServiceTest`، `JaasWebhookControllerTest`، `AppointmentServiceTest`، `PaymentServiceTest`، `NotificationServiceTest` و `AuthServiceTest`: ۳۹۱ تست اجرا شد، ۰ خرابی، ۰ خطا، و ۴۰ تست به دلیل در دسترس نبودن `HAMYAR_PG_TEST_URL` رد شد (۲۰ تست `AttendanceReportPostgresIntegrationTest`، ۱۳ تست `JaasAttendanceEndToEndAcceptanceTest` و ۷ تست `JaasWebhookPostgresTransactionTest`). فرانت‌اند: ۳۹ فایل تست و ۳۰۲ تست قبول شد و `type-check` بدون خطا بود؛ تست‌های هدفمند فرانت‌اند (`AppointmentDetailPage.test.tsx`، `JaasMeeting.test.tsx` و `appointmentService.test.ts`) نیز ۳ فایل و ۵۰ تست قبول شدند. تست‌های ردشدهٔ PostgreSQL قبول‌شده محسوب نمی‌شوند.
 - محدودیت‌های باقی‌مانده:
   - تست‌های یکپارچه‌سازی مبتنی بر PostgreSQL تأیید نشده‌اند.
   - رفتار `Flyway`/پایگاه‌داده تست نشد.
@@ -101,14 +101,14 @@
 
 | # | مسیر | نوع تغییر |
 |---|---|---|
-| ۰ | `backend/docs/backend-architecture/README.md` | افزودن «راهنمای جهت‌دهی»، بخش‌های الف/ب/ج و تغییرات؛ اصلاح شمارش‌ها (۲۸ کنترلر، ۴۴ موجودیت، ۴۴ مهاجرت، ۱۳۴ فایل تست) و افزودن پیوند سند ۱۷ |
+| ۰ | `backend/docs/backend-architecture/README.md` | افزودن «راهنمای جهت‌دهی»، بخش‌های الف/ب/ج و تغییرات؛ اصلاح شمارش‌ها (۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده و ردیابی‌نشدن `V43`، ۱۳۴ فایل تست) و افزودن پیوند سند ۱۷ |
 | ۱ | `backend/docs/backend-architecture/01-system-overview.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات با ارجاع به کد |
 | ۲ | `backend/docs/backend-architecture/02-overall-architecture.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح اختلاف نمودارهای قدیمی با ۴۴ موجودیت فعلی |
 | ۳ | `backend/docs/backend-architecture/03-modules-and-packages.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح پکیج‌های `assistant`، `payment`، `wallet`، `ticket` و `video` |
 | ۴ | `backend/docs/backend-architecture/04-architectural-layers.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ اصلاح شمارش‌های کهنه |
 | ۵ | `backend/docs/backend-architecture/05-api-and-endpoints.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح `endpoint`های جلسه و وب‌هوک و قرارداد بدون تغییر شکستنی |
 | ۶ | `backend/docs/backend-architecture/06-authentication-and-authorization.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح مجوز وب‌هوک عمومی `POST /webhooks/jaas` و مالکیت نوبت |
-| ۷ | `backend/docs/backend-architecture/07-database-architecture.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح ۴۴ مهاجرت و جدول‌های `JaaS` و ستون‌های `V43` |
+| ۷ | `backend/docs/backend-architecture/07-database-architecture.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح ۴۳ مهاجرت ردیابی‌شده، ردیابی‌نشدن `V43` و جدول‌های `JaaS` |
 | ۸ | `backend/docs/backend-architecture/08-redis-and-caching.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات |
 | ۹ | `backend/docs/backend-architecture/09-email-and-notifications.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات |
 | ۱۰ | `backend/docs/backend-architecture/10-configuration-and-startup.md` | افزودن راهنما، وضعیت فعلی/هدف/شکاف و تغییرات؛ تصریح پیکربندی فعلی `hamyar.jaas.*` و نبود `HAMYAR_JITSI_*` |
@@ -143,9 +143,9 @@
 - **نسخه اولیه:** این سند جدید است و پیش‌تر در ریشهٔ پروژه وجود نداشت.
 - وضعیت چهار فاز `PRD` بر پایهٔ بازبینی کد و زیرساخت ثبت شد.
 - فهرست ۱۸ فایل مستندات به‌روزرسانی‌شده/جدید (شامل `README.md`، `01` تا `17`) با نوع تغییر آمده است.
-- شمارش‌های تأییدشده (۲۸ کنترلر، ۴۴ موجودیت، ۴۴ مهاجرت، ۱۳۴ فایل تست، ۱۵ تست `video`، ۳۵ فایل جاوا در ماژول `video`) ثبت شد.
+- شمارش‌های تأییدشده (۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده در `main`، ۱۳۴ فایل تست، ۱۵ تست `video`، ۳۵ فایل جاوا در ماژول `video`) ثبت شد.
 - شکاف‌های معماری خارج از محدودهٔ Phase 1 و وضعیت فازهای بعدی ثبت شد.
-- نبود فایل `PRD` در `workspace` و تفاوت شماره‌گذاری فاز در `infra/jitsi/README.md` صریحاً ذکر شد.
+- وجود فایل `PRD` در `backend/docs/PRD.md` (اکنون در Git ردیابی می‌شود) و تفاوت شماره‌گذاری فاز در `infra/jitsi/README.md` صریحاً ذکر شد.
 - تصریح شد که تست‌ها در مرحلهٔ مستندسازی اولیه اجرا نشدند و تغییر کدی در آن مرحله انجام نشد.
 
 ### به‌روزرسانی Phase 1 — Final Verification
@@ -153,7 +153,7 @@
 - وضعیت نهایی Phase 1 به `VERIFIED_WITH_LIMITATIONS` ثبت شد و تکمیل `Stages 1–7A` و `Phase 1 Final Verification` مستند شد.
 - قرارداد فعلی `GET /appointments/{id}/session` و `PUT /appointments/{id}/session/link` برای `JaaS` فعال و غیرفعال، فیلد `API` برابر `meeting.room` و `JaasMeeting.roomName` به‌عنوان جزئیات داخلی فرانت‌اند اصلاح شد.
 - رفتار فرانت‌اند و پوشش تست‌های محافظتی ثبت شد؛ تأکید شد که تماس مرورگر واقعی تست نشده است.
-- شواهد تست (۲۷۰ تست بک‌اند، ۰ خرابی، ۰ خطا، ۱۳ ردشده به دلیل نبود `HAMYAR_PG_TEST_URL`؛ فرانت‌اند ۳۹ فایل/۳۰۲ تست و قبولی `type-check`) و محدودیت‌ها ثبت شد.
+- شواهد تست (۳۹۱ تست بک‌اند، ۰ خرابی، ۰ خطا، ۴۰ ردشده به دلیل نبود `HAMYAR_PG_TEST_URL`؛ فرانت‌اند ۳۹ فایل/۳۰۲ تست و قبولی `type-check`) و محدودیت‌ها ثبت شد.
 - `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 اعلام شد؛ اجرا یا تغییر داده نشد و خط پایهٔ مهاجرت `main` باقی ماند.
 - ادعاهای کهنه دربارهٔ ناتمام بودن Phase 1، رفتار همیشگی `422` در `PUT`، جلوگیری `JaaS` غیرفعال از بازیابی جلسه، وجود `meeting.roomName` در `API` و الزام Phase 1 به انتخاب ارائه‌دهنده/`failover`/`reconnect` اصلاح شدند.
 - وضعیت فازهای ۲، ۳ و ۴ به‌عنوان شروع‌نشده ثبت شد.

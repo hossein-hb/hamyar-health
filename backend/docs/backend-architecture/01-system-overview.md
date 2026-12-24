@@ -1,5 +1,35 @@
 # ۱. نمای کلی بک‌اند
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و اصطلاحات فنی، نام کلاس‌ها، مسیر `endpoint`ها، نام فیلدها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند. نمودارهای `Mermaid` و `ASCII` ذاتاً چپ‌به‌راست‌اند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- بک‌اند یک اپلیکیشن `Spring Boot 4.1.2` روی `Java 25` با پکیج‌های هم‌سطح فعلی شامل `auth`، `user`، `doctor`، `appointment`، `reminder`، `notification`، `assessment`، `admin`، `location`، `audit`، `common` و ماژول‌های افزوده‌شدهٔ `video`، `assistant`، `payment`، `wallet` و `ticket` است (بر پایهٔ `find src/main/java/ir/ArkByte/hamyar -maxdepth 1 -type d`).
+- ویدیو در کد فعلی **فقط با `JaaS`** کار می‌کند: `SessionService` (`backend/src/main/java/ir/ArkByte/hamyar/appointment/service/SessionService.java`) پنجرهٔ ۱۵ دقیقه‌ای را بررسی می‌کند، `JaasRoomService.roomFor` اتاق را روی `availability_slots.meeting_url` تضمین می‌کند و `JaasTokenIssuer.issue` توکن `RS256` یک‌بارمصرف برای همان اتاق و همان کاربر می‌سازد. وب‌هوک‌ها در `POST /webhooks/jaas` (`JaasWebhookController`) با امضای `HMAC-SHA256` ذخیره و پردازش می‌شوند.
+- جدول‌های ویدیویی موجود: `virtual_sessions` (با `started_at`/`ended_at`)، `jaas_webhook_events` و `jaas_participant_connections`. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست. شمارش خط پایهٔ `main`: **۲۸ کنترلر**، **۴۴ موجودیت**، **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`). درخت کاری **۴۴ فایل مهاجرت** دارد که یکی از آن‌ها `V43__jaas_doctor_call_start.sql` ردیابی‌نشده است.
+- **در کد فعلی وجود ندارد:** لایهٔ انتزاع ارائه‌دهنده، انتخاب ارائه‌دهنده، `Provider`/`ProviderStatus`، `fallback_reason`، `failover_count`، لینک جایگزین مشترک، اتصال بک‌اند به `Jitsi` سلف‌هاست (`infra/jitsi` فقط زیرساخت آماده است) و مسیرهای `reconnect`/`provider status`/`end session`.
+- اصلاح نسبت به متن قدیمی همین فصل: در `pom.xml` کتابخانهٔ `jjwt` 0.13.0 و `Testcontainers` 1.21.4 اکنون وجود دارند؛ جملهٔ «کتابخانهٔ JWT وجود ندارد» و «بدون Testcontainers» در بخش‌های قدیمی با کد فعلی نمی‌خواند.
+- اصلاح جدول یکپارچه‌سازی: `MeetingUrlGenerator` اکنون آدرس مدیریت‌شدهٔ `JaaS` (`https://<domain>/<appId>/hamyar-<32 hex>`) می‌سازد، نه `meet.jit.si`؛ و `SessionService.session` توکن امضاشده برمی‌گرداند.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- ارائه‌دهنده‌ها پشت یک پورت مشترک با متدهای `createRoom`، `join`، `getStatus` و `healthCheck` قرار می‌گیرند و `ProviderSelectionService` در بک‌اند با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` انتخاب می‌کند.
+- انتخاب فقط در بک‌اند انجام می‌شود و هم‌زمانی‌امن و در حد امکان idempotent است؛ فرانت‌اند هرگز ارائه‌دهنده انتخاب یا `fallback` نمی‌کند.
+- `VirtualSession` به فیلدهای `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` مجهز می‌شود؛ `enum`های `Provider` (`SELF_HOSTED_JITSI`، `JAAS`، `FALLBACK_LINK`) و `ProviderStatus` (`AVAILABLE`، `DEGRADED`، `UNAVAILABLE`، `UNKNOWN`) اضافه می‌شوند.
+- پشتهٔ `Jitsi` سلف‌هاست (چهار کانتینر، فقط `jvb` با `UDP 10000` عمومی، `JWT` auth و `health check`) به بک‌اند وصل می‌شود؛ لینک جایگزین مشترک برای هر دو طرف با انقضا و کنترل مجوز پیاده می‌شود.
+- `failover` فقط با ترک و ورود مجدد هر دو طرف انجام می‌شود؛ انتقال شفاف رسانهٔ زنده پشتیبانی نمی‌شود و بازیابی ارائه‌دهندهٔ بالاتر جلسهٔ فعال را خودکار جابه‌جا نمی‌کند. جزئیات کامل در [17-video-provider-architecture.md](17-video-provider-architecture.md).
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود پورت و انتخاب متمرکز ارائه‌دهنده | ساخت `VideoProvider`، سه آداپتور و `ProviderSelectionService` با قفل/ثبت تصمیم |
+| نبود فیلدهای دادهٔ هدف | مهاجرت جدید (پیشنهاد `V45`) و `enum`های `Provider`/`ProviderStatus` |
+| نبود اتصال به `Jitsi` سلف‌هاست | پیکربندی `HAMYAR_JITSI_*`، توکن `HS256` و `healthCheck` چهار سرویس |
+| نبود لینک جایگزین مشترک و مسیرهای `reconnect`/`status` | پیاده‌سازی افزایشی بدون شکستن قراردادهای فعلی |
+
+---
+
 ## ۱.۱ این بک‌اند چیست
 
 همراه‌یار یک محصول دستیار سلامت است. بک‌اند آن یک اپلیکیشن واحد Spring Boot است که یک REST API
@@ -47,7 +77,7 @@
 | دیتابیس | PostgreSQL 16 با `btree_gist` | محدودیت‌های exclusion، ایندکس‌های جزئی، تریگرهای plpgsql | `db/migration/V1__baseline_schema.sql` |
 | درایور | `org.postgresql:postgresql` (runtime) | — | `pom.xml` |
 | دیتابیس تست | H2 (scope runtime در POM، استفاده در تست‌ها) | `create-drop`، Flyway در تست‌ها خاموش | `src/test/resources/application.properties` |
-| مهاجرت‌ها | Flyway (`spring-boot-starter-flyway`، `flyway-database-postgresql`) | `V1`…`V12` | `src/main/resources/db/migration/` |
+| مهاجرت‌ها | Flyway (`spring-boot-starter-flyway`، `flyway-database-postgresql`) | ۴۳ مهاجرت ردیابی‌شده (`V1`–`V42` و `V44`)؛ `V43` ردیابی‌نشده | `src/main/resources/db/migration/` |
 | کش / وضعیت موقت | Redis (`spring-boot-starter-data-redis`)، `StringRedisTemplate` | کدهای OTP، توکن‌ها، رجیستری توکن دسترسی | `auth/otp/OtpService.java`، `auth/service/AccessTokenStore.java` |
 | ایمیل | Spring Mail (`spring-boot-starter-mail`)، `JavaMailSenderImpl` | SMTP، STARTTLS روی ۵۸۷، timeoutهای ۱۰ ثانیه | `notification/email/MailConfig.java` |
 | JSON | Jackson 3 (`tools.jackson.databind.ObjectMapper`) | Jackson 3 پیش‌فرض Boot 4 است؛ annotationها هنوز از `com.fasterxml.jackson.annotation` می‌آیند | `common/security/SecurityConfig.java`، DTOها |
@@ -82,7 +112,8 @@
 | PostgreSQL | واقعی و الزامی (`DB_URL`، `DB_USERNAME`، `DB_PASSWORD` پیش‌فرض ندارند) | `application.properties` |
 | Redis | واقعی و برای هر جریان احراز هویت و اعتبارسنجی توکن الزامی | `auth/otp/OtpService.java`، `auth/service/AccessTokenStore.java`، `common/security/JwtAuthenticationFilter.java` |
 | SMTP (پیش‌فرض Gmail) | آداپتور واقعی و `@Primary` وقتی `spring.mail.host` تنظیم شده باشد؛ `MailConfig` پیش‌فرض `smtp.gmail.com:587` با STARTTLS | `notification/email/` |
-| Jitsi Meet | فقط تولید URL: `https://meet.jit.si/hamyar-<16 hex chars>` | `doctor/service/MeetingUrlGenerator.java` |
+| JaaS (Jitsi as a Service) | توکن `RS256` برای اتاق مدیریت‌شدهٔ `https://<domain>/<appId>/hamyar-<32 hex>` و وب‌هوک امضاشدهٔ `POST /webhooks/jaas` | `doctor/service/MeetingUrlGenerator.java`، `video/service/JaasTokenIssuer.java`، `video/api/JaasWebhookController.java` |
+| Jitsi self-hosted (زیرساخت) | فقط پشتهٔ `infra/jitsi` آماده است؛ اتصال بک‌اند **پیاده‌سازی نشده** | `infra/jitsi/docker-compose.yaml`، `infra/jitsi/README.md` |
 | تبدیل گفتار به متن | **یکپارچه نشده**؛ stub که `IntegrationUnavailableException` (`503 SRV-002`) پرتاب می‌کند | `common/integration/NotConfiguredSpeechToTextClient.java` |
 | تحلیل علائم با LLM | **یکپارچه نشده**؛ فقط قاعده‌محور | `assessment/service/RuleBasedSymptomAnalyzer.java` |
 | فرانت‌اند | اپلیکیشن جدا؛ CORS دقیقاً یک origin پیکربندی‌شده را می‌پذیرد | `common/security/SecurityConfig.java` |
@@ -115,6 +146,8 @@
 
 ## ۱.۶ دو واقعیت پیکربندی که پیش از ادامه باید بدانید
 
+> **به‌روزرسانی بازبینی:** `application.properties` فعلی `spring.jpa.hibernate.ddl-auto=validate` را فقط یک بار دارد و `show-sql` در فایل اصلی نیست؛ پروفایل `prod` در `application-prod.properties` جداست. این بند بخش تاریخی نسخهٔ قبل را حفظ کرده است.
+
 هر دو در `src/main/resources/application.properties` تأیید شده‌اند و هر دو رفتار را تغییر می‌دهند:
 
 1. `spring.jpa.hibernate.ddl-auto` **دو بار** آمده است — ابتدا `validate` و بعداً `update`. Spring Boot
@@ -128,3 +161,11 @@
 [10-configuration-and-startup.md](10-configuration-and-startup.md) ترتیب کامل حل مقادیر، باقی متغیرها و
 وضعیت پروفایل‌ها را پوشش می‌دهد (فقط `application.properties` وجود دارد، در حالی که
 `spring.profiles.default=dev` است و `JwtSecretGuard` با `@Profile("prod")` علامت خورده است).
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های «راهنمای جهت‌دهی»، الف (وضعیت فعلی)، ب (هدف) و ج (شکاف) اضافه شد.
+- یکپارچه‌سازی ویدیو از «تولید URL سادهٔ `meet.jit.si`» به واقعیت کد فعلی (`JaaS` با توکن `RS256`، وب‌هوک امضاشده و جدول‌های ویدیویی) اصلاح شد و پشتهٔ `infra/jitsi` به‌عنوان «آماده اما وصل‌نشده» ثبت شد.
+- شمارش‌های فعلی مخزن (۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده در `main`؛ به‌همراه `V43` ردیابی‌نشده در درخت کاری) و وجود `jjwt`/`Testcontainers` اصلاح شد.

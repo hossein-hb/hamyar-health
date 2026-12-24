@@ -1,11 +1,59 @@
 # ۷. معماری دیتابیس
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام جدول‌ها، ستون‌ها، موجودیت‌ها، مهاجرت‌ها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند. نمودار `ER` با `Mermaid` ذاتاً چپ‌به‌راست است.
+
+## الف) وضعیت فعلی (As-Is)
+
+- خط پایهٔ `main` **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`) و **۴۴ کلاس `@Entity`** دارد؛ درخت کاری **۴۴ فایل مهاجرت** دارد چون `V43__jaas_doctor_call_start.sql` ردیابی‌نشده و خارج از Phase 1 است. جدول تفصیلی بخش ۷.۷ فقط تا `V13` را پوشش می‌دهد و باید با مهاجرت‌های بعدی (از جمله ویدیو) کامل شود.
+- جدول‌های ویدیویی فعلی:
+
+| جدول | موجودیت | ستون‌های کلیدی |
+|---|---|---|
+| `virtual_sessions` | `VirtualSession` | `id`، `appointment_id` (یکتا، `ON DELETE RESTRICT`)، `started_at`، `ended_at`، `recording_url` (همیشه `NULL`)، `status` (`SCHEDULED`/`IN_PROGRESS`/`COMPLETED`/`CANCELLED`)، `created_at`، `updated_at`. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست و در این خط پایه اعمال نشده است |
+| `availability_slots` | `AvailabilitySlot` | `meeting_url` محل نگهداری آدرس اتاق (`/` `hamyar-<32hex>` زیر دامنهٔ `JaaS`) است |
+| `jaas_webhook_events` | `JaasWebhookEvent` | `V19`/`V20`/`V21`: `idempotency_key` یکتا، `event_type`، `event_ts`، `fqn`، `room_name`، `raw_body` `JSONB`، `status` (`PENDING`/`PROCESSING`/`PROCESSED`/`FAILED`/`IGNORED`)، `attempts`، `claim_token`، `claimed_at`، `next_attempt_at`، `error_code`، `virtual_session_id` |
+| `jaas_participant_connections` | `JaasParticipantConnection` | `V22`/`V23`: `virtual_session_id` (FK `CASCADE`)، `jaas_session_id`، `participant_id`، `participant_jid`، `joined_at`/`left_at`، `disconnect_reason`، `participant_user_id`، `participant_role` |
+
+- مقایسهٔ `VirtualSession` با فیلدهای PRD:
+
+| فیلد PRD | در ستون/کد فعلی | وضعیت |
+|---|---|---|
+| `provider` | ندارد | **در کد فعلی وجود ندارد** |
+| `room_name` | فقط در `availability_slots.meeting_url` قابل استخراج است | **فیلد مستقل ندارد** |
+| `meeting_url` | روی `availability_slots` است، نه `virtual_sessions` | **فیلد مستقل ندارد** |
+| `provider_status` | ندارد | **در کد فعلی وجود ندارد** |
+| `fallback_reason` | ندارد | **در کد فعلی وجود ندارد** |
+| `failover_count` | ندارد | **در کد فعلی وجود ندارد** |
+| `started_at` | `virtual_sessions.started_at` | **وجود دارد** |
+| `ended_at` | `virtual_sessions.ended_at` | **وجود دارد** |
+
+- `enum`های پیشنهادی PRD در کد فعلی وجود ندارند: `Provider` (`SELF_HOSTED_JITSI`، `JAAS`، `FALLBACK_LINK`) و `ProviderStatus` (`AVAILABLE`، `DEGRADED`، `UNAVAILABLE`، `UNKNOWN`). تنها `enum` ویدیویی فعلی `VirtualSessionStatus` است.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- **یک مهاجرت جدید Flyway لازم است** (پیشنهاد نام `V45__multi_provider_video.sql`): افزودن ستون‌های `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` به `virtual_sessions` با محدودیت‌های `CHECK` برای دو `enum` و پیش‌فرض `failover_count = 0`. مهاجرت باید روی ردیف‌های موجود بدون خطا اجرا شود (پیشنهاد: مقدار `provider` قدیمی‌ها `JAAS` یا `NULL` و `provider_status` پیش‌فرض `UNKNOWN`).
+- `Provider` با مقادیر `SELF_HOSTED_JITSI`، `JAAS`، `FALLBACK_LINK` و `ProviderStatus` با مقادیر `AVAILABLE`، `DEGRADED`، `UNAVAILABLE`، `UNKNOWN` به‌صورت `@Enumerated(EnumType.STRING)` در `VirtualSession` تعریف می‌شوند.
+- تصمیم انتخاب ارائه‌دهنده و نتیجهٔ `failover` روی `virtual_sessions` ثبت می‌شود تا درخواست‌های بعدی و وب‌هوک‌ها همان تصمیم را ببینند؛ قفل ردیف با الگوی `VirtualSessionRepository.findByIdForUpdate` انجام می‌شود.
+- جدول‌های `JaaS` فعلی برای پردازش وب‌هوک حفظ می‌شوند؛ در صورت افزودن وب‌هوک برای ارائه‌دهنده‌های دیگر، جدول/فیلد ارائه‌دهنده باید به‌صورت افزایشی و بدون شکستن مهاجرت‌های `V19`…`V23` اضافه شود.
+- `availability_slots.meeting_url` تا زمان مهاجرت کامل حفظ می‌شود تا وب‌هوک‌های `JaaS` و گزارش حضور فعلی نشکنند.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود فیلدهای PRD روی `virtual_sessions` | نوشتن مهاجرت `V45` + به‌روزرسانی موجودیت و `EntityModelTest` |
+| نبود `enum`های `Provider`/`ProviderStatus` | تعریف در `appointment/domain` یا `video/domain` و اعمال `CHECK` در دیتابیس |
+| نگهداری اتاق روی اسلات | افزودن `room_name`/`meeting_url` روی جلسه و همگام‌سازی مهاجرتی با `availability_slots.meeting_url` |
+| جدول تفصیلی مهاجرت‌ها تا `V13` | تکمیل مستندات مهاجرت‌های بعدی (از `V14` تا `V42` و `V44`؛ `V43` ردیابی‌نشده است؛ و سپس `V45`) |
+
+---
+
 ## ۷.۱ نمای کلی
 
 - **موتور:** PostgreSQL 16 با افزونهٔ `btree_gist` (`CREATE EXTENSION` در `V1__baseline_schema.sql`).
   این افزونه برای محدودیت‌های بازه‌ای `EXCLUDE USING gist` لازم است که از هم‌پوشانی اسلات‌ها و نوبت‌ها
   جلوگیری می‌کنند.
-- **مالک اسکیما:** Flyway. دوازده مهاجرت در `src/main/resources/db/migration/`.
+- **مالک اسکیما:** Flyway. ۴۳ مهاجرت ردیابی‌شده در `main` (`V1`–`V42` و `V44`) در `src/main/resources/db/migration/`؛ فایل `V43__jaas_doctor_call_start.sql` ردیابی‌نشده و خارج از خط پایه است.
 - **نمای JPA:** ۲۴ کلاس `@Entity` روی دقیقاً ۲۴ جدول (`EntityModelTest` مجموعه را assert می‌کند).
 - **تست‌ها:** H2 در حافظه با `ddl-auto=create-drop` و Flyway خاموش، پس DDL و تریگرهای PostgreSQL توسط
   مجموعهٔ تست **اجرا نمی‌شوند**.
@@ -210,3 +258,11 @@ assert می‌کند دقیقاً ۲۴ مورد وجود دارد و نام‌ه
 
 هیچ گام `flyway:validate` در بیلد Maven نیست و پروفایل تست Flyway را کاملاً خاموش می‌کند، پس عدم‌تطابق
 بین یک فیلد موجودیت و یک ستون مهاجرت فقط در زمان اجرا روی یک PostgreSQL واقعی کشف می‌شود.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (جدول‌های ویدیویی فعلی و مقایسهٔ `VirtualSession` با فیلدهای PRD)، ب (مهاجرت پیشنهادی `V45` و `enum`ها) و ج (شکاف) اضافه شد.
+- تصریح شد که `provider`، `room_name`، `meeting_url` (روی جلسه)، `provider_status`، `fallback_reason` و `failover_count` در کد فعلی وجود ندارند و `started_at`/`ended_at` وجود دارند.
+- خط پایهٔ `main` (۴۳ مهاجرت ردیابی‌شده: `V1`–`V42` و `V44`؛ ۴۴ موجودیت؛ `V43` در خط پایهٔ `main` نیست و در درخت کاری یک فایل اضافهٔ ردیابی‌نشده است) و جدول‌های `V19`…`V23` مستند شد.

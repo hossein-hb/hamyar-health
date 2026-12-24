@@ -1,5 +1,43 @@
 # ۱۳. مدیریت خطا و اعتبارسنجی
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و نام استثناها، کدهای خطا، مسیر `endpoint`ها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند.
+
+## الف) وضعیت فعلی (As-Is)
+
+- خطاهای ویدیوی فعلی و کد تولیدکننده:
+
+| وضعیت | کد | استثنا / محل | نمونه در ویدیو |
+|---|---|---|---|
+| `403` | `AUTH-011` | `ForbiddenOperationException` | عدم مجوز نقش یا دسترسی |
+| `404` | `RES-001` | `ResourceNotFoundException` | مالکیت نوبت در `SessionService` با `findByIdForParty` |
+| `403` | `AUTH-012` | `SessionWindowException` | بیرون از پنجرهٔ ۱۵ دقیقه‌ای پیش/پس از نوبت در `SessionService.session` |
+| `409` | `BIZ-004` | `ConflictException.invalidState` | نوبت لغو/تکمیل‌شده یا نامعتبر |
+| `422` | `BIZ-010` | `BusinessRuleViolationException` | نوبت حضوری، یا `PUT /session/link` با `JaaS` فعال |
+| `503` | `SRV-002` | `IntegrationUnavailableException` | نبود `JAAS_WEBHOOK_SECRET` (فقط وب‌هوک `POST /webhooks/jaas`)؛ `JAAS_ENABLED=false` در `GET /session` پاسخ `503` نمی‌دهد و `200` با `joinUrl`/`meeting` تهی می‌دهد |
+| `401` | `AUTH-013` | `InvalidWebhookSignatureException` | امضای نامعتبر، بدون هدر یا زمان کهنه/آینده (`JaasSignatureVerifier`) |
+| `400` | `VAL-001` | `InvalidWebhookPayloadException` | بدنهٔ وب‌هوک خوانا نیست یا فیلد لازم ندارد |
+| `413` | `VAL-003` | `PayloadTooLargeException` | بدنهٔ وب‌هوک بیش از ۱۰۰KB |
+| `415` | `VAL-002` | `HttpMediaTypeNotSupportedException` | نوع محتوا `application/json` نیست |
+
+- `InvalidWebhookSignatureException` و `InvalidWebhookPayloadException` و `PayloadTooLargeException` در جدول سلسله‌مراتب قدیمی فصل نیامده‌اند (در کد فعلی وجود دارند). **در کد فعلی وجود ندارد:** خطای اختصاصی برای «ارائه‌دهندهٔ در دسترس نیست»، «لینک جایگزین منقضی شد» یا «اتصال مجدد مجاز نیست».
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- کدهای خطای فعلی حفظ می‌شوند (هیچ تغییر شکستنی). خطاهای جدید باید از همان الگوی `ApiException` با کد پایدار و ترجیحاً `503 SRV-002` برای «هیچ ارائه‌دهندهٔ سالمی نیست» (با وجود پشتیبانی از لینک جایگزین) و `422 BIZ-010` یا کد جدید برای «لینک جایگزین منقضی شد»/«اتصال مجدد در این وضعیت ممکن نیست» استفاده کنند.
+- ورود خارج از نوبت/نقش نامجاز باید مثل فعلی `403 AUTH-011`/`401` باشد؛ کنترل مجوز پیش از هر پاسخ حاوی لینک جایگزین یا توکن است.
+- خطاهای وب‌هوک هر ارائه‌دهنده باید امضای نامعتبر را رد کند (`401`) و هرگز راز یا محتوای حساس را در بدنهٔ خطا/لاگ افشا نکند.
+- خطاهای گذرای سلامت/`healthCheck` باید به `ProviderStatus` و `failover` ترجمه شوند، نه به استثنای مدیریت‌نشده یا صفحهٔ ۵۰۰.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود خطاهای چند‌ارائه‌دهنده/لینک جایگزین | افزودن کد و استثنای متناسب در `ErrorCodes` و `GlobalExceptionHandler` |
+| جدول قدیمی ناقص | افزودن `InvalidWebhookSignatureException`، `InvalidWebhookPayloadException`، `PayloadTooLargeException` |
+| نبود ترجمهٔ سلامت به خطا | تضمین پاسخ‌های کنترل‌شده در نبود ارائه‌دهنده و در `reconnect` |
+
+---
+
 ## ۱۳.۱ قرارداد خطا
 
 هر شکستی که برنامه تولید می‌کند (نه خود کانتینر servlet) این بدنه را دارد:
@@ -79,7 +117,7 @@ classDiagram
 | `NotificationDeliveryException` | ۵۰۳ | `SRV-003` | ایمیل OTP تحویل نشد |
 
 فهرست کامل کدها (`common/exception/ErrorCodes`):
-`VAL-001`، `VAL-002`، `VAL-003`، `VAL-010`، `AUTH-001`…`AUTH-004`، `AUTH-011`، `AUTH-012`،
+`VAL-001`، `VAL-002`، `VAL-003`، `VAL-010`، `AUTH-001`…`AUTH-004`، `AUTH-011`، `AUTH-012`، `AUTH-013`،
 `RES-001`، `BIZ-001`…`BIZ-004`، `BIZ-010`، `SRV-001`، `SRV-002`، `SRV-003`.
 
 ## ۱۳.۳ مدیریت سراسری استثنا
@@ -207,3 +245,11 @@ classDiagram
   "fieldErrors": []
 }
 ```
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (جدول واقعی خطاهای ویدیو/وب‌هوک)، ب (سیاست خطاهای هدف بدون شکستن قرارداد) و ج (شکاف) اضافه شد.
+- استثناهای وب‌هوک (`InvalidWebhookSignatureException`، `InvalidWebhookPayloadException`، `PayloadTooLargeException`) به مستندات افزوده شدند.
+- در نسخهٔ پیشین، خطاکاری `PUT /session/link` همیشه `422 BIZ-010` ثبت شده بود؛ **به‌روزرسانی Phase 1:** این خطا فقط با `JaaS` فعال است و با `JaaS` غیرفعال لینک ذخیره می‌شود. خطاهای `failover`/`reconnect` هنوز وجود ندارند.

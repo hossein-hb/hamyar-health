@@ -1,5 +1,30 @@
 # مستندات معماری بک‌اند همراه‌یار (Hamyar Health)
 
+> **راهنمای جهت‌دهی:** همهٔ توضیحات فارسی است و اصطلاحات فنی، نام کلاس‌ها، مسیر `endpoint`ها، نام فیلدها و مقادیر `enum` داخل بک‌تیک قرار گرفته‌اند تا رندر راست‌به‌چپ درست بماند. نمودارهای `Mermaid` و `ASCII` ذاتاً چپ‌به‌راست‌اند و توضیح فارسی پیرامون آن‌ها آمده است.
+
+## الف) وضعیت فعلی (As-Is)
+
+- ساختار مستندات ۱۷ سند موضوعی دارد و در این نسخه سند [17-video-provider-architecture.md](17-video-provider-architecture.md) برای معماری چند‌ارائه‌دهندهٔ ویدیو اضافه شده است.
+- بازبینی مستقیم مخزن نشان می‌دهد شمارش‌های بخش‌های تفصیلی قدیمی‌تر از کد فعلی‌اند: در `backend/src/main/java` اکنون **۲۸ کنترلر** (`*Controller.java`)، **۴۴ کلاس `@Entity`** و **۴۳ مهاجرت ردیابی‌شده در `main`** (`V1`–`V42` و `V44`؛ درخت کاری ۴۴ فایل دارد چون `V43` ردیابی‌نشده است) و پکیج‌های ماژول اضافه‌شدهٔ `assistant`، `payment`، `wallet`، `ticket` و `video` وجود دارند. در `pom.xml` کتابخانهٔ `jjwt` و وابستگی‌های `Testcontainers` نیز اضافه شده‌اند؛ بنابراین جمله‌های قدیمی «کتابخانهٔ JWT وجود ندارد» و «Testcontainers وجود ندارد» دیگر با کد نمی‌خوانند.
+- وضعیت فعلی ویدیو: فقط `JaaS` پیاده شده است (`SessionService`، `JaasTokenIssuer`، `JaasRoomService`، `JaasWebhook*`، `JaasAttendanceService`)؛ لایهٔ انتخاب ارائه‌دهنده، `enum`های `Provider`/`ProviderStatus`، لینک جایگزین مشترک و اتصال بک‌اند به `infra/jitsi` **در کد فعلی وجود ندارند**.
+
+## ب) وضعیت هدف (To-Be) — بر اساس PRD
+
+- ارائه‌دهنده‌ها پشت یک پورت مشترک (`createRoom`، `join`، `getStatus`، `healthCheck`) قرار می‌گیرند و `ProviderSelectionService` در بک‌اند با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` انتخاب می‌کند؛ فرانت‌اند هرگز انتخاب یا `fallback` نمی‌کند.
+- `VirtualSession` با فیلدهای `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` تکمیل می‌شود و پشتهٔ چهارکانتینری `jitsi-web`/`jitsi-prosody`/`jitsi-jicofo`/`jitsi-jvb` به بک‌اند وصل می‌شود. جزئیات در [17-video-provider-architecture.md](17-video-provider-architecture.md) آمده است.
+- یادداشت منبع: فایل `backend/docs/PRD.md` در مخزن موجود و در Git ردیابی می‌شود؛ الزامات هدف در سند ۱۷ و PRD آمده است.
+
+## ج) شکاف و اقدامات لازم (Gap)
+
+| شکاف | اقدام |
+|---|---|
+| نبود پورت/انتخاب ارائه‌دهنده و لینک جایگزین | پیاده‌سازی `ProviderSelectionService` و آداپتور `FALLBACK_LINK` (سند ۱۷، بخش ج) |
+| نبود فیلدهای چند‌ارائه‌دهنده روی `VirtualSession` | مهاجرت جدید (پیشنهاد `V45`) و `enum`های `Provider`/`ProviderStatus` |
+| نبود اتصال بک‌اند به `Jitsi` سلف‌هاست | افزودن `HAMYAR_JITSI_*`، توکن `HS256` و `healthCheck` |
+| شمارش‌ها و بخش‌های تفصیلی قدیمی | این نسخه بخش‌های هدف/شکاف را به همهٔ اسناد افزوده؛ جدول‌های تفصیلی تاریخی به‌عنوان مرجع نسخهٔ قبل باقی مانده‌اند |
+
+---
+
 این پوشه، بک‌اند **موجودِ** پروژهٔ همراه‌یار (`groupId = ir.ArkByte`، artifact `hamyar`) را مستند می‌کند.
 محتوای آن با خواندن درخت سورس، فایل‌های پیکربندی، مهاجرت‌های Flyway و مجموعهٔ تست تولید و بازبینی شده
 است. **هیچ فایل Java در جریان تولید این مستندات تغییر نکرده است**؛ پیاده‌سازی، مرجع نهایی (source of truth)
@@ -31,7 +56,7 @@
 | ۰۴ | [04-architectural-layers.md](04-architectural-layers.md) | لایه‌های کنترلر، سرویس، ریپازیتوری، دامنه، DTO، mapper و استثنا با جزئیات |
 | ۰۵ | [05-api-and-endpoints.md](05-api-and-endpoints.md) | همهٔ ۸۹ متد هندلر / ۸۸ مسیر، همراه با متد HTTP، DTOها، کدهای وضعیت، سرویس و ریپازیتوری |
 | ۰۶ | [06-authentication-and-authorization.md](06-authentication-and-authorization.md) | ثبت‌نام، OTP، ورود، JWT، تمدید توکن، خروج، بازیابی رمز، نقش‌ها و ۷ نمودار توالی |
-| ۰۷ | [07-database-architecture.md](07-database-architecture.md) | ۲۴ موجودیت، نمودار ER، محدودیت‌ها، تریگرها، مهاجرت‌های Flyway V1–V12 |
+| ۰۷ | [07-database-architecture.md](07-database-architecture.md) | ۲۴ موجودیت (شرح تاریخی)، نمودار ER، محدودیت‌ها، تریگرها، ۴۳ مهاجرت ردیابی‌شده (`V1`–`V42` و `V44`؛ `V43` ردیابی‌نشده) |
 | ۰۸ | [08-redis-and-caching.md](08-redis-and-caching.md) | ساختار کلیدها، TTLها، اسکریپت‌های Lua، رجیستری توکن دسترسی، کش‌های درون‌حافظه‌ای |
 | ۰۹ | [09-email-and-notifications.md](09-email-and-notifications.md) | پورت ایمیل، آداپتور SMTP، قالب‌ها، فید درون‌برنامه‌ای، معناشناسی خطا |
 | ۱۰ | [10-configuration-and-startup.md](10-configuration-and-startup.md) | `application.properties`، متغیرهای محیطی، beanها، پروفایل‌ها، ترتیب راه‌اندازی، ایرادهای پیکربندی |
@@ -41,6 +66,7 @@
 | ۱۴ | [14-testing-architecture.md](14-testing-architecture.md) | برش‌های تست، ۳۳ کلاس تست / ۲۱۷ تست، پیکربندی H2، شکاف‌های پوشش |
 | ۱۵ | [15-architectural-evaluation.md](15-architectural-evaluation.md) | نقاط قوت و ایرادهای تأییدشده، ریسک‌ها، گزینه‌های بهبود |
 | ۱۶ | [16-developer-learning-roadmap.md](16-developer-learning-roadmap.md) | مسیر یادگیری ده‌مرحله‌ای همراه با فایل‌ها، متدها و تمرین‌ها |
+| ۱۷ | [17-video-provider-architecture.md](17-video-provider-architecture.md) | معماری فعلی و هدف ویدیویی چند‌ارائه‌دهنده: انتزاع، انتخاب، داده، سلامت، `failover`، امنیت و API |
 
 ترتیب پیشنهادی برای نخستین مطالعه: ۰۱ → ۰۲ → ۰۴ → ۰۶ → ۰۵ (به‌عنوان مرجع) → ۰۷ → ۱۱.
 پس از آن، ۰۳ و ۰۵ را به‌عنوان جدول جست‌وجو به کار ببرید.
@@ -58,15 +84,15 @@
 | دسترسی به داده | Spring Data JPA / Hibernate | `pom.xml` |
 | دیتابیس (اجرا) | PostgreSQL 16 (btree_gist، محدودیت‌های exclusion، تریگرهای plpgsql) | `db/migration/V1__baseline_schema.sql` |
 | دیتابیس (تست) | H2 در حافظه؛ اسکیما از روی موجودیت‌ها | `src/test/resources/application.properties` |
-| مهاجرت‌ها | Flyway، ۱۲ نسخه `V1`…`V12` | `src/main/resources/db/migration/` |
+| مهاجرت‌ها | Flyway، ۴۳ مهاجرت ردیابی‌شده در `main` (`V1`–`V42` و `V44`)؛ درخت کاری ۴۴ فایل با `V43` ردیابی‌نشده | `src/main/resources/db/migration/` |
 | کش / ذخیره‌گاه موقت | Redis (OTP، توکن‌های ثبت‌نام، رجیستری توکن دسترسی) | `spring-boot-starter-data-redis`، `auth/otp/OtpService.java` |
 | احراز هویت | JWT دست‌ساز HS256 + توکن تمدید هش‌شده + کوکی‌های HttpOnly | `auth/service/JwtAccessTokenIssuer.java` |
 | نقش‌ها | `PATIENT`، `DOCTOR`، `ADMIN` (بدون `ELDERLY`) | `user/domain/RoleName.java` |
 | ایمیل | Spring Mail + JavaMailSender روی SMTP (پیش‌فرض Gmail)؛ خارج از prod آداپتور لاگ | `notification/email/` |
 | مستندات API | springdoc-openapi 3.2.1، مسیرهای `/v3/api-docs` و `/swagger-ui/index.html` | `pom.xml`، `common/config/OpenApiConfig.java` |
-| کنترلرها | ۱۷ کنترلر REST، ۸۹ متد هندلر، ۸۸ مسیر یکتا | `*/api/*Controller.java` |
-| موجودیت‌ها | ۲۴ کلاس `@Entity` روی ۲۴ جدول | `EntityModelTest` |
-| تست‌ها | ۳۳ کلاس تست، ۲۱۷ متد `@Test` | `src/test/java/**` |
+| کنترلرها | ۲۸ کنترلر REST (شمارش فعلی؛ جدول تفصیلی فصل ۵ نسخهٔ قبل را نشان می‌دهد) | `*/api/*Controller.java` |
+| موجودیت‌ها | ۴۴ کلاس `@Entity` (شمارش فعلی؛ `EntityModelTest` در نسخهٔ قبل ۲۴ مورد را assert می‌کرد) | `EntityModelTest` |
+| تست‌ها | ۱۳۴ فایل `*Test*.java` شامل ۱۵ فایل تست ماژول `video` (شمارش فعلی فایل‌ها؛ جدول تفصیلی فصل ۱۴ نسخهٔ قبل را نشان می‌دهد) | `src/test/java/**` |
 | زمان‌بندی | یک job با `@Scheduled` (ارسال یادآوری‌ها، پیش‌فرض ۶۰ ثانیه) | `common/config/SchedulingConfig.java`، `reminder/service/ReminderDispatchScheduler.java` |
 | پیام‌رسانی / WebSocket | ندارد | `pom.xml` |
 
@@ -98,6 +124,15 @@
   [05-api-and-endpoints.md](05-api-and-endpoints.md) فهرست شده‌اند. در این نسخه از مستندات، مسیر
   `docs/api/...` وجود ندارد؛ هرجا به آن ارجاع داده شده، به‌عنوان «سند قدیمیِ بیرون از این workspace»
   علامت خورده است.
-- وضعیت همگام‌سازی با کد در تاریخ بازبینی: بیلد و کل مجموعهٔ تست (۲۱۷ تست) سبز است و شمارش‌های این
+- وضعیت همگام‌سازی در بازبینی نسخهٔ قبل (تاریخچه): بیلد و کل مجموعهٔ تست (۲۱۷ تست) سبز بود و شمارش‌های آن
   مستندات (۱۷ کنترلر، ۸۹ هندلر، ۲۴ موجودیت، ۲۳ ریپازیتوری، ۹ mapper، ۸۷ DTO، ۱۵ هندلر استثنا،
-  ۱۲ مهاجرت، ۳۳ کلاس تست و ۲۱۷ تست) با سورس مطابقت داده شده‌اند.
+  شمارش مهاجرت‌های آن زمان، ۳۳ کلاس تست و ۲۱۷ تست) با سورس همان زمان مطابقت داده شده بود.
+- **به‌روزرسانی این بازبینی:** شمارش‌های بخش بالا متعلق به نسخهٔ قبل بود؛ اکنون مخزن ۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده در `main` (و `V43` ردیابی‌نشده در درخت کاری) و ۱۳۴ فایل تست دارد و سند [17-video-provider-architecture.md](17-video-provider-architecture.md) اضافه شده است.
+
+---
+
+## تغییرات نسبت به نسخه قبلی
+
+- بخش‌های راهنما، الف (وضعیت فعلی مستندات و ویدیو)، ب (هدف چند‌ارائه‌دهنده) و ج (شکاف) اضافه شد.
+- سند ۱۷ به نقشهٔ راهنما اضافه شد و شمارش‌های کهنهٔ کنترلر/موجودیت/مهاجرت/تست اصلاح شدند.
+- وجود فایل PRD در `backend/docs/PRD.md` (اکنون در Git ردیابی می‌شود) و مبنای الزامات هدف صریحاً ثبت شد.
