@@ -118,4 +118,93 @@ describe('appointmentService session', () => {
     expect(result.meeting?.room).toBe('hamyar-test-room');
     expect(result.meeting && 'roomName' in result.meeting).toBe(false);
   });
+
+  it('updates the JaaS session link with PUT /appointments/{id}/session/link', async () => {
+    mockedApiRequest.mockResolvedValue({} as never);
+
+    await appointmentService.updateSessionLink(501, {
+      joinUrl: 'https://8x8.vc/vpaas-magic-cookie-test-app/hamyar-test-room'
+    });
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/link', {
+      method: 'PUT',
+      body: { joinUrl: 'https://8x8.vc/vpaas-magic-cookie-test-app/hamyar-test-room' }
+    });
+  });
+});
+
+describe('appointmentService fallback link', () => {
+  const fallback = {
+    appointmentId: 501,
+    url: 'https://meet.google.com/abc-defg-hij',
+    expiresAt: '2026-12-17T09:40:00.000Z'
+  };
+
+  beforeEach(() => {
+    mockedApiRequest.mockReset();
+  });
+
+  it('reads the shared link with GET /appointments/{id}/session/fallback-link', async () => {
+    mockedApiRequest.mockResolvedValue(fallback as never);
+
+    const result = await appointmentService.getFallbackLink(501);
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
+    expect(mockedApiRequest.mock.calls[0]).toHaveLength(1);
+    expect(result).toEqual(fallback);
+    expect(result.appointmentId).toBe(501);
+    expect(result.url).toBe('https://meet.google.com/abc-defg-hij');
+    expect(result.expiresAt).toBe('2026-12-17T09:40:00.000Z');
+  });
+
+  it('uses the appointment id from the argument in the GET path', async () => {
+    mockedApiRequest.mockResolvedValue({ ...fallback, appointmentId: 777 } as never);
+
+    const result = await appointmentService.getFallbackLink(777);
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/777/session/fallback-link');
+    expect(result.appointmentId).toBe(777);
+  });
+
+  it('submits the link with PUT and the exact { url } body', async () => {
+    mockedApiRequest.mockResolvedValue(fallback as never);
+
+    const result = await appointmentService.submitFallbackLink(501, {
+      url: 'https://meet.google.com/abc-defg-hij'
+    });
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link', {
+      method: 'PUT',
+      body: { url: 'https://meet.google.com/abc-defg-hij' }
+    });
+    expect(result).toEqual(fallback);
+    expect(result.url).toBe('https://meet.google.com/abc-defg-hij');
+  });
+
+  it('sends no extra body fields when the request object carries more keys', async () => {
+    mockedApiRequest.mockResolvedValue(fallback as never);
+
+    await appointmentService.submitFallbackLink(501, {
+      url: 'https://meet.google.com/abc-defg-hij',
+      ignored: 'value'
+    } as never);
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link', {
+      method: 'PUT',
+      body: { url: 'https://meet.google.com/abc-defg-hij' }
+    });
+  });
+
+  it('propagates the apiRequest error unchanged for both endpoints', async () => {
+    const conflict = Object.assign(new Error('لینک جایگزین معتبری برای این نوبت وجود دارد'), {
+      status: 409,
+      code: 'BIZ-004'
+    });
+    mockedApiRequest.mockRejectedValue(conflict);
+
+    await expect(appointmentService.getFallbackLink(501)).rejects.toBe(conflict);
+    await expect(
+      appointmentService.submitFallbackLink(501, { url: 'https://meet.google.com/abc-defg-hij' })
+    ).rejects.toBe(conflict);
+  });
 });

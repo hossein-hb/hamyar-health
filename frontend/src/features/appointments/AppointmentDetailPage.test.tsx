@@ -96,6 +96,10 @@ interface BackendOptions {
   sessionResponses?: Array<Record<string, unknown>>;
   sessionError?: unknown;
   sessionGate?: Promise<void>;
+  fallbackLink?: Record<string, unknown> | null;
+  fallbackError?: unknown;
+  fallbackPutResponse?: Record<string, unknown>;
+  fallbackPutError?: unknown;
 }
 
 function createBackend(options: BackendOptions = {}) {
@@ -108,7 +112,8 @@ function createBackend(options: BackendOptions = {}) {
       ...(options.wallet ?? {})
     } as Record<string, any>,
     getCount: 0,
-    sessionCount: 0
+    sessionCount: 0,
+    fallbackLink: (options.fallbackLink ?? null) as Record<string, any> | null
   };
 
   mockedApiRequest.mockImplementation(
@@ -156,6 +161,26 @@ function createBackend(options: BackendOptions = {}) {
           }
         ) as never;
       }
+      if (url === `/appointments/${state.appointment.id}/session/fallback-link`) {
+        if (method === 'PUT') {
+          if (options.fallbackPutError) return Promise.reject(options.fallbackPutError);
+          const body = (init?.body ?? {}) as { url?: string };
+          const response = (options.fallbackPutResponse ?? {
+            appointmentId: state.appointment.id,
+            url: body.url,
+            expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+          }) as Record<string, unknown>;
+          state.fallbackLink = response;
+          return response as never;
+        }
+        if (options.fallbackError) return Promise.reject(options.fallbackError);
+        if (state.fallbackLink) return state.fallbackLink as never;
+        return Promise.reject({
+          status: 404,
+          code: 'RES-001',
+          message: 'لینک جایگزین برای این نوبت ثبت نشده است'
+        }) as never;
+      }
       if (url === `/appointments/${state.appointment.id}/session` && method === 'GET') {
         const sessionCall = state.sessionCount++;
         if (options.sessionGate) await options.sessionGate;
@@ -199,6 +224,14 @@ async function flushAsync() {
   });
 }
 
+const withClipboard = (writeText: (value: string) => Promise<void>) => {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+    writable: true
+  });
+};
+
 const jaasSession = (overrides: Record<string, unknown> = {}) => ({
   sessionType: 'VIRTUAL',
   joinUrl: 'https://8x8.vc/vpaas-magic-cookie-test-app/hamyar-test-room',
@@ -226,6 +259,8 @@ describe('AppointmentDetailPage', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    // @ts-expect-error the test environment has no clipboard by default
+    delete navigator.clipboard;
   });
 
   it('shows PENDING_PAYMENT details, deadline, countdown, price and wallet balance with no gateway option', async () => {
@@ -1274,5 +1309,487 @@ describe('AppointmentDetailPage', () => {
     expect(
       mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/payments/'))
     ).toHaveLength(0);
+  });
+
+  describe('FallbackLinkSection integration', () => {
+    const fallbackUrl = 'https://meet.google.com/abc-defg-hij';
+    const futureEndAt = () => new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const storedFallbackLink = (appointmentId = 501) => ({
+      appointmentId,
+      url: fallbackUrl,
+      expiresAt: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString()
+    });
+    const fallbackCalls = () =>
+      mockedApiRequest.mock.calls.filter(([url]) => String(url).includes('/fallback-link'));
+    const fallbackPutCalls = () =>
+      mockedApiRequest.mock.calls.filter((call) => {
+        const init = call[1] as { method?: string } | undefined;
+        return String(call[0]).includes('/fallback-link') && init?.method === 'PUT';
+      });
+
+    it.each(['PENDING', 'CONFIRMED', 'COMPLETED'])(
+      'renders the fallback section for a doctor viewing a virtual %s appointment',
+      async (status) => {
+        createBackend({
+          appointment: { status, paymentExpiresAt: null, endAt: futureEndAt() }
+        });
+        render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+        expect(await screen.findByTestId('fallback-link-card')).toBeDefined();
+        expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
+        expect(fallbackCalls()).toEqual([
+          expect.arrayContaining(['/appointments/501/session/fallback-link'])
+        ]);
+      }
+    );
+
+    it.each(['PENDING_PAYMENT', 'CANCELLED', 'EXPIRED', 'NO_SHOW'])(
+      'does not render the fallback section for a doctor viewing a virtual %s appointment',
+      async (status) => {
+        createBackend({ appointment: { status, paymentExpiresAt: null } });
+        render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+        expect(await screen.findByTestId('appointment-status')).toBeDefined();
+        await flushAsync();
+        expect(screen.queryByTestId('fallback-link-card')).toBeNull();
+        expect(fallbackCalls()).toHaveLength(0);
+      }
+    );
+
+    it('does not render the fallback section for an in-person appointment', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          sessionType: 'IN_PERSON',
+          paymentExpiresAt: null,
+          endAt: futureEndAt()
+        }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('appointment-status')).toBeDefined();
+      await flushAsync();
+      expect(screen.queryByTestId('fallback-link-card')).toBeNull();
+      expect(fallbackCalls()).toHaveLength(0);
+    });
+
+    it('does not render the fallback section for an admin user', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="ADMIN" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('appointment-status')).toBeDefined();
+      await flushAsync();
+      expect(screen.queryByTestId('fallback-link-card')).toBeNull();
+      expect(fallbackCalls()).toHaveLength(0);
+      expect(fallbackPutCalls()).toHaveLength(0);
+    });
+
+    it.each(['PENDING', 'CONFIRMED', 'COMPLETED'])(
+      'renders the fallback section for a patient viewing a virtual %s appointment',
+      async (status) => {
+        createBackend({
+          appointment: {
+            status,
+            paymentExpiresAt: null,
+            endAt: futureEndAt(),
+            patient: { id: 42, name: 'سارا محمدی' }
+          }
+        });
+        render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+        expect(await screen.findByTestId('fallback-link-card')).toBeDefined();
+        expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
+        expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+        expect(fallbackCalls()).toEqual([
+          expect.arrayContaining(['/appointments/501/session/fallback-link'])
+        ]);
+        expect(fallbackPutCalls()).toHaveLength(0);
+      }
+    );
+
+    it.each(['PENDING_PAYMENT', 'CANCELLED', 'EXPIRED', 'NO_SHOW'])(
+      'does not render the fallback section for a patient viewing a virtual %s appointment',
+      async (status) => {
+        createBackend({ appointment: { status, paymentExpiresAt: null } });
+        render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+        expect(await screen.findByTestId('appointment-status')).toBeDefined();
+        await flushAsync();
+        expect(screen.queryByTestId('fallback-link-card')).toBeNull();
+        expect(fallbackCalls()).toHaveLength(0);
+      }
+    );
+
+    it('does not render the fallback section for a patient viewing an in-person appointment', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          sessionType: 'IN_PERSON',
+          paymentExpiresAt: null,
+          endAt: futureEndAt()
+        }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('appointment-status')).toBeDefined();
+      await flushAsync();
+      expect(screen.queryByTestId('fallback-link-card')).toBeNull();
+      expect(fallbackCalls()).toHaveLength(0);
+    });
+
+    it('lets a patient view, copy and open a stored fallback link without a submission form', async () => {
+      const writeText = vi.fn(async () => undefined);
+      withClipboard(writeText);
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession(),
+        fallbackLink: storedFallbackLink()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('fallback-link-url')).textContent).toBe(fallbackUrl);
+      expect(screen.getByText(/معتبر تا/)).toBeDefined();
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.queryByTestId('fallback-link-input')).toBeNull();
+      expect(screen.queryByTestId('fallback-link-submit')).toBeNull();
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
+      expect(fallbackPutCalls()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('fallback-link-copy'));
+      expect(await screen.findByText('لینک کپی شد.')).toBeDefined();
+      expect(writeText).toHaveBeenCalledWith(fallbackUrl);
+
+      const open = screen.getByTestId('fallback-link-open') as HTMLAnchorElement;
+      expect(open.getAttribute('href')).toBe(fallbackUrl);
+      expect(open.getAttribute('target')).toBe('_blank');
+      expect(open.getAttribute('rel')).toContain('noopener');
+      expect(open.getAttribute('rel')).toContain('noreferrer');
+      expect(fallbackPutCalls()).toHaveLength(0);
+    });
+
+    it('shows the patient no-link message without a form and without a PUT request', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
+      expect(
+        screen.getByText('لینک جلسه جایگزینی برای این نوبت ثبت نشده است.')
+      ).toBeDefined();
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.queryByTestId('fallback-link-submit')).toBeNull();
+      expect(fallbackPutCalls()).toHaveLength(0);
+      expect(screen.getByTestId('appointment-id')).toBeDefined();
+      expect(screen.getByTestId('appointment-status').textContent).toBe('تأییدشده');
+      expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
+    });
+
+    it('lets a patient view a stored fallback link on a completed virtual appointment in read-only mode', async () => {
+      createBackend({
+        appointment: {
+          status: 'COMPLETED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        fallbackLink: storedFallbackLink()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('fallback-link-url')).textContent).toBe(fallbackUrl);
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.getByText(/معتبر تا/)).toBeDefined();
+      expect((screen.getByTestId('fallback-link-copy') as HTMLButtonElement).disabled).toBe(false);
+      const open = screen.getByTestId('fallback-link-open') as HTMLAnchorElement;
+      expect(open.getAttribute('href')).toBe(fallbackUrl);
+      expect(fallbackPutCalls()).toHaveLength(0);
+      expect(await screen.findByText('ثبت نظر و امتیاز')).toBeDefined();
+    });
+
+    it('shows a stored fallback link beside a valid JaaS session for a patient', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession(),
+        fallbackLink: storedFallbackLink()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
+      expect((await screen.findByTestId('fallback-link-url')).textContent).toBe(fallbackUrl);
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.queryByTestId('session-error')).toBeNull();
+      expect(fallbackPutCalls()).toHaveLength(0);
+    });
+
+    it('keeps the patient JaaS session working when the fallback link endpoint returns no link', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
+      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
+      expect(screen.queryByTestId('fallback-link-error')).toBeNull();
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.queryByTestId('session-error')).toBeNull();
+    });
+
+    it('keeps the patient appointment and JaaS session when the fallback link request fails', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession(),
+        fallbackError: {
+          status: 500,
+          code: 'SRV-001',
+          message: 'خطای سرور در دریافت لینک جایگزین'
+        }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('appointment-status')).textContent).toBe('تأییدشده');
+      expect((await screen.findByTestId('fallback-link-error')).textContent).toContain(
+        'خطای سرور در دریافت لینک جایگزین'
+      );
+      expect(screen.getByTestId('appointment-id')).toBeDefined();
+      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect(screen.getByTestId('join-meeting-button')).toBeDefined();
+      expect(screen.queryByText('خطا در دریافت جزئیات نوبت.')).toBeNull();
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+    });
+
+    it('renders the fallback section for a patient when the JaaS session request fails', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        sessionError: { status: 500, code: 'SRV-001', message: 'خطای سرور در دریافت جلسه' }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('session-error')).textContent).toContain(
+        'خطای سرور در دریافت جلسه'
+      );
+      expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.queryByTestId('fallback-link-error')).toBeNull();
+    });
+
+    it('lets a doctor view a stored fallback link on a completed virtual appointment in read-only mode', async () => {
+      createBackend({
+        appointment: { status: 'COMPLETED', paymentExpiresAt: null, endAt: futureEndAt() },
+        fallbackLink: storedFallbackLink()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('fallback-link-url')).textContent).toBe(fallbackUrl);
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.getByText(/معتبر تا/)).toBeDefined();
+      expect((screen.getByTestId('fallback-link-copy') as HTMLButtonElement).disabled).toBe(false);
+      const open = screen.getByTestId('fallback-link-open') as HTMLAnchorElement;
+      expect(open.getAttribute('href')).toBe(fallbackUrl);
+      expect(
+        mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
+      ).toHaveLength(0);
+    });
+
+    it('submits a Google Meet fallback link for the doctor and shows the stored value', async () => {
+      const state = createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('fallback-link-form')).toBeDefined();
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
+
+      fireEvent.change(screen.getByTestId('fallback-link-input'), {
+        target: { value: fallbackUrl }
+      });
+      fireEvent.click(screen.getByTestId('fallback-link-submit'));
+
+      await waitFor(() => {
+        expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link', {
+          method: 'PUT',
+          body: { url: fallbackUrl }
+        });
+      });
+      expect((await screen.findByTestId('fallback-link-url')).textContent).toBe(fallbackUrl);
+      expect(await screen.findByText('لینک جلسه جایگزین ثبت شد.')).toBeDefined();
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(state.fallbackLink?.url).toBe(fallbackUrl);
+      expect(
+        mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/payments/'))
+      ).toHaveLength(0);
+      expect(
+        mockedApiRequest.mock.calls.filter(([url]) => String(url).startsWith('/wallet'))
+      ).toHaveLength(0);
+      expect(
+        mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/cancel'))
+      ).toHaveLength(0);
+      expect(state.getCount).toBe(1);
+      expect(
+        mockedApiRequest.mock.calls.filter(([url]) => url === '/appointments/501/session')
+      ).toHaveLength(1);
+    });
+
+    it('keeps the JaaS session working when the fallback link endpoint returns no link', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
+      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
+      expect(screen.queryByTestId('fallback-link-error')).toBeNull();
+      expect(screen.queryByTestId('session-error')).toBeNull();
+    });
+
+    it('shows the stored fallback link beside a valid JaaS session', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession(),
+        fallbackLink: storedFallbackLink()
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
+      expect((await screen.findByTestId('fallback-link-url')).textContent).toBe(fallbackUrl);
+      expect(screen.queryByTestId('fallback-link-form')).toBeNull();
+      expect(screen.queryByTestId('session-error')).toBeNull();
+    });
+
+    it('renders the fallback section when the JaaS session request fails', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        sessionError: { status: 500, code: 'SRV-001', message: 'خطای سرور در دریافت جلسه' }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('session-error')).textContent).toContain(
+        'خطای سرور در دریافت جلسه'
+      );
+      expect(await screen.findByTestId('fallback-link-form')).toBeDefined();
+      expect(screen.queryByTestId('fallback-link-error')).toBeNull();
+    });
+
+    it('keeps the page appointment state when the fallback link request fails', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        session: jaasSession(),
+        fallbackError: {
+          status: 500,
+          code: 'SRV-001',
+          message: 'خطای سرور در دریافت لینک جایگزین'
+        }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect((await screen.findByTestId('appointment-status')).textContent).toBe('تأییدشده');
+      expect((await screen.findByTestId('fallback-link-error')).textContent).toContain(
+        'خطای سرور در دریافت لینک جایگزین'
+      );
+      expect(screen.getByTestId('appointment-id')).toBeDefined();
+      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect(screen.queryByText('خطا در دریافت جزئیات نوبت.')).toBeNull();
+    });
+
+    it('shows a fallback submission error without changing the appointment state', async () => {
+      createBackend({
+        appointment: {
+          status: 'CONFIRMED',
+          paymentExpiresAt: null,
+          endAt: futureEndAt(),
+          patient: { id: 42, name: 'سارا محمدی' }
+        },
+        fallbackPutError: {
+          status: 422,
+          code: 'BIZ-010',
+          message: 'مهلت ثبت لینک جایگزین این نوبت گذشته است'
+        }
+      });
+      render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
+
+      expect(await screen.findByTestId('fallback-link-form')).toBeDefined();
+      fireEvent.change(screen.getByTestId('fallback-link-input'), {
+        target: { value: fallbackUrl }
+      });
+      fireEvent.click(screen.getByTestId('fallback-link-submit'));
+
+      expect(await screen.findByTestId('fallback-link-submit-error')).toBeDefined();
+      expect(screen.getByText('مهلت ثبت لینک جایگزین این نوبت گذشته است')).toBeDefined();
+      expect(screen.getByTestId('appointment-status').textContent).toBe('تأییدشده');
+      expect(screen.getByTestId('appointment-id')).toBeDefined();
+      expect(screen.queryByTestId('fallback-link-url')).toBeNull();
+    });
   });
 });
