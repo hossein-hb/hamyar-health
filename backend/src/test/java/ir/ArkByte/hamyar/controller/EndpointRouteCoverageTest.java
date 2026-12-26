@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import ir.ArkByte.hamyar.admin.api.AdminController;
 import ir.ArkByte.hamyar.appointment.api.AppointmentController;
 import ir.ArkByte.hamyar.appointment.api.BookingProposalController;
+import ir.ArkByte.hamyar.appointment.api.FallbackLinkController;
 import ir.ArkByte.hamyar.appointment.api.MedicalDocumentController;
 import ir.ArkByte.hamyar.appointment.api.PrescriptionDocumentController;
 import ir.ArkByte.hamyar.appointment.api.ReviewController;
@@ -50,7 +51,8 @@ class EndpointRouteCoverageTest {
     private static final Class<?>[] CONTROLLERS = {
             AuthController.class, UserController.class, SpecialtyController.class,
             DoctorController.class, AvailabilitySlotController.class, AppointmentController.class,
-            SessionController.class, BookingProposalController.class, ReviewController.class,
+            SessionController.class, FallbackLinkController.class, BookingProposalController.class,
+            ReviewController.class,
             MedicalDocumentController.class, PrescriptionDocumentController.class,
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
@@ -108,6 +110,8 @@ class EndpointRouteCoverageTest {
             {"3.5.8", "PUT", "/appointments/{id}/share-summary"},
             {"3.5.9", "GET", "/appointments/{id}/session"},
             {"3.5.10", "PUT", "/appointments/{id}/session/link"},
+            {"FALLBACK-1", "GET", "/appointments/{id}/session/fallback-link"},
+            {"FALLBACK-2", "PUT", "/appointments/{id}/session/fallback-link"},
             {"3.6.1", "POST", "/voice-assistant/appointments"},
             {"3.6.2", "GET", "/voice-assistant/appointments/{proposalId}"},
             {"3.6.3", "PUT", "/voice-assistant/appointments/{proposalId}"},
