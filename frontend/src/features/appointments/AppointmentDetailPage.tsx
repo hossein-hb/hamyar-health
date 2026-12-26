@@ -52,6 +52,7 @@ import ReviewForm from '../reviews/ReviewForm';
 import MedicalDocumentsSection from './MedicalDocumentsSection';
 import PrescriptionDocumentsSection from './PrescriptionDocumentsSection';
 import JaasMeeting, { type JaasMeetingConfig } from './JaasMeeting';
+import FallbackLinkSection from './FallbackLinkSection';
 
 interface AppointmentDetailPageProps {
   appointmentId: number;
@@ -804,6 +805,19 @@ export default function AppointmentDetailPage({
           </CardContent>
         </Card>
       )}
+
+      {(isDoctor || isPatient) &&
+        appointment.sessionType === 'VIRTUAL' &&
+        (appointment.status === 'PENDING' ||
+          appointment.status === 'CONFIRMED' ||
+          appointment.status === 'COMPLETED') && (
+          <FallbackLinkSection
+            appointmentId={appointment.id}
+            role={isDoctor ? 'DOCTOR' : 'PATIENT'}
+            status={appointment.status}
+            endAt={appointment.endAt}
+          />
+        )}
 
       <MedicalDocumentsSection
         appointmentId={appointment.id}

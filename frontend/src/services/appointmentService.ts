@@ -180,6 +180,18 @@ export interface SessionInfo {
   status: string;
 }
 
+/** Shared fallback link (Google Meet) of one virtual appointment, API 3.5 fallback link. */
+export interface FallbackLinkInfo {
+  appointmentId: number;
+  url: string;
+  expiresAt: string;
+}
+
+/** Body of PUT /appointments/{id}/session/fallback-link, submitted by the doctor. */
+export interface SubmitFallbackLinkRequest {
+  url: string;
+}
+
 export interface AppointmentPreview {
   doctor: DoctorSummary;
   slot: {
@@ -354,6 +366,16 @@ export const appointmentService = {
     apiRequest<unknown>(`/appointments/${id}/session/link`, {
       method: 'PUT',
       body: payload
+    }),
+
+  // Shared fallback link: the doctor submits it, both parties read the same persisted value.
+  getFallbackLink: (appointmentId: number) =>
+    apiRequest<FallbackLinkInfo>(`/appointments/${appointmentId}/session/fallback-link`),
+
+  submitFallbackLink: (appointmentId: number, request: SubmitFallbackLinkRequest) =>
+    apiRequest<FallbackLinkInfo>(`/appointments/${appointmentId}/session/fallback-link`, {
+      method: 'PUT',
+      body: { url: request.url }
     }),
 
   createReview: (id: number, payload: { rating: number; comment?: string }) =>
