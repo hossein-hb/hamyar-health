@@ -19,6 +19,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
@@ -26,6 +27,7 @@ import org.hibernate.annotations.UpdateTimestamp;
  */
 @Entity
 @Table(name = "virtual_sessions")
+@DynamicUpdate
 @Getter
 @Setter
 public class VirtualSession {
@@ -49,6 +51,15 @@ public class VirtualSession {
     @Size(max = 500)
     @Column(name = "recording_url", length = 500)      // reserved: must stay NULL
     private String recordingUrl;
+
+    /** Persisted shared fallback link (Google Meet); nullable, stored with its expiration. */
+    @Size(max = 500)
+    @Column(name = "fallback_link_url", length = 500)
+    private String fallbackLinkUrl;
+
+    /** Instant after which the fallback link is no longer returned; nullable, paired with the URL. */
+    @Column(name = "fallback_link_expires_at")
+    private Instant fallbackLinkExpiresAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 12)

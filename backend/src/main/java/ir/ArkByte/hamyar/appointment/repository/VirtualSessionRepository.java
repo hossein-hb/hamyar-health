@@ -39,6 +39,16 @@ public interface VirtualSessionRepository extends JpaRepository<VirtualSession, 
     Optional<VirtualSession> findByIdForUpdate(@Param("id") Long id);
 
     /**
+     * The session row of one appointment, locked for update.
+     *
+     * <p>The caller locks the appointment row first (see {@code FallbackLinkService}), so the
+     * lock order stays appointment then session.</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from VirtualSession s where s.appointment.id = :appointmentId")
+    Optional<VirtualSession> findByAppointmentIdForUpdate(@Param("appointmentId") Long appointmentId);
+
+    /**
      * The session with its appointment and the two parties of that appointment (P2-06).
      *
      * <p>One query fetches the appointment, its doctor, the doctor's user and its patient, so the
