@@ -4,10 +4,10 @@
 
 ## الف) وضعیت فعلی (As-Is)
 
-- شمارش‌های قدیمی این فصل (۳۳ کلاس، ۲۱۷ تست، بدون `Testcontainers`) با مخزن فعلی نمی‌خوانند: اکنون در خط پایهٔ `main` **۱۳۴ فایل `*Test*.java`** و در شاخهٔ `feature/multi-provider-phase-1-2` **۱۴۱ فایل** (شامل ۷ فایل تست Phase 2 که commit شده‌اند) وجود دارد و `pom.xml` وابستگی‌های `Testcontainers` (`postgresql`، `testcontainers`، `junit-jupiter` نسخهٔ 1.21.4) را دارد. تست‌های یکپارچه‌سازی PostgreSQL هم واقعاً وجود دارند، مثل `AttendanceReportPostgresIntegrationTest`، `JaasWebhookPostgresTransactionTest`، `AuthLifecycleIntegrationTest` و چند تست مالی/نوبت.
-- **۱۵ فایل تست در خط پایهٔ `main` در `backend/src/test/java/ir/ArkByte/hamyar/video/`** وجود دارد (شاخهٔ `feature/multi-provider-phase-1-2` ۱۷ فایل دارد؛ دو فایل Phase 2 یعنی `video/config/FallbackLinkPropertiesTest` و `video/service/GoogleMeetUrlValidatorTest` در همان شاخه commit شده‌اند و در فهرست تست‌های لینک جایگزین زیر آمده‌اند): `JaasTokenIssuerTest`، `JaasSignatureVerifierTest`، `JaasRoomServiceTest`، `JaasWebhookIntakeServiceTest`، `JaasWebhookProcessingTest`، `JaasWebhookProcessingSchedulerTest`، `JaasWebhookProcessingStateServiceTest`، `JaasWebhookPostgresTransactionTest`، `JaasRoomBindingHandlerTest`، `JaasParticipantConnectionTest`، `JaasParticipantIdentityTest`، `JaasAttendanceServiceTest`، `JaasConnectionDurationServiceTest`، `JaasAttendanceEndToEndAcceptanceTest` و `AttendanceReportPostgresIntegrationTest`.
+- شمارش‌های قدیمی این فصل (۳۳ کلاس، ۲۱۷ تست، بدون `Testcontainers`) با مخزن فعلی نمی‌خوانند: اکنون در `main` و `feature/multi-provider-phase-1-2` (هر دو روی `f94ff07`) **۱۴۱ فایل `*Test*.java`** وجود دارد (۱۳۴ فایل در خط پایهٔ پیش از Phase 2 (`c1d9ad6`) و ۷ فایل تست Phase 2 افزوده شده‌اند) و `pom.xml` وابستگی‌های `Testcontainers` (`postgresql`، `testcontainers`، `junit-jupiter` نسخهٔ 1.21.4) را دارد. تست‌های یکپارچه‌سازی PostgreSQL هم واقعاً وجود دارند، مثل `AttendanceReportPostgresIntegrationTest`، `JaasWebhookPostgresTransactionTest`، `AuthLifecycleIntegrationTest` و چند تست مالی/نوبت.
+- **۱۷ فایل تست در `backend/src/test/java/ir/ArkByte/hamyar/video/`** وجود دارد (در `main` و `feature/multi-provider-phase-1-2`؛ ۱۵ فایل در خط پایهٔ پیش از Phase 2 و دو فایل Phase 2 یعنی `video/config/FallbackLinkPropertiesTest` و `video/service/GoogleMeetUrlValidatorTest` افزوده شده‌اند و در فهرست تست‌های لینک جایگزین زیر آمده‌اند): `JaasTokenIssuerTest`، `JaasSignatureVerifierTest`، `JaasRoomServiceTest`، `JaasWebhookIntakeServiceTest`، `JaasWebhookProcessingTest`، `JaasWebhookProcessingSchedulerTest`، `JaasWebhookProcessingStateServiceTest`، `JaasWebhookPostgresTransactionTest`، `JaasRoomBindingHandlerTest`، `JaasParticipantConnectionTest`، `JaasParticipantIdentityTest`، `JaasAttendanceServiceTest`، `JaasConnectionDurationServiceTest`، `JaasAttendanceEndToEndAcceptanceTest` و `AttendanceReportPostgresIntegrationTest`.
 - تست‌های کنترلر ویدیو: `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`؛ تست‌های وب‌هوک/پردازش و حضور در بستهٔ `video` و `service` وجود دارند.
-- **تست‌های لینک جایگزین مشترک Phase 2:** ۷ فایل و ۸۲ متد `@Test` در شاخهٔ `feature/multi-provider-phase-1-2` وجود دارد (فایل‌ها در این شاخه commit شده‌اند و هنوز در `main` ادغام نشده‌اند): ۷۶ تست غیر PostgreSQL و ۶ تست PostgreSQL-gated. فایل‌ها: `VirtualSessionFallbackLinkTest` (۴)، `FallbackLinkControllerTest` (۱۲)، `VirtualSessionFallbackLinkPersistenceTest` (۷)، `FallbackLinkServiceTest` (۳۸)، `VirtualSessionFallbackLinkPostgresIntegrationTest` (۶)، `FallbackLinkPropertiesTest` (۵) و `GoogleMeetUrlValidatorTest` (۱۰). تست PostgreSQL با شرط `@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")` فقط روی پایگاه‌دادهٔ موقت PostgreSQL اجرا می‌شود و بدون این متغیر رد می‌شود.
+- **تست‌های لینک جایگزین مشترک Phase 2:** ۷ فایل و ۸۲ متد `@Test` در شاخهٔ `feature/multi-provider-phase-1-2` وجود دارد (فایل‌ها در این شاخه commit شده‌اند و در `Stage 2.8.10` با `fast-forward` در `main` محلی ادغام شدند): ۷۶ تست غیر PostgreSQL و ۶ تست PostgreSQL-gated. فایل‌ها: `VirtualSessionFallbackLinkTest` (۴)، `FallbackLinkControllerTest` (۱۲)، `VirtualSessionFallbackLinkPersistenceTest` (۷)، `FallbackLinkServiceTest` (۳۸)، `VirtualSessionFallbackLinkPostgresIntegrationTest` (۶)، `FallbackLinkPropertiesTest` (۵) و `GoogleMeetUrlValidatorTest` (۱۰). تست PostgreSQL با شرط `@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")` فقط روی پایگاه‌دادهٔ موقت PostgreSQL اجرا می‌شود و بدون این متغیر رد می‌شود.
 - **شواهد اجرای تاریخی (نه اجرای مجدد در این مرحله):** تست‌های بک‌اند `Stage 2.2` و تأیید یکپارچه‌سازی PostgreSQL در `Stage 2.2.1` قبلاً اجرا شدند؛ شش تست PostgreSQL در آن مرحله روی یک پایگاه‌دادهٔ موقت و جداگانهٔ PostgreSQL 16 قبول شد و مهاجرت `V45` در همان محیط و بدون `V43` اجرا شد. فرانت‌اند در `Stage 2.3.5` ۴۰ فایل تست با ۴۰۶ تست قبول شد و بررسی `TypeScript` و ساخت تولید (`npm run build`) نیز قبول شدند. این نتیجه‌ها شواهد تاریخی‌اند و در این مرحلهٔ مستندسازی اجرا نشده‌اند.
 - **شواهد تاریخی `Stage 2.8.4` (نه اجرای مجدد در این مرحله):** یک کانتینر دورریختنی PostgreSQL 16.16 فقط روی `127.0.0.1` استفاده شد. مهاجرت‌های `V1` تا `V42`، `V44` و `V45` اعمال شدند و `V43` عمداً حذف شد؛ `V45` بدون `V43` اعمال شد. اعتبارسنجی Hibernate با `ddl-auto=validate` و بازبینی مستقل طرح، `fallback_link_url VARCHAR(500) NULL`، `fallback_link_expires_at TIMESTAMPTZ NULL` و محدودیت‌های `ck_vsessions_fallback_link_pair` و `ck_vsessions_fallback_link_url` را تأیید کردند. `VirtualSessionFallbackLinkPostgresIntegrationTest` ۶ تست را با ۰ شکست، ۰ خطا و ۰ ردشده قبول کرد. کانتینر و حجم ناشناس آن حذف شدند و هیچ کد، تست، مهاجرت یا وضعیت Git تغییر نکرد. این پایگاه‌داده در حال اجرا نیست.
 - **در کد فعلی وجود ندارد:** آزمونی برای پورت/انتخاب ارائه‌دهنده، جدول `failover`، `Jitsi` سلف‌هاست یا آداپتور آیندهٔ `FALLBACK_LINK`. تماس مرورگری واقعی دوکاربره (E2E) و تأیید زندهٔ Google Meet نیز انجام نشده‌اند.
@@ -29,11 +29,13 @@
 | مستندات تست قدیمی | به‌روزرسانی جداول شمارش و افزودن بستهٔ `video` و تست‌های PostgreSQL |
 | نبود تست برای قابلیت‌های هدف آینده | افزودن تست‌های انتخاب، `failover`، سلامت و آداپتور آیندهٔ `FALLBACK_LINK` پس از پیاده‌سازی؛ تست‌های جریان دستی Phase 2 موجودند |
 | شکاف‌های باقی‌ماندهٔ تأیید Phase 2 | نبود تست اختصاصی فرانت‌اند برای پاسخ منقضی `GET` بک‌اند، نبود تست نقش `ELDERLY`، عدم اجرای E2E مرورگر واقعی و تأیید زندهٔ Google Meet؛ تست‌ها و نتایج تاریخی در این مرحله اجرا نشدند |
-| تست `SessionService` در نسخهٔ قدیمی «غایب» بود | اکنون `SessionServiceTest` و `SessionControllerTest` وجود دارند؛ مستند قدیمی باید اصلاح شود |
+| تست `SessionService` در نسخهٔ قدیمی «غایب» بود | اکنون `SessionServiceTest` و `SessionControllerTest` وجود دارند؛ ادعای قدیمی در بخش ۱۴.۴ اصلاح شد |
 
 ---
 
 ## ۱۴.۱ چیدمان و اندازه
+
+> **یادداشت تاریخی:** ارقام این بخش (۳۳ کلاس، ۲۱۷ متد `@Test` و ۳۵ فایل) عکس‌برداری قدیمی از نسخهٔ اولیهٔ این فصل در commit `3969297` هستند و وضعیت فعلی مخزن را نشان نمی‌دهند. شمارش فعلی در بخش «الف» آمده است: ۱۴۱ فایل `*Test*.java` در `main` و `feature/multi-provider-phase-1-2` (هر دو روی `f94ff07`). ارقام قدیمی و جدول زیر حفظ شده‌اند.
 
 همهٔ تست‌ها در `src/test/java` هستند و **یک** ریشهٔ سورس تست وجود دارد (بدون فاز integration-test و بدون
 پیکربندی Failsafe). **۳۳ کلاس** حامل **۲۱۷ متد `@Test`** هستند (با `grep -c '@Test'` شمرده شده؛ در کنار
@@ -104,7 +106,7 @@
 | `dto/DtoRulesTest` | هر DTO یک record با نام `*Request`/`*Response`/`*Params` است؛ پاسخ‌ها هرگز `passwordHash`، `tokenHash`، `nationalId`، `storageKey`، `oldData`، `newData` و … را افشا نمی‌کنند؛ `meetingUrl`/`joinUrl`/`licenseNumber`/`symptomText` فقط در نمای خودشان؛ درخواست‌ها هرگز `id`، `userId`، `patientId`، `status`، `isActive` و … را نمی‌پذیرند (با استثنای مستند `AdminUpdateUserStatusRequest.isActive`)؛ اجزا از نوع `Object`/`Double`/موجودیت نیستند و مجموعه‌ها پارامتری‌اند |
 | `dto/DtoValidationTest` | ۱۷ مورد که payload نامعتبر را به اعتبارسنج‌های واقعی می‌دهند (شکل ایمیل، ارقام کد ملی، سیاست رمز، زمان‌های اسلات، مختصات) |
 | `dto/DtoJsonTest` | سریال/دی‌سریال، از جمله اینکه اجزای record با متدهای کمکی `@JsonIgnore` (`isAddressPresent`، `isShareSummaryConsistent`) افشا نمی‌شوند |
-| `EntityModelTest` | دقیقاً ۲۴ کلاس `@Entity` روی دقیقاً همان ۲۴ جدول مورد انتظار |
+| `EntityModelTest` | دقیقاً ۴۴ کلاس `@Entity` روی دقیقاً همان ۴۴ جدول مورد انتظار |
 | `HamyarApplicationTests` | `@SpringBootTest` + `contextLoads()` — کل گراف bean باید قابل ساخت باشد (با datasource تست H2 و `ddl-auto=create-drop`) |
 
 `OtpServiceTest` شایستهٔ یک توضیح است: `StringRedisTemplate` و اشیای `RedisScript` کامپایل‌شده را mock می‌کند و
@@ -151,16 +153,17 @@ mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نم�
 | `user/service/UserService` | پروفایل، تنظیمات، خروجی داده، تغییر رمز، حذف حساب (گسترده‌ترین سرویس برنامه) |
 | `doctor/service/DoctorService` | جست‌وجوی عمومی، نزدیک‌ترین، پروفایل خود، نزدیک‌ترین نوبت، خلاصهٔ بیمار |
 | `doctor/service/SpecialtyService` | فهرست تخصص |
-| `appointment/service/SessionService` | پنجرهٔ ورود مجازی، لینک‌های جلسه |
 | `appointment/service/BookingProposalService` | چرخهٔ عمر پیش‌نویس و تأیید |
 | `appointment/service/SharedSummaryService` | دروازهٔ رضایت برای اشتراک خلاصه با پزشک |
 | `assessment/service/AssessmentService` | رد اضطراری، مالکیت، رزرو از ارزیابی |
 | `location/service/LocationService`، `AddressService` | فیلتر فاصله، فهرست مناطق، upsert آدرس |
 | `audit/service/AuditService` | تشخیص dialect و انتساب عامل |
 
-هیچ تستی برای `UserService`، `DoctorService`، `SessionService`، `BookingProposalService`،
+هیچ تستی برای `UserService`، `DoctorService`، `BookingProposalService`،
 `SharedSummaryService`، `AssessmentService`، `LocationService`، `AddressService` یا `AuditService` وجود
 ندارد.
+
+برای `SessionService`، فایل تست ردیابی‌شدهٔ `backend/src/test/java/ir/ArkByte/hamyar/service/SessionServiceTest.java` وجود دارد (۲۳ متد `@Test`). این تست‌ها رفتار فعلی سرویس را پوشش می‌دهند: نقش پزشک به‌عنوان `moderator` و بیمار بدون آن، رد غریبه/نوبت لغوشده/نوبت حضوری/خارج از پنجرهٔ زمانی، بازیابی نشست ذخیره‌شده با `JaaS` غیرفعال، صدور توکن و ارتقای نشست با `JaaS` فعال، ذخیره یا رد لینک در `updateLink`، و چرخهٔ عمر نشست (شروع، لغو و تکمیل). این پوشش جامع نیست؛ تأیید زندهٔ `JaaS` و رفتار `Flyway`/پایگاه‌داده همچنان در محدودیت‌های تأیید Phase 1 باقی مانده‌اند.
 
 **برش‌های غایب دیگر:**
 
@@ -197,3 +200,4 @@ mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نم�
 - تصریح شد که `SessionServiceTest`، `SessionControllerTest`، `JaasWebhookControllerTest` و `AttendanceReportPostgresIntegrationTest` اکنون وجود دارند و ادعای «بدون Testcontainers/بدون تست `SessionService`» کهنه است.
 - **به‌روزرسانی Phase 2:** ۷ فایل تست لینک جایگزین (۸۲ `@Test`: ۷۶ غیر PostgreSQL و ۶ PostgreSQL-gated)، شواهد تاریخی اجرای `Stage 2.2`/`Stage 2.2.1` روی PostgreSQL 16 موقت و فرانت‌اند `Stage 2.3.5` (۴۰ فایل، ۴۰۶ تست، `TypeScript` و ساخت قبول) ثبت شد؛ تصریح شد که این تست‌ها در این مرحله اجرا نشدند و E2E واقعی/تأیید زندهٔ Google Meet باقی است.
 - **به‌روزرسانی Stage 2.8.6:** وضعیت فایل‌های تست Phase 2 از «ردیابی‌نشده» به «commit‌شده در شاخهٔ `feature/multi-provider-phase-1-2` و ادغام‌نشده در `main`» اصلاح شد و شواهد تاریخی `Stage 2.8.4` (PostgreSQL 16.16، شش تست قبول‌شده، `V45` بدون `V43`، تأیید طرح و حذف کانتینر) ثبت شد.
+- **به‌روزرسانی Stage 2.8.11:** تصریح شد که فایل‌های تست Phase 2 اکنون در `main` محلی هستند؛ `main` و `feature/multi-provider-phase-1-2` هر دو روی `f94ff07` قرار دارند. ادغام `Stage 2.8.10` فقط محلی و با `fast-forward` بود، merge commit ساخته نشد و هیچ push یا fetch انجام نشد؛ ادغام با remote در انتظار مجوز جداگانه است.

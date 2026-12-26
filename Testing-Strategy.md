@@ -22,8 +22,8 @@
 | تست کامل زمینه | `@SpringBootTest` + `@AutoConfigureMockMvc` در `JaasAttendanceEndToEndAcceptanceTest` | `backend/src/test/java/ir/ArkByte/hamyar/video/` |
 | پیکربندی پیش‌فرض تست | `H2` درون‌حافظه با `ddl-auto=create-drop` و `spring.flyway.enabled=false`؛ مهاجرت‌ها فقط در تست‌های PostgreSQL اجرا می‌شوند | `backend/src/test/resources/application.properties` |
 | کلید تست `JaaS` | تولید جفت‌کلید `RSA` موقت در حافظه با `TestJaasKeys`؛ هیچ راز واقعی در مخزن نیست | `backend/src/test/java/ir/ArkByte/hamyar/support/TestJaasKeys.java` |
-| شمارش کل تست‌ها | **۱۳۴ فایل `*Test*.java`** در خط پایهٔ `main`؛ **۱۴۱ فایل** در شاخهٔ `feature/multi-provider-phase-1-2` با ۷ فایل تست Phase 2 که commit شده‌اند | بازبینی `glob` |
-| تست‌های ماژول `video` | **۱۵ فایل** در خط پایهٔ `main`؛ **۱۷ فایل** در شاخهٔ `feature/multi-provider-phase-1-2` (شامل `GoogleMeetUrlValidatorTest` و `FallbackLinkPropertiesTest` از Phase 2) | بخش ۱.۱ و ۹ |
+| شمارش کل تست‌ها | **۱۴۱ فایل `*Test*.java`** در `main` و `feature/multi-provider-phase-1-2` (هر دو روی `f94ff07`)؛ ۱۳۴ فایل در خط پایهٔ پیش از Phase 2 (`c1d9ad6`) و ۷ فایل تست Phase 2 افزوده شده‌اند | `git ls-files '*Test*.java'` |
+| تست‌های ماژول `video` | **۱۷ فایل** در `main` و `feature/multi-provider-phase-1-2` (شامل `GoogleMeetUrlValidatorTest` و `FallbackLinkPropertiesTest` از Phase 2)؛ ۱۵ فایل در خط پایهٔ پیش از Phase 2 | بخش ۱.۱ و ۹ |
 | ابزار شبیه‌ساز `HTTP` | هیچ وابستگی `WireMock` یا `MockWebServer` در `backend/pom.xml` وجود ندارد | `backend/pom.xml` |
 | افزونهٔ جدا برای تست یکپارچه | `maven-failsafe-plugin` و `@Tag("integration")` وجود ندارند؛ همهٔ تست‌ها با `./mvnw test` اجرا می‌شوند | `backend/pom.xml` |
 
@@ -113,7 +113,7 @@
 | احراز هویت و مجوزدهی | `AuthServiceTest`، `AuthControllerTest`، `AuthLifecycleIntegrationTest`، `JwtAccessTokenIssuerTest`، `JwtRefreshTokenIssuerTest`، `JwtAuthenticationFilterTest`، `CsrfProtectionTest`، `SecurityCorsTest` | ورود، توکن دسترسی، کوکی، `CSRF`، نقش‌ها |
 | اعلان و یادآوری | `NotificationServiceTest`، `NotificationControllerTest`، `ReminderServiceTest`، `ReminderDispatchSchedulerTest` | ساخت و خواندن اعلان، زمان‌بندی یادآوری |
 | قرارداد عمومی | `EndpointRouteCoverageTest`، `DtoRulesTest`، `DtoValidationTest`، `DtoJsonTest`، `EntityModelTest`، `HamyarApplicationTests` | وجود همهٔ `endpoint`های مستند، قواعد `DTO`، شمارش دقیق ۴۴ کلاس `@Entity` و بالا آمدن زمینه |
-| ویدیوی فعلی | همهٔ تست‌های `video` (۱۵ فایل خط پایه، ۱۷ فایل در شاخهٔ feature)، `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`، `SessionServiceTest`، `AttendanceReportServiceTest` | قرارداد فعلی `JaaS`: توکن، امضای وب‌هوک، اتاق، گزارش حضور و کدهای خطا |
+| ویدیوی فعلی | همهٔ تست‌های `video` (۱۷ فایل فعلی؛ ۱۵ فایل در خط پایهٔ پیش از Phase 2)، `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`، `SessionServiceTest`، `AttendanceReportServiceTest` | قرارداد فعلی `JaaS`: توکن، امضای وب‌هوک، اتاق، گزارش حضور و کدهای خطا |
 | لینک جایگزین مشترک Phase 2 | `FallbackLinkServiceTest`، `FallbackLinkControllerTest`، `GoogleMeetUrlValidatorTest`، `FallbackLinkPropertiesTest`، `VirtualSessionFallbackLink*Test`، `FallbackLinkSection.test.tsx` و تست‌های fallback در `AppointmentDetailPage.test.tsx` و `appointmentService.test.ts` | قرارداد `GET`/`PUT` لینک جایگزین، اعتبارسنجی، انقضا، قفل، `idempotent` بودن و استقلال از `JaaS` (بخش ۹) |
 
 قواعد رگرسیون برای فازهای بعدی:
@@ -330,3 +330,4 @@ HAMYAR_PG_TEST_URL=jdbc:postgresql://127.0.0.1:5432/hamyar_test ./mvnw test -Dte
 - **به‌روزرسانی Stage 2.6.2:** جمع‌بندی وضعیت Phase 2 به بسته‌شدن رسمی با `VERIFIED_WITH_LIMITATIONS` پس از `Stage 2.5.4` و تأیید مالک اصلاح شد؛ محدودیت‌های غیرمسدودکننده به‌عنوان کارهای بعدی جداگانه حفظ شدند.
 - **به‌روزرسانی Stage 2.8.2-A:** پوشش `FallbackLinkController` و دو مسیر `GET`/`PUT /appointments/{id}/session/fallback-link` در `EndpointRouteCoverageTest` و نتایج اجرای واقعی `Stage 2.7.1` (تست متمرکز قبول، مجموعهٔ کامل H2 با ۱۲۵۹ تست و ۱۳۶ skip، شش تست PostgreSQL-gated اجرا نشده) ثبت شد؛ ادعاهای کهنهٔ نبود پوشش مسیرهای لینک جایگزین اصلاح شدند.
 - **به‌روزرسانی Stage 2.8.6:** وضعیت تست‌های Phase 2 از «ردیابی‌نشده» به «commit‌شده در شاخهٔ `feature/multi-provider-phase-1-2` و ادغام‌نشده در `main`» اصلاح شد و شواهد تاریخی `Stage 2.8.4` (PostgreSQL 16.16، شش تست قبول‌شده، `V45` بدون `V43`، تأیید طرح و حذف کانتینر) ثبت شد.
+- **به‌روزرسانی Stage 2.8.11:** تصریح شد که فایل‌های تست Phase 2 پس از `Stage 2.8.10` در `main` محلی هستند. `main` و `feature/multi-provider-phase-1-2` هر دو روی `f94ff07` قرار دارند؛ ادغام فقط محلی و با `fast-forward` بود، merge commit ساخته نشد و هیچ push یا fetch انجام نشد. ادغام با remote در انتظار مجوز جداگانه است. تعدادها و وضعیت‌های Phase 1/2/3/4 و PRD تغییر نکردند.
