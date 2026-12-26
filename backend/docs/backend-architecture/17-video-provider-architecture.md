@@ -10,22 +10,23 @@
 
 ### ۱. ارائه‌دهندهٔ واحد
 
-در کد فعلی **تنها ارائه‌دهندهٔ ویدیو `JaaS` (Jitsi as a Service) است** و هیچ لایهٔ انتزاع یا انتخاب ارائه‌دهنده وجود ندارد:
+در کد فعلی **یکپارچه‌سازی اصلی ویدیو `JaaS` (Jitsi as a Service) است** و هیچ لایهٔ انتزاع یا انتخاب ارائه‌دهنده وجود ندارد. Phase 2 یک **جریان دستی جداگانهٔ لینک جایگزین مشترک Google Meet** اضافه کرده است که آداپتور ارائه‌دهنده، انتخاب خودکار یا `failover` نیست:
 
-- `backend/src/main/java/ir/ArkByte/hamyar/appointment/service/SessionService.java` (Javadoc و متد `session`): «JaaS is the only meeting provider».
-- `backend/src/main/java/ir/ArkByte/hamyar/video/config/JaasProperties.java`: تنها پیکربندی ویدیو با پیشوند `hamyar.jaas` و فیلد `enabled`.
+- `backend/src/main/java/ir/ArkByte/hamyar/appointment/service/SessionService.java` (Javadoc و متد `session`): «JaaS is the only meeting provider» (این جمله برای جریان جلسهٔ `JaaS` بدون تغییر باقی مانده است).
+- `backend/src/main/java/ir/ArkByte/hamyar/video/config/JaasProperties.java`: پیکربندی `JaaS` با پیشوند `hamyar.jaas` و فیلد `enabled`؛ در Phase 2، `FallbackLinkProperties`/`FallbackLinkConfig` پیکربندی مستقل `hamyar.fallback-link.expiration-margin` را اضافه کرده‌اند.
 - `backend/src/main/java/ir/ArkByte/hamyar/appointment/api/SessionController.java`: `GET /appointments/{id}/session` و `PUT /appointments/{id}/session/link`؛ با `JaaS` غیرفعال، `GET /session` پاسخ `200` با دادهٔ ذخیره‌شده و `joinUrl=null`/`meeting=null` می‌دهد و `PUT /session/link` لینک را ذخیره می‌کند؛ با `JaaS` فعال، `GET` دادهٔ ورود و `PUT` پاسخ `422 BIZ-010` می‌دهد.
-- هیچ اینترفیس مشترکی با متدهای `createRoom`، `join`، `getStatus` و `healthCheck` وجود ندارد. کلاس‌های `video/` همگی `JaaS`-محورند: `JaasRoomService`، `JaasTokenIssuer`، `JaasSignatureVerifier`، `JaasWebhook*`، `JaasAttendanceService`، `JaasParticipantConnectionService`.
+- `backend/src/main/java/ir/ArkByte/hamyar/appointment/api/FallbackLinkController.java` و `video/service/FallbackLinkService.java`/`GoogleMeetUrlValidator.java`: مسیرهای Phase 2 `GET`/`PUT /appointments/{id}/session/fallback-link` برای ثبت دستی Google Meet توسط پزشک، ذخیرهٔ ماندگار، انقضا و بازیابی مشترک برای پزشک و بیمار؛ مستقل از `JaaS` و بدون Google Calendar/Google Meet API.
+- هیچ اینترفیس مشترکی با متدهای `createRoom`، `join`، `getStatus` و `healthCheck` وجود ندارد. کلاس‌های `JaaS` در `video/` شامل `JaasRoomService`، `JaasTokenIssuer`، `JaasSignatureVerifier`، `JaasWebhook*`، `JaasAttendanceService` و `JaasParticipantConnectionService` هستند؛ کلاس‌های لینک جایگزین مسیر دستی جداگانه‌اند و پشت پورت ارائه‌دهنده نیستند.
 
 ### ۲. انتخاب ارائه‌دهنده و `failover`
 
 - انتخاب ارائه‌دهنده **در کد فعلی وجود ندارد**. نه `ProviderSelectionService` هست، نه `enum` برای `Provider` یا `ProviderStatus`، نه منطق `failover`، نه مسیر بازگشت (`reconnect`) و نه شمارندهٔ `failover_count`.
 - زیرساخت `Self-hosted Jitsi` در `infra/jitsi/docker-compose.yaml` و `infra/jitsi/README.md` آماده شده اما **از سمت بک‌اند به آن اتصالی وجود ندارد**؛ در `application.properties` هیچ متغیر `HAMYAR_JITSI_*` تعریف نشده و سرویسی برای صدور توکن `HS256` یا تماس با آن نوشته نشده است.
-- **لینک جایگزین مشترک (`FALLBACK_LINK`) در کد فعلی وجود ندارد.** متد `SessionService.updateLink` با `JaaS` فعال عمداً `422 BIZ-010` برمی‌گرداند («اتاق جلسه به‌صورت خودکار ساخته می‌شود و قابل جایگزینی نیست») و با `JaaS` غیرفعال لینک را ذخیره می‌کند و پاسخ با `joinUrl=null` و `meeting=null` می‌دهد. هیچ جدول، فیلد یا سرویسی برای تولید یا انقضای لینک مشترک وجود ندارد.
+- **جریان دستی لینک جایگزین مشترک (`FALLBACK_LINK`) وجود دارد، اما آداپتور ارائه‌دهنده یا انتخاب خودکار نیست.** `FallbackLinkController` در `appointment/api` با `FallbackLinkService` و `GoogleMeetUrlValidator` در `video/service` کار می‌کند. پزشک همان نوبت نشانی Google Meet را با `PUT` ثبت می‌کند (فقط `ROLE_DOCTOR` و مالکیت پزشک؛ فقط نوبت‌های `PENDING`/`CONFIRMED` و پیش از `appointment.endAt`)؛ `GET` برای پزشک یا بیمار همان نوبت (`findByIdForParty`) تا انقضا در دسترس است. لینک با `appointment.endAt + hamyar.fallback-link.expiration-margin` (پیش‌فرض ۱۰ دقیقه) منقضی می‌شود؛ first-write-wins است (همان URL idempotent، URL متفاوت معتبر `409 BIZ-004`)؛ قفل نوبت سپس نشست و `@DynamicUpdate` دارد. متد `SessionService.updateLink` با `JaaS` فعال عمداً `422 BIZ-010` برمی‌گرداند و با `JaaS` غیرفعال لینک را ذخیره می‌کند؛ این رفتار `JaaS` بدون تغییر مانده است. هیچ اتصال Google Calendar/Google Meet API، تولید خودکار لینک، `ProviderSelectionService` یا `failover` خودکار وجود ندارد.
 
 ### ۳. مدل دادهٔ جلسهٔ مجازی
 
-- `VirtualSession` (`backend/src/main/java/ir/ArkByte/hamyar/appointment/domain/VirtualSession.java`) فیلدهای `id`، `appointment` (یک‌به‌یک با `appointment_id` یکتا)، `startedAt`، `endedAt`، `recordingUrl` (همیشه `null`)، `status`، `createdAt` و `updatedAt` را دارد. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست و اعمال نشده است.
+- `VirtualSession` (`backend/src/main/java/ir/ArkByte/hamyar/appointment/domain/VirtualSession.java`) فیلدهای `id`، `appointment` (یک‌به‌یک با `appointment_id` یکتا)، `startedAt`، `endedAt`، `recordingUrl` (همیشه `null`)، `status`، `createdAt` و `updatedAt` را دارد؛ در Phase 2 دو فیلد nullable `fallbackLinkUrl` (`fallback_link_url VARCHAR(500)`) و `fallbackLinkExpiresAt` (`fallback_link_expires_at TIMESTAMPTZ`) و `@DynamicUpdate` نیز اضافه شده‌اند و `VirtualSessionRepository.findByAppointmentIdForUpdate` قفل نشست را فراهم می‌کند. مهاجرت `V45__virtual_session_fallback_link.sql` فقط این دو ستون و محدودیت‌های `CHECK` جفت‌بودن NULL و شکل نشانی را دارد؛ در Git ردیابی‌نشده، commit‌نشده و روی پایگاه‌دادهٔ عملیاتی/تولید اعمال‌نشده است و اجرای آن در محیط جداگانهٔ موقت PostgreSQL 16 در `Stage 2.2.1` شواهد تاریخی است. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست و اعمال نشده است.
 - اتاق جلسه روی جدول دیگری است: `availability_slots.meeting_url` (ساخته‌شده با `MeetingUrlGenerator` به شکل `hamyar-<32 hex>` و آدرس `https://<domain>/<appId>/<room>`).
 - فیلدهای پیشنهادی PRD یعنی `provider`، `room_name`، `meeting_url` (روی خود جلسه)، `provider_status`، `fallback_reason`، `failover_count` **در کد فعلی وجود ندارند**. `started_at` و `ended_at` وجود دارند.
 - دو جدول وابسته به `JaaS` وجود دارد: `jaas_webhook_events` (مهاجرت‌های `V19`…`V21`) و `jaas_participant_connections` (`V22`، `V23`).
@@ -41,6 +42,7 @@
 ### ۵. امنیت و مشاهده‌پذیری فعلی
 
 - احراز هویت با `JWT` دسترسی (`HS256`) و کوکی `HttpOnly`؛ مالکیت با `AppointmentRepository.findByIdForParty`؛ پنجرهٔ ۱۵ دقیقه‌ای پیش و پایان نوبت در `SessionService.session`؛ پاسخ‌ها با `Cache-Control: no-store` (`SessionController.forbidCaching`).
+- لینک جایگزین مشترک Phase 2: `GET` با `findByIdForParty` فقط برای پزشک یا بیمار همان نوبت؛ `PUT` فقط `ROLE_DOCTOR` با `@PreAuthorize("hasRole('DOCTOR')")` و مالکیت پزشک (`findByIdAndDoctorUserIdForUpdate`)؛ `PUT` بیمار `403 AUTH-011`؛ پاسخ‌ها `Cache-Control: no-store` و `Pragma: no-cache`؛ `GoogleMeetUrlValidator` فقط `https://meet.google.com/xxx-xxxx-xxx` (حداکثر ۵۰۰ کاراکتر) را می‌پذیرد و نشانی ارسالی را در خطا یا لاگ بازتاب نمی‌دهد؛ `no-store` و کنترل مجوز بک‌اند مستقل از کنترل نقش فرانت‌اند هستند.
 - کلیدهای `JAAS_PRIVATE_KEY`، `JAAS_API_KEY_ID` و `JAAS_WEBHOOK_SECRET` فقط از محیط خوانده می‌شوند و در `SessionMeetingResponse` فقط `domain`، `appId`، `room`، `token` و `expiresAt` به کلاینت می‌رود. فیلد `API` برای اتاق `meeting.room` است و `roomName` در `API` وجود ندارد.
 - لاگ‌ها با `SLF4J` هستند (مثلاً «jaas webhook accepted: type=…»، «jaas webhook duplicate ignored»). **هیچ رویداد ساختاریافته برای انتخاب ارائه‌دهنده، `failover` یا `reconnect` وجود ندارد** و `Actuator`/متریک هم نصب نیست.
 
@@ -63,7 +65,7 @@
 
 - `SelfHostedJitsiProvider` (`SELF_HOSTED_JITSI`): توکن `HS256` با راز مشترک `Jitsi` (`JWT_APP_ID` / `JWT_APP_SECRET` / `iss` / `aud` مطابق `infra/jitsi/.env.example`).
 - `JaasProvider` (`JAAS`): همان `JaasTokenIssuer` و `JaasRoomService` فعلی، پشت پورت.
-- `FallbackLinkProvider` (`FALLBACK_LINK`): لینک ثابت و مشترک برای هر دو طرف.
+- `FallbackLinkProvider` (`FALLBACK_LINK`): آداپتور **آینده** برای انتخاب خودکار و لینک ثابت و مشترک با انقضا. این آداپتور با جریان دستی فعلی Phase 2 (`FallbackLinkController`/`FallbackLinkService`) یکی نیست و آن را جایگزین نمی‌کند.
 
 ### ۲. سرویس انتخاب ارائه‌دهنده (`Provider Selection Service`)
 
@@ -93,7 +95,7 @@ SELF_HOSTED_JITSI  >  JAAS  >  FALLBACK_LINK
 | `started_at` | **وجود دارد** | دست‌نخورده |
 | `ended_at` | **وجود دارد** | دست‌نخورده |
 
-مهاجرت پیشنهادی: `V45__multi_provider_video.sql` (نام فقط پیشنهاد است) که ستون‌های بالا و محدودیت‌های `CHECK` برای `provider` و `provider_status` را اضافه می‌کند. مقدار ستون‌های موجود برای ردیف‌های قدیمی باید صریحاً با `JAAS` یا `NULL` پر شود؛ مهاجرت باید روی دادهٔ موجود بدون خطا اجرا شود.
+مهاجرت پیشنهادی: `V46__multi_provider_video.sql` (فقط پیشنهاد است و ساخته یا اجرا نشده است) که ستون‌های بالا و محدودیت‌های `CHECK` برای `provider` و `provider_status` را اضافه می‌کند. مقدار ستون‌های موجود برای ردیف‌های قدیمی باید صریحاً با `JAAS` یا `NULL` پر شود؛ مهاجرت باید روی دادهٔ موجود بدون خطا اجرا شود. `V45` اکنون به مهاجرت لینک جایگزین مشترک اختصاص دارد، بنابراین شمارهٔ بررسی‌شدهٔ بعدی برای این پیشنهاد `V46` است.
 
 ### ۴. `Self-hosted Jitsi` هدف
 
@@ -128,12 +130,19 @@ SELF_HOSTED_JITSI  >  JAAS  >  FALLBACK_LINK
 
 ### ۶. لینک جایگزین مشترک (`Shared Fallback Link`)
 
-الزامات هدف (که در کد فعلی **پیاده‌سازی نشده است**):
+**وضعیت فعلی (Phase 2 — جریان دستی پیاده‌سازی‌شده):**
 
-- هر دو طرف نوبت **همان یک `URL`** را دریافت می‌کنند.
-- لینک تاریخ انقضا دارد (پیشنهاد: تا پایان نوبت به‌علاوهٔ حاشیهٔ کوتاه) و پس از انقضا برگردانده نمی‌شود.
-- پیش از بازگرداندن لینک، **مجوز دسترسی** بررسی می‌شود: فقط پزشک و بیمار همان نوبت (`findByIdForParty`) و فقط داخل پنجرهٔ مجاز.
-- ذخیرهٔ لینک و زمان انقضا باید قابل ردیابی باشد (`fallback_reason`، `meeting_url`، `provider_status`).
+- هر دو طرف نوبت **همان یک `URL`** را از `GET /appointments/{id}/session/fallback-link` دریافت می‌کنند (`FallbackLinkResponse{appointmentId, url, expiresAt}`).
+- پزشک همان نوبت نشانی Google Meet را **دستی** با `PUT` ثبت می‌کند؛ تولید خودکار لینک و Google Calendar/Meet API وجود ندارد.
+- لینک در `appointment.endAt + hamyar.fallback-link.expiration-margin` (پیش‌فرض ۱۰ دقیقه) منقضی می‌شود؛ بازیابی تا انقضا، از جمله پس از پایان نوبت، ادامه دارد و پس از انقضا `422 BIZ-010` برمی‌گردد.
+- ثبت یا جایگزینی فقط پیش از `appointment.endAt` و برای نوبت‌های `PENDING`/`CONFIRMED` مجاز است؛ در یا پس از `endAt` یا نوبت حضوری `422 BIZ-010` است.
+- پیش از پاسخ، **مجوز دسترسی** بررسی می‌شود: `GET` برای پزشک یا بیمار همان نوبت (`findByIdForParty`) و `PUT` فقط برای پزشک مالک؛ وضعیت نامجاز `409 BIZ-004`، نبود نوبت/نشست/لینک/مالکیت `404 RES-001` و نبود توکن `401 AUTH-002` است.
+- first-write-wins: لینک معتبر با همان URL idempotent است، URL معتبر متفاوت `409 BIZ-004` می‌گیرد و لینک منقضی فقط پیش از `endAt` جایگزین می‌شود؛ نوشتن ابتدا نوبت و سپس نشست را قفل می‌کند و `@DynamicUpdate` ستون‌های نامرتبط را حفظ می‌کند.
+
+**الزامات آیندهٔ آداپتور/انتخاب خودکار (پیاده‌سازی‌شده نیست):**
+
+- اتصال `FALLBACK_LINK` به `ProviderSelectionService` و آداپتور `FallbackLinkProvider` بدون شکستن مسیر دستی فعلی.
+- ثبت فرادادهٔ ارائه‌دهنده (`provider`، `provider_status`، `fallback_reason`، `meeting_url`) در مهاجرت پیشنهادی آیندهٔ `V46` و لاگ‌های ساختاریافتهٔ انتخاب/`failover` بدون دادهٔ حساس.
 
 ### ۷. امنیت و مشاهده‌پذیری هدف
 
@@ -144,7 +153,7 @@ SELF_HOSTED_JITSI  >  JAAS  >  FALLBACK_LINK
 
 ### ۸. قراردادهای API هدف
 
-- `GET /appointments/{id}/session` (فعلی) حفظ می‌شود و می‌تواند فیلدهای افزایشی مثل `provider` و `providerStatus` را در پاسخ بیفزاید بدون شکستن قرارداد.
+- `GET /appointments/{id}/session` (فعلی) حفظ می‌شود و می‌تواند فیلدهای افزایشی مثل `provider` و `providerStatus` را در پاسخ بیفزاید بدون شکستن قرارداد. `GET`/`PUT /appointments/{id}/session/fallback-link` (جریان دستی Phase 2) نیز مسیرهای فعلی و پایدارند.
 - قابلیت‌های PRD که در کد فعلی نیستند: وضعیت ارائه‌دهنده (`provider status`)، پایان صریح جلسه (`end session`)، اتصال مجدد (`reconnect`) و رویداد `failover`.
 - **هیچ تغییر شکستنی** در مسیرها، متدها، `DTO`ها یا کدهای خطای فعلی مجاز نیست؛ قابلیت‌های جدید به‌صورت فیلد اختیاری یا `endpoint` جدید اضافه می‌شوند.
 
@@ -156,14 +165,14 @@ SELF_HOSTED_JITSI  >  JAAS  >  FALLBACK_LINK
 |---|---|---|
 | ۱ | نبود پورت مشترک ارائه‌دهنده | تعریف `VideoProvider` با متدهای `createRoom`/`join`/`getStatus`/`healthCheck` و پیاده‌سازی سه آداپتور |
 | ۲ | انتخاب متمرکز و `failover` وجود ندارد | ساخت `ProviderSelectionService` با اولویت `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK`، قفل ردیف و ثبت تصمیم؛ ممنوعیت انتخاب در فرانت‌اند |
-| ۳ | نبود فیلدهای هدف روی `VirtualSession` | مهاجرت `V45` برای `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason`، `failover_count` + `enum`های `Provider` و `ProviderStatus` |
+| ۳ | نبود فیلدهای فرادادهٔ ارائه‌دهنده روی `VirtualSession` | مهاجرت پیشنهادی آیندهٔ `V46__multi_provider_video.sql` (ساخته‌نشده) برای `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason`، `failover_count` + `enum`های `Provider` و `ProviderStatus`؛ `V45` فقط لینک جایگزین مشترک است |
 | ۴ | نبود اتصال بک‌اند به `Jitsi` سلف‌هاست | افزودن پیکربندی `HAMYAR_JITSI_*`، آداپتور صدور توکن `HS256` و `healthCheck` برای چهار سرویس |
-| ۵ | نبود لینک جایگزین مشترک | پیاده‌سازی تولید/ذخیره/انقضا/مجوز لینک مشترک و اتصال آن به `FALLBACK_LINK` |
+| ۵ | جریان دستی لینک جایگزین مشترک موجود است، اما آداپتور/انتخاب خودکار `FALLBACK_LINK` وجود ندارد | افزودن آداپتور آیندهٔ `FallbackLinkProvider` و اتصال آن به `ProviderSelectionService` بدون شکستن جریان دستی فعلی و قرارداد آن |
 | ۶ | نبود لاگ رویدادی و متریک | افزودن لاگ‌های ساختاریافته بدون دادهٔ حساس برای انتخاب، ورود/خروج، وب‌هوک، `failover` و `reconnect` |
 | ۷ | نبود `endpoint`های وضعیت/بازگشت/پایان صریح | افزودن `endpoint`های افزایشی و حفظ کامل قراردادهای فعلی |
 | ۸ | وابستگی مستقیم `appointment` به کلاس‌های `JaaS` | وابسته کردن `SessionService` فقط به پورت و `ProviderSelectionService` |
 
-**گام بعدی پیشنهادی (خارج از Phase 1):** پس از تثبیت `JaaS` در Phase 1، ابتدا لایهٔ انتزاع `Provider` + مهاجرت دادهٔ `VirtualSession` + `ProviderSelectionService` با دو ارائه‌دهندهٔ موجود (`JAAS` و `FALLBACK_LINK`)، سپس افزودن `SELF_HOSTED_JITSI` و سلامت/`failover`. شماره‌گذاری فازها مطابق `backend/docs/PRD.md` است.
+**گام بعدی پیشنهادی:** Phase 1 (`JaaS`) و Phase 2 (جریان دستی لینک جایگزین مشترک) پیاده‌سازی شده‌اند. Phase 2 پس از `Stage 2.5.4` (بازبینی فقط‌خواندنی) و با تأیید مالک، رسمیاً با وضعیت `VERIFIED_WITH_LIMITATIONS` بسته شد؛ محدودیت‌های غیرمسدودکننده و کارهای بعدی جداگانه پیگیری می‌شوند و Phase 2 را باز نمی‌کنند. Phase 3 (`Self-hosted Jitsi`) و Phase 4 (لایهٔ انتزاع `Provider`، مهاجرت پیشنهادی `V46`، `ProviderSelectionService`، سلامت و `failover` خودکار) شروع نشده‌اند. شماره‌گذاری فازها مطابق `backend/docs/PRD.md` است.
 
 ---
 
@@ -174,3 +183,5 @@ SELF_HOSTED_JITSI  >  JAAS  >  FALLBACK_LINK
 - معماری هدف چند‌ارائه‌دهنده، جدول `failover`، فیلدهای داده، الزامات امنیتی/مشاهده‌پذیری و شکاف‌ها مستند شد.
 - در نسخهٔ پیشین نبود فایل PRD در `workspace` ثبت شده بود؛ فایل `PRD` اکنون در `backend/docs/PRD.md` موجود است.
 - **به‌روزرسانی Phase 1:** قرارداد `GET /session` و `PUT /session/link` با `JaaS` فعال/غیرفعال، فیلد `meeting.room`، و خارج بودن `V43` از خط پایهٔ `main` مستند شد.
+- **به‌روزرسانی Phase 2:** جریان دستی لینک جایگزین مشترک Google Meet، کلاس‌ها و مسیرهای `GET`/`PUT /appointments/{id}/session/fallback-link`، احراز هویت/مالکیت، قواعد ثبت/جایگزینی/انقضا، قفل نوبت سپس نشست، `@DynamicUpdate` و ستون‌های `V45` مستند شد؛ `V45` فقط مهاجرت لینک جایگزین است و `V46` فقط پیشنهاد آیندهٔ فرادادهٔ ارائه‌دهنده (ساخته‌نشده) است. تصریح شد که این جریان آداپتور ارائه‌دهنده، انتخاب خودکار یا `failover` نیست.
+- **به‌روزرسانی Stage 2.6.2:** وضعیت Phase 2 به بسته‌شدن رسمی با `VERIFIED_WITH_LIMITATIONS` پس از `Stage 2.5.4` و تأیید مالک اصلاح شد؛ محدودیت‌های غیرمسدودکننده و کارهای بعدی جداگانه حفظ شدند و Phase 3 و Phase 4 همچنان شروع‌نشده‌اند.

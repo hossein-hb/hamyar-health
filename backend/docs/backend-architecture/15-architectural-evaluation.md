@@ -14,6 +14,8 @@
 | صندوق ورودی idempotent و مقاوم به تکرار/خارج از ترتیب | `JaasWebhookIntakeService.store`، `JaasWebhookClaimService`، `JaasParticipantConnectionService` |
 | کنترل مجوز طرفین و پنجرهٔ زمانی و `no-store` | `SessionService.session`، `SessionController.forbidCaching` |
 | گزارش حضور مشتق و بدون حدس هویت | `JaasAttendanceService`، `AttendanceReportService` |
+| لینک جایگزین مشترک دستی و مستقل از `JaaS` | `FallbackLinkController`، `FallbackLinkService`، `GoogleMeetUrlValidator`، `FallbackLinkProperties`؛ مالکیت بک‌اند، اعتبارسنجی سخت‌گیرانه URL، no-store و نبود اتصال Google API |
+| هم‌زمانی امن و idempotent برای لینک جایگزین | قفل نوبت سپس نشست (`findByIdAndDoctorUserIdForUpdate`، `findByAppointmentIdForUpdate`)، first-write-wins، `@DynamicUpdate` و `404`/`409`/`422` کنترل‌شده |
 
 **ایرادها/شکاف‌های تأییدشده در برش ویدیو:**
 
@@ -21,11 +23,11 @@
 |---|---|
 | گره‌خوردگی کامل به `JaaS` و نبود لایهٔ انتزاع | `SessionService`، `JaasProperties`، `MeetingUrlGenerator`؛ نبود `VideoProvider` |
 | نبود انتخاب متمرکز، `failover` و `reconnect` | جست‌وجو در `src/main/java` برای `provider`/`fallback` در `session` نتیجه‌ای ندارد |
-| نبود فیلدهای PRD روی `VirtualSession` | `VirtualSession` فقط `startedAt`/`endedAt`/`recordingUrl`/`status` را دارد؛ فایل `V43__jaas_doctor_call_start.sql` خارج از خط پایهٔ `main` است |
-| نبود لینک جایگزین مشترک | `SessionService.updateLink` با `JaaS` فعال `422 BIZ-010` می‌دهد و با `JaaS` غیرفعال لینک را ذخیره می‌کند ولی `joinUrl`/`meeting` تهی برمی‌گرداند؛ لینک جایگزین مشترک و انقضا وجود ندارد |
+| نبود فیلدهای فرادادهٔ ارائه‌دهنده روی `VirtualSession` | فیلدهای `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` وجود ندارند؛ در Phase 2 فقط دو ستون لینک جایگزین (`fallback_link_url`/`fallback_link_expires_at`) در `V45` ردیابی‌نشده اضافه شد؛ `V43` خارج از خط پایهٔ `main` است |
+| نبود آداپتور و انتخاب خودکار `FALLBACK_LINK` (جریان دستی موجود است) | جریان دستی Google Meet توسط پزشک از طریق `GET`/`PUT /appointments/{id}/session/fallback-link` پیاده‌سازی شده است؛ آداپتور ارائه‌دهنده، اتصال به `ProviderSelectionService` و `failover` خودکار وجود ندارند و این جریان با آن‌ها یکی نیست |
 | نبود اتصال بک‌اند به `Jitsi` سلف‌هاست | `infra/jitsi` فقط زیرساخت آماده است؛ هیچ `HAMYAR_JITSI_*` یا آداپتور `HS256` نیست |
-| نبود سلامت/مشاهده‌پذیری ویدیو | بدون `Actuator`، بدون `healthCheck`، لاگ‌های متنى محدود |
-| نبود `endpoint`های وضعیت/پایان صریح/بازگشت | فقط `GET /session`، `PUT /session/link`، `GET /attendance-report` و `POST /webhooks/jaas` |
+| نبود سلامت/مشاهده‌پذیری ویدیو | بدون `Actuator`، بدون `healthCheck`، لاگ‌های متنی محدود |
+| نبود `endpoint`های وضعیت/پایان صریح/بازگشت | `GET`/`PUT /appointments/{id}/session/fallback-link` وجود دارند؛ اما `provider status`، `end session` صریح و `reconnect` وجود ندارند |
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -38,11 +40,11 @@
 
 | اولویت | اقدام |
 |---|---|
-| ۱ | تعریف پورت `VideoProvider` و انتقال `JaaS` موجود به آداپتور؛ افزودن آداپتور `FALLBACK_LINK` |
-| ۲ | مهاجرت `VirtualSession` (پیشنهاد `V45`) و `enum`های `Provider`/`ProviderStatus` |
+| ۱ | تعریف پورت `VideoProvider` و انتقال `JaaS` موجود به آداپتور؛ افزودن آداپتور آیندهٔ `FALLBACK_LINK` جدا از جریان دستی موجود |
+| ۲ | مهاجرت پیشنهادی آیندهٔ `V46__multi_provider_video.sql` (ساخته‌نشده) و `enum`های `Provider`/`ProviderStatus`؛ `V45` فقط لینک جایگزین مشترک است |
 | ۳ | `ProviderSelectionService` با قفل/ثبت تصمیم و کش کوتاه سلامت |
 | ۴ | آداپتور `SELF_HOSTED_JITSI` + پیکربندی `HAMYAR_JITSI_*` + `healthCheck` چهار سرویس |
-| ۵ | لینک جایگزین مشترک، `reconnect`/`failover` و لاگ‌های مشاهده‌پذیری |
+| ۵ | اتصال لینک جایگزین به انتخاب خودکار/آداپتور آینده، `reconnect`/`failover` و لاگ‌های مشاهده‌پذیری (جریان دستی Phase 2 بدون تغییر حفظ می‌شود) |
 
 ---
 
@@ -181,12 +183,13 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
 داده، تغییر رمز و حذف حساب را انجام می‌دهد. هر تغییری در ماندگاری نوبت، ارزیابی یا یادآوری، ماژول `user` را
 لمس می‌کند.
 
-### P15 — پوشش تست نامتوازن و بدون SQL
+### P15 — پوشش تست نامتوازن و وابسته به محیط
 
-فصل ۱۴ ده سرویس بدون تست واحد را فهرست می‌کند (شامل `UserService`، `DoctorService`، `SessionService`،
-`BookingProposalService`، `AssessmentService`، `SharedSummaryService`) و تأیید می‌کند که تست ریپازیتوری،
-تست یکپارچه‌سازی PostgreSQL، تست مهاجرت و وابستگی Testcontainers وجود ندارد. همهٔ تضمین‌های سطح SQL
-(تریگرها، `EXCLUDE`، به‌جز ایندکس dedupe مربوط به P8) توسط مجموعه تست اثبات نشده‌اند.
+فصل ۱۴ ده سرویس قدیمی بدون تست واحد را فهرست می‌کند (شامل `UserService`، `DoctorService`، `SessionService`،
+`BookingProposalService`، `AssessmentService`، `SharedSummaryService`). در درخت کاری فعلی تست‌های
+PostgreSQL و وابستگی `Testcontainers` وجود دارند و Phase 2 هفت فایل تست (۸۲ `@Test`: ۷۶ غیر PostgreSQL و ۶ PostgreSQL-gated) برای لینک جایگزین
+اضافه کرده است؛ اما تست‌های PostgreSQL فقط با `HAMYAR_PG_TEST_URL` اجرا می‌شوند و پوشش سرتاسری تریگرها،
+`EXCLUDE` و مهاجرت‌ها کامل نیست. E2E مرورگر واقعی و تأیید زندهٔ Google Meet نیز انجام نشده‌اند.
 
 ## ۱۵.۳ ریسک‌ها (وابسته به زمینه، نه ایراد اثبات‌شده)
 
@@ -299,4 +302,5 @@ fallback `http://localhost:5173` بالای آن هرگز اعمال نمی‌ش
 ## تغییرات نسبت به نسخه قبلی
 
 - بخش‌های راهنما، الف (ارزیابی مستند برش ویدیو با شاهد کد)، ب (هدف چند‌ارائه‌دهنده PRD) و ج (اولویت‌بندی اقدامات) اضافه شد.
-- نقاط قوت واقعی `JaaS` (توکن، وب‌هوک idempotent، گزارش حضور) و شکاف‌های واقعی (نبود پورت/انتخاب/`failover`/لینک جایگزین/اتصال `Jitsi`) ثبت شد.
+- نقاط قوت واقعی `JaaS` (توکن، وب‌هوک idempotent، گزارش حضور) و شکاف‌های واقعی (نبود پورت/انتخاب/`failover`/اتصال `Jitsi`) ثبت شد.
+- **به‌روزرسانی Phase 2:** نقاط قوت جریان دستی لینک جایگزین مشترک Google Meet و شکاف‌های باقی‌مانده (نبود آداپتور/انتخاب خودکار/`failover`، نبود فرادادهٔ ارائه‌دهنده و `V46` ساخته‌نشده) اصلاح شد؛ ادعاهای کهنهٔ نبود لینک جایگزین و نبود هرگونه تست PostgreSQL به‌روز شدند؛ شمارش تست‌های بک‌اند Phase 2 به ۸۲ `@Test` (۷۶ غیر PostgreSQL و ۶ PostgreSQL-gated) اصلاح شد.

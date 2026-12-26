@@ -34,7 +34,16 @@ sequenceDiagram
 
 **وب‌هوک `JaaS` (`POST /webhooks/jaas`)**: `JaasWebhookController.receive` بدنهٔ خام را تا ۱۰۰KB می‌خواند، `JaasSignatureVerifier.verify` امضای `X-Jaas-Signature` (`t`، `v1`، `HMAC-SHA256`، تلورانس ۳۰۰s) را بررسی می‌کند، `JaasWebhookIntakeService.store` رویداد را با `idempotency_key` یکتا در `jaas_webhook_events` ذخیره می‌کند (`23505` = تکراری → `200`). `JaasWebhookProcessingScheduler` هر ۳۰ ثانیه رویدادهای `PENDING` را بر اساس `event_ts` می‌خواند، `JaasWebhookClaimService` با `UPDATE` شرطی و `claim_token` قفل می‌کند، `JaasWebhookEventProcessor` در تراکنش `REQUIRES_NEW` با `FOR UPDATE` هندلر را اجرا می‌کند (`JaasRoomBindingHandler` برای `ROOM_CREATED`/`ROOM_DESTROYED`، `JaasParticipantConnectionHandler` برای `PARTICIPANT_JOINED`/`PARTICIPANT_LEFT`) و خطا با `back-off` نمایی تا ۵ تلاش تکرار یا `FAILED` می‌شود.
 
-**در کد فعلی وجود ندارد:** جریان انتخاب ارائه‌دهنده، `failover`، `reconnect`، `healthCheck` و لینک جایگزین مشترک.
+**لینک جایگزین مشترک Google Meet (`GET`/`PUT /appointments/{id}/session/fallback-link`) — جریان دستی Phase 2:**
+
+1. پزشک همان نوبت نشانی Google Meet را با `PUT` و بدنهٔ `{ "url": "..." }` ثبت می‌کند؛ فقط نقش `DOCTOR` با مالکیت پزشک (`findByIdAndDoctorUserIdForUpdate`).
+2. سرویس نوبت را قفل می‌کند، سپس وضعیت و زمان را بررسی می‌کند: نوبت باید `PENDING` یا `CONFIRMED` و زمان پیش از `appointment.endAt` باشد؛ نوبت حضوری یا زمان در/پس از `endAt` با `422 BIZ-010` رد می‌شود و نشست مجازی ساخته نمی‌شود.
+3. ردیف نشست مجازی سپس با `findByAppointmentIdForUpdate` قفل می‌شود (ترتیب قفل: نوبت سپس نشست). `GoogleMeetUrlValidator` نشانی را پیش از ذخیره اعتبارسنجی می‌کند (فقط `https://meet.google.com/xxx-xxxx-xxx`، حداکثر ۵۰۰ کاراکتر؛ خطا `422 VAL-010` روی فیلد `url`).
+4. قانون first-write-wins: اگر لینک معتبر فعلی وجود دارد، همان URL پاسخ یکسان (`idempotent`) می‌دهد و URL معتبر متفاوت `409 BIZ-004` است؛ اگر لینک منقضی باشد، جایگزینی فقط پیش از `appointment.endAt` مجاز است.
+5. بک‌اند لینک و انقضا (`appointment.endAt + hamyar.fallback-link.expiration-margin`، پیش‌فرض ۱۰ دقیقه) را روی `VirtualSession` ذخیره می‌کند؛ `@DynamicUpdate` ستون‌های نامرتبط نشست را حفظ می‌کند.
+6. `GET` برای پزشک یا بیمار همان نوبت با `findByIdForParty` در دسترس است و همان `FallbackLinkResponse{appointmentId, url, expiresAt}` را برمی‌گرداند؛ وضعیت‌های `PENDING`/`CONFIRMED`/`COMPLETED` تا زمانی که لینک منقضی نشده است، از جمله پس از پایان نوبت، مجازند؛ نوبت حضوری یا لینک منقضی `422 BIZ-010`، وضعیت نامجاز `409 BIZ-004` و نبود نوبت/نشست/لینک/مالکیت `404 RES-001` است. هیچ اتصال Google Calendar یا Google Meet API وجود ندارد.
+
+**در کد فعلی وجود ندارد:** جریان انتخاب ارائه‌دهنده، `failover`، `reconnect` و `healthCheck`. لینک جایگزین مشترک فقط به‌صورت جریان دستی بالا وجود دارد و آداپتور ارائه‌دهنده یا بخشی از انتخاب خودکار/`failover` نیست.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -69,7 +78,7 @@ sequenceDiagram
 
 **جریان `failover` (هدف):** هنگام ناموجود شدن ارائه‌دهندهٔ انتخاب‌شده در یک جلسهٔ فعال، سرویس `failover` را آغاز می‌کند، `failover_count` را افزایش می‌دهد، `fallback_reason`/`provider_status` را ثبت می‌کند و پاسخ/اعلان `reconnect` می‌دهد. **انتقال شفاف جریان رسانهٔ زنده پشتیبانی نمی‌شود؛ هر دو شرکت‌کننده باید جلسه را ترک کنند و با دادهٔ ورود جدید دوباره وارد شوند.** `reconnect` صریح ارائه‌دهنده را دوباره ارزیابی می‌کند، اما بازیابی یک ارائه‌دهندهٔ بالاتر به‌خودی‌خود جلسهٔ فعال را جابه‌جا نمی‌کند.
 
-**لینک جایگزین مشترک (هدف):** وقتی هر دو ارائه‌دهندهٔ سالم موجود نباشند، `FALLBACK_LINK` انتخاب می‌شود؛ هر دو طرف همان `URL` را پس از کنترل `findByIdForParty` و داخل پنجره دریافت می‌کنند و `URL` تاریخ انقضا دارد.
+**لینک جایگزین مشترک در حالت هدف (جدا از جریان دستی فعلی):** وقتی هر دو ارائه‌دهندهٔ سالم موجود نباشند، `FALLBACK_LINK` می‌تواند به‌صورت خودکار توسط `ProviderSelectionService` از طریق آداپتور آیندهٔ `FallbackLinkProvider` انتخاب شود؛ هر دو طرف همان `URL` را پس از کنترل `findByIdForParty` و داخل پنجره دریافت می‌کنند و `URL` تاریخ انقضا دارد. این انتخاب خودکار پیاده‌سازی نشده است؛ جریان دستی فعلی Phase 2 حفظ می‌شود و جای آن را نمی‌گیرد.
 
 ## ج) شکاف و اقدامات لازم (Gap)
 
@@ -77,7 +86,7 @@ sequenceDiagram
 |---|---|
 | جریان ورود به `JaaS` گره خورده | افزودن گام انتخاب و آداپتور پورت |
 | نبود جریان `failover`/`reconnect` | پیاده‌سازی آغاز/پایان `failover`، افزایش `failover_count` و خروج/ورود دوباره |
-| نبود لینک جایگزین مشترک | افزودن جریان تولید/انقضا/برگرداندن همان `URL` برای دو طرف |
+| نبود اتصال لینک جایگزین به انتخاب خودکار/آداپتور (جریان دستی Phase 2 موجود است) | افزودن آداپتور آیندهٔ `FallbackLinkProvider` و اتصال آن به `ProviderSelectionService` بدون تغییر جریان دستی فعلی |
 | نبود `healthCheck` | افزودن بررسی سلامت و کش کوتاه `ProviderStatus` |
 
 ---
@@ -453,3 +462,4 @@ sequenceDiagram
 
 - بخش‌های راهنما، الف (جریان واقعی ورود و وب‌هوک `JaaS` همراه نمودار) و ب (جریان هدف انتخاب، `failover` و لینک جایگزین) و ج (شکاف) اضافه شد.
 - تأکید شد که انتقال شفاف رسانهٔ زنده پشتیبانی نمی‌شود و بازیابی ارائه‌دهنده جلسهٔ فعال را خودکار تغییر نمی‌دهد.
+- **به‌روزرسانی Phase 2:** جریان دستی ثبت، اعتبارسنجی، قفل نوبت سپس نشست، first-write-wins، ذخیرهٔ لینک و انقضا، بازیابی مشترک برای دو طرف و رد در/پس از `appointment.endAt` مستند شد؛ `failover`/انتخاب خودکار همچنان پیاده‌سازی نشده است.

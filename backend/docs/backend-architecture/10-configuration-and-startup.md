@@ -6,13 +6,14 @@
 
 - پیکربندی ویدیو در `backend/src/main/resources/application.properties` فقط با پیشوند `hamyar.jaas` است: `enabled` (`JAAS_ENABLED` پیش‌فرض `false`)، `app-id`، `api-key-id`، `private-key` (کلید `PKCS#8`)، `jwt-ttl-seconds` (۳۶۰۰)، `domain` (`8x8.vc`)، `webhook-secret`، `webhook-timestamp-tolerance-seconds` (۳۰۰)، `webhook-processing-max-attempts` (۵)، `claim-lease-seconds` (۳۰۰)، `retry-base-seconds` (۳۰)، `batch-size` (۵۰) و دو بازهٔ نظرسنجی (۳۰۰۰۰/۶۰۰۰۰ میلی‌ثانیه). `JaasProperties` این مقادیر را bind می‌کند و `JaasTokenIssuer` هنگام فعال بودن `JaaS` نبود `app-id`/`api-key-id`/`private-key` را با استثنا رد می‌کند.
 - `compose.yaml` ریشه متغیرهای `JAAS_ENABLED`، `JAAS_APP_ID`، `JAAS_API_KEY_ID`، `JAAS_PRIVATE_KEY`، `JAAS_JWT_TTL_SECONDS`، `JAAS_DOMAIN`، `JAAS_WEBHOOK_SECRET` و پارامترهای پردازش وب‌هوک را به کانتینر `backend` می‌دهد؛ نام‌ها در `.env.example` ریشه هم هستند.
+- پیکربندی لینک جایگزین مشترک Phase 2 فقط `hamyar.fallback-link.expiration-margin` است (پیش‌فرض `10m`، متغیر محیطی `HAMYAR_FALLBACK_LINK_EXPIRATION_MARGIN`) که `FallbackLinkProperties` آن را bind می‌کند و `FallbackLinkConfig` ثبت می‌کند. مقدار باید مثبت باشد و مقدار صفر/منفی یا تهی هنگام راه‌اندازی استثنا می‌دهد. این تنظیم مستقل از `hamyar.jaas.*` و پنجرهٔ ورود جلسه است و هیچ اعتبارنامهٔ Google API وجود ندارد.
 - پشتهٔ `Jitsi` سلف‌هاست در `infra/jitsi/docker-compose.yaml` (پروژهٔ جدا `hamyar-jitsi`) و `infra/jitsi/.env.example` آماده است: `web`/`prosody`/`jicofo`/`jvb`، `PUBLIC_URL`، `DISABLE_HTTPS=1` پشت پروکسی لبه، `ENABLE_XMPP_WEBSOCKET=1`، `JVB_PORT=10000` (تنها `UDP` عمومی)، `ENABLE_AUTH=1`، `AUTH_TYPE=jwt`، `ENABLE_GUESTS=0`، `JWT_APP_ID`/`JWT_APP_SECRET`/`JWT_ACCEPTED_ISSUERS`/`JWT_ACCEPTED_AUDIENCES`/`JWT_ALLOW_EMPTY=0`. طبق `infra/jitsi/README.md` این پشته **هنوز راه‌اندازی نشده** و اتصال بک‌اند به آن (متغیرهای `HAMYAR_JITSI_*`) **در کد فعلی وجود ندارد**.
 - تعداد jobهای `@Scheduled` فعلی بیش از یک است: `ReminderDispatchScheduler`، `AppointmentPaymentExpiryScheduler` (`hamyar.appointment.payment-expiry.*`) و `JaasWebhookProcessingScheduler` (`hamyar.jaas.webhook-processing-*`).
 - `Actuator` و هیچ `endpoint` سلامت/متریک در `pom.xml`/کد نیست؛ `infra/jitsi/README.md` نیز نظارت را دستی/عملیاتی توصیه می‌کند.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
-- افزودن پیکربندی چند‌ارائه‌دهنده در `application.properties` (پیشنهاد پیشوند `hamyar.video.*`): اولویت/فعال‌بودن هر ارائه‌دهنده، بازهٔ `healthCheck` و TTL کش `ProviderStatus`، تنظیمات `Jitsi` سلف‌هاست (فعال‌سازی، دامنه، `appId`، راز `HS256`، `iss`/`aud`) و TTL/انقضای لینک جایگزین مشترک. مقادیر حساس فقط از متغیر محیطی خوانده شوند.
+- افزودن پیکربندی چند‌ارائه‌دهنده در `application.properties` (پیشنهاد پیشوند `hamyar.video.*`): اولویت/فعال‌بودن هر ارائه‌دهنده، بازهٔ `healthCheck` و TTL کش `ProviderStatus` و تنظیمات `Jitsi` سلف‌هاست (فعال‌سازی، دامنه، `appId`، راز `HS256`، `iss`/`aud`). مقادیر حساس فقط از متغیر محیطی خوانده شوند. انقضای لینک جایگزین مشترک Phase 2 از قبل با `hamyar.fallback-link.expiration-margin` پیکربندی می‌شود و نباید به پیکربندی انتخاب ارائه‌دهنده گره بخورد.
 - بک‌اند باید ارائه‌دهندهٔ `SELF_HOSTED_JITSI` را بشناسد (`HAMYAR_JITSI_*` مطابق `infra/jitsi/README.md`: `HAMYAR_JITSI_DOMAIN`، `HAMYAR_JITSI_APP_ID`، `HAMYAR_JITSI_APP_SECRET`، `HAMYAR_JITSI_TOKEN_TTL`، `HAMYAR_JITSI_ENABLED`). این متغیرها هنوز در `compose.yaml` ریشه نیستند و باید **بدون دست زدن به `JAAS_*`** اضافه شوند.
 - پشتهٔ `Jitsi` جدا از `compose.yaml` ریشه بماند (`name: hamyar-jitsi`، شبکه و `CONFIG` جدا)؛ استقرار production با فایل/پیکربندی مستقل (`PUBLIC_URL`، `JVB_ADVERTISE_IPS`، گواهی TLS در پروکسی لبه، پورت‌های `80/tcp`، `443/tcp`، `10000/udp`) انجام شود.
 - `healthCheck`های هدف: برای `Jitsi` سلف‌هاست `web`/`prosody`/`jicofo`/`jvb` و برای `JaaS` اتصال‌پذیری، خطای احراز هویت و خطای ساخت اتاق.
@@ -22,7 +23,7 @@
 | شکاف | اقدام |
 |---|---|
 | نبود `HAMYAR_JITSI_*` در بک‌اند و `compose.yaml` | افزودن property/کلاس پیکربندی و متغیر محیطی بدون تغییر تنظیمات `JAAS_*` |
-| نبود پیکربندی سلامت/اولویت/لینک جایگزین | افزودن `hamyar.video.*` با پیش‌فرض‌های امن |
+| نبود پیکربندی سلامت/اولویت ارائه‌دهنده (پیکربندی لینک جایگزین Phase 2 موجود است) | افزودن `hamyar.video.*` با پیش‌فرض‌های امن |
 | نبود `Actuator`/سلامت | افزودن مکانیزم `healthCheck` مستقل یا `Actuator` اختیاری بدون شکستن بوت |
 | `Jitsi` سلف‌هاست راه‌اندازی نشده | استقرار جداگانه با DNS/TLS/فایروال و `UDP 10000` طبق `infra/jitsi/README.md` |
 
@@ -128,6 +129,7 @@ sequenceDiagram
 | `hamyar.appointment.payment-timeout-minutes` | `15` | مهلت پرداخت نوبت `PENDING_PAYMENT` به دقیقه؛ از طریق `AppointmentPaymentProperties` خوانده می‌شود و در `AppointmentPreviewResponse.paymentTimeoutMinutes` برمی‌گردد. باید مثبت باشد؛ مقدار صفر یا منفی هنگام راه‌اندازی خطا می‌دهد |
 | `hamyar.appointment.payment-expiry.enabled` | `true` | فعال/غیرفعال‌کردن کامل Scheduler انقضای مهلت پرداخت؛ با `false` کامپوننت Scheduler ساخته نمی‌شود و هیچ job زمان‌بندی‌شده‌ای اجرا نمی‌شود. در `application.properties` تست به‌صورت پیش‌فرض `false` است تا تست‌ها اجرای خودکار نداشته باشند |
 | `hamyar.appointment.payment-expiry.scan-interval-ms` | `30000` | فاصلهٔ `fixedDelay` اجرای Scheduler به میلی‌ثانیه؛ از طریق `AppointmentPaymentExpiryProperties` bind می‌شود و باید مثبت باشد؛ صفر یا منفی هنگام راه‌اندازی خطا می‌دهد |
+| `hamyar.fallback-link.expiration-margin` | `${HAMYAR_FALLBACK_LINK_EXPIRATION_MARGIN:10m}` | حاشیهٔ انقضای لینک جایگزین مشترک پس از `appointment.endAt`؛ باید یک مدت مثبت باشد (`FallbackLinkProperties`) و مستقل از `hamyar.jaas.*` است |
 | `hamyar.appointment.payment-expiry.batch-size` | `50` | حداکثر تعداد نوبت/پرداخت هر فاز در هر دور Scheduler؛ باید مثبت باشد؛ صفر یا منفی هنگام راه‌اندازی خطا می‌دهد |
 | `spring.data.redis.host/port/password/database` | `${REDIS_*}` | بدون پیش‌فرض |
 | `spring.jpa.show-sql` | فقط `dev=true`؛ `prod=false` | در تنظیمات مشترک خاموش است |
@@ -163,6 +165,7 @@ propertyهایی که با `@Value` خوانده می‌شوند اما در `ap
 | زمان‌بندی | `common/config/SchedulingConfig` | فعال‌سازی `@Scheduled` (یک job) |
 | MVC | `common/config/WebConfig` | ثبت `SortWhitelistArgumentResolver` در موقعیت ۰ |
 | امنیت | `common/security/SecurityConfig` | `JwtAuthenticationFilter`، `SecurityFilterChain`، `CorsConfigurationSource` |
+| لینک جایگزین مشترک | `video/config/FallbackLinkConfig` | ثبت `FallbackLinkProperties` با پیشوند `hamyar.fallback-link` |
 | مستندات API | `common/config/OpenApiConfig`، `ApiErrorResponsesCustomizer` | bean `OpenAPI`، پاسخ‌های خطای مشترک |
 | انتقال ایمیل | `notification/email/MailConfig` | `JavaMailSender` (مشروط به `spring.mail.host`) |
 | Audit | `audit/service/AuditService` | از `EntityManager`/`EntityManagerFactory` استفاده می‌کند، bean اختصاصی ندارد |
@@ -235,3 +238,4 @@ HAMYAR_CORS_ALLOWED_ORIGIN=http://localhost:5173 \
 
 - بخش‌های راهنما، الف (تنظیمات `hamyar.jaas.*` و `compose.yaml`، پشتهٔ آمادهٔ `infra/jitsi` و نبود اتصال بک‌اند، تعداد واقعی jobها و نبود `Actuator`)، ب (پیکربندی هدف `HAMYAR_JITSI_*`، سلامت و لینک جایگزین) و ج (شکاف) اضافه شد.
 - تصریح شد که پشتهٔ `Jitsi` در پروژهٔ جدا `hamyar-jitsi` است و فقط `jvb` با `UDP 10000` به شبکهٔ عمومی نیاز دارد.
+- **به‌روزرسانی Phase 2:** پیکربندی واقعی `hamyar.fallback-link.expiration-margin` (پیش‌فرض `10m`، متغیر محیطی `HAMYAR_FALLBACK_LINK_EXPIRATION_MARGIN`، اعتبارسنجی مدت مثبت) و `FallbackLinkConfig` ثبت شد؛ تصریح شد که این تنظیم مستقل از `JaaS` است و هیچ اعتبارنامهٔ Google API وجود ندارد.

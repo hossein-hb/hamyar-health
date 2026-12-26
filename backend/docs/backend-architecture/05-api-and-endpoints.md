@@ -10,17 +10,20 @@
 |---|---|---|---|
 | `GET /appointments/{id}/session` | طرفین نوبت (`findByIdForParty`) | — / `SessionInfoResponse` | پنجرهٔ ۱۵ دقیقه پیش تا `endAt`؛ ورود اول `SCHEDULED` را `IN_PROGRESS` می‌کند (مستقل از `JaaS`)؛ با `JaaS` فعال پاسخ شامل `joinUrl` و `meeting` با `room` و توکن `RS256` است؛ با `JaaS` غیرفعال پاسخ `200` با دادهٔ ذخیره‌شده و `joinUrl=null`/`meeting=null` است؛ هدر `Cache-Control: no-store` |
 | `PUT /appointments/{id}/session/link` | `ROLE_DOCTOR` + مالک | `SessionLinkRequest{joinUrl}` / `SessionInfoResponse` | با `JaaS` فعال **`422 BIZ-010`** برمی‌گرداند («اتاق جلسه به‌صورت خودکار ساخته می‌شود و قابل جایگزینی نیست») و چیزی ذخیره نمی‌کند؛ با `JaaS` غیرفعال لینک را ذخیره می‌کند و `200` با دادهٔ ذخیره‌شده و `joinUrl=null`/`meeting=null` می‌دهد و هیچ جلسهٔ `JaaS` جدیدی ساخته یا به‌روز نمی‌شود |
+| `GET /appointments/{id}/session/fallback-link` | پزشک یا بیمار همان نوبت (`findByIdForParty`) | — / `FallbackLinkResponse{appointmentId,url,expiresAt}` | لینک جایگزین مشترک Google Meet را برمی‌گرداند؛ فقط برای نوبت‌های `PENDING`/`CONFIRMED`/`COMPLETED` تا زمانی که لینک منقضی نشده است، از جمله پس از پایان نوبت؛ هدرهای `Cache-Control: no-store` و `Pragma: no-cache`. خطاها: `401 AUTH-002`، `404 RES-001` (نوبت/نشست/لینک نبود یا طرف نوبت نباشد)، `409 BIZ-004` (وضعیت نامجاز)، `422 BIZ-010` (نوبت حضوری یا لینک منقضی) |
+| `PUT /appointments/{id}/session/fallback-link` | `ROLE_DOCTOR` + مالکیت پزشک (`findByIdAndDoctorUserIdForUpdate`) | `FallbackLinkRequest{url}` / `FallbackLinkResponse` | ثبت دستی نشانی Google Meet توسط پزشک؛ فقط `PENDING`/`CONFIRMED` و پیش از `appointment.endAt`؛ در یا پس از `endAt` رد با `422 BIZ-010`؛ اعتبارسنجی `GoogleMeetUrlValidator` فقط `https://meet.google.com/xxx-xxxx-xxx` تا ۵۰۰ کاراکتر (`422 VAL-010` روی فیلد `url`)؛ همان URL معتبر idempotent (`200`)، URL معتبر متفاوت `409 BIZ-004`، جایگزینی لینک منقضی فقط پیش از `endAt`؛ نبود نشست مجازی `404 RES-001` و نشست ساخته نمی‌شود؛ نقش غیرپزشک `403 AUTH-011`؛ `401 AUTH-002`؛ هدرهای `no-store`/`no-cache` |
 | `GET /appointments/{id}/attendance-report` | طرفین نوبت | — / `AttendanceReportResponse` | گزارش حضور مشتق از رویدادهای ذخیره‌شدهٔ `JaaS`؛ برای نوبت حضوری `422 BIZ-010` |
 | `POST /webhooks/jaas` | عمومی با امضای `X-Jaas-Signature` (معاف از CSRF) | بدنهٔ خام JSON | `200` دریافت/تکراری، `400` بدنهٔ بد، `401` امضای نامعتبر، `413` حجم بیش از ۱۰۰KB، `415` نوع محتوا، `503` نبود راز وب‌هوک |
 | `GET /appointments/{id}/session` (بیرون پنجره) | طرفین | — | `403 AUTH-012` با زمان `availableFrom` (`SessionWindowException`) |
 
-**در کد فعلی وجود ندارد:** `endpoint`های وضعیت ارائه‌دهنده، `join` جداگانه، `end session` صریح، `reconnect` و رویداد `failover`؛ همچنین هیچ `endpoint`ی برای لینک جایگزین مشترک نیست.
+**در کد فعلی وجود ندارد:** `endpoint`های وضعیت ارائه‌دهنده، `join` جداگانه، `end session` صریح، `reconnect` و رویداد `failover`. `endpoint`های لینک جایگزین مشترک (جریان دستی Google Meet) وجود دارند، اما بخشی از انتخاب خودکار ارائه‌دهنده یا `failover` نیستند.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
 | قابلیت PRD | وضعیت فعلی | مسیر هدف (پیشنهادی، بدون شکسن قرارداد) |
 |---|---|---|
 | دریافت جلسهٔ مجازی | موجود: `GET /appointments/{id}/session` | حفظ مسیر و پاسخ؛ افزودن اختیاری `provider` و `providerStatus` |
+| لینک جایگزین مشترک دستی (Google Meet) | **موجود:** `GET`/`PUT /appointments/{id}/session/fallback-link` (Phase 2، مستقل از `JaaS`) | حفظ مسیر و قرارداد فعلی؛ آداپتور آیندهٔ `FallbackLinkProvider` و انتخاب خودکار نباید مسیر دستی فعلی را تغییر شکستنی بدهد |
 | ورود (`join`) | در پاسخهمان `GET /session` ادغام شده | حفظ `meeting`/`joinUrl`؛ در صورت نیاز `POST /appointments/{id}/session/join` افزایشی |
 | وضعیت ارائه‌دهنده (`provider status`) | **وجود ندارد** | `GET /appointments/{id}/session/provider-status` یا فیلد در پاسخ جلسه |
 | پایان جلسه (`end session`) | غیرمستقیم با `PATCH /appointments/{id}/complete|cancel` | `POST /appointments/{id}/session/end` افزایشی در صورت نیاز |
@@ -38,7 +41,7 @@
 | نبود `endpoint`های `provider status`/`reconnect`/`end`/`failover` | افزودن افزایشی با حفظ قرارداد |
 | نبود فیلدهای ارائه‌دهنده در پاسخ | افزودن `provider`/`providerStatus` به `SessionInfoResponse` به‌صورت اختیاری |
 | ناهم‌خوانی جدول قدیمی `PUT /session/link` | اصلاح مستندات به رفتار واقعی: `422 BIZ-010` با `JaaS` فعال و ذخیرهٔ لینک با پاسخ بدون دادهٔ ورود با `JaaS` غیرفعال |
-| لینک جایگزین مشترک | افزودن مسیر/رفتار با کنترل مجوز طرفین و انقضا |
+| نبود آداپتور `FALLBACK_LINK` و انتخاب خودکار (جریان دستی Phase 2 موجود است) | افزودن آداپتور آینده و اتصال به `ProviderSelectionService` بدون تغییر مسیر دستی فعلی |
 
 ---
 
@@ -62,13 +65,24 @@
 **شکست اعتبارسنجی فیلد** به‌صورت `422 VAL-010` است (نه ۴۰۰). JSON بدشکل، پارامتر کوئری گم‌شده یا نوع
 پارامتر نادرست `400 VAL-001` است. این عدم‌تقارن آگاهانه است و در `GlobalExceptionHandler` دیده می‌شود.
 
+### ۵.۱.۱ endpointهای لینک جایگزین مشترک (Phase 2 — پیاده‌شده)
+
+این دو مسیر از `FallbackLinkController` در `appointment/api` سرو می‌شوند و جریان دستی Google Meet هستند؛ اتصال Google Calendar/Google Meet API، آداپتور ارائه‌دهنده، انتخاب خودکار یا `failover` ندارند. پاسخ هر دو با `Cache-Control: no-store` و `Pragma: no-cache` ارسال می‌شود و نشانی ارسالی هیچ‌گاه در پیام خطا یا لاگ بازتاب نمی‌یابد.
+
+| متد + مسیر | احراز هویت | درخواست | پاسخ | قواعد رفتار |
+|---|---|---|---|---|
+| `GET /appointments/{id}/session/fallback-link` | پزشک یا بیمار همان نوبت؛ مالکیت با `AppointmentRepository.findByIdForParty` | — | `FallbackLinkResponse{appointmentId, url, expiresAt}` | وضعیت‌های `PENDING`/`CONFIRMED`/`COMPLETED`؛ بازیابی پیش از شروع و پس از پایان نوبت تا زمان انقضا مجاز است؛ نوبت حضوری یا لینک منقضی `422 BIZ-010`؛ وضعیت نامجاز `409 BIZ-004`؛ نبود نوبت/نشست/لینک یا نبود مالکیت `404 RES-001`؛ بدون توکن `401 AUTH-002` |
+| `PUT /appointments/{id}/session/fallback-link` | فقط `ROLE_DOCTOR` (`@PreAuthorize("hasRole('DOCTOR')")`) + مالکیت پزشک با `findByIdAndDoctorUserIdForUpdate` | `FallbackLinkRequest{url}` (`@NotBlank`, `@Size(max = 500)`) | `FallbackLinkResponse{appointmentId, url, expiresAt}` | فقط `PENDING`/`CONFIRMED` و زمان پیش از `appointment.endAt`؛ در یا پس از `endAt` رد می‌شود (`422 BIZ-010`)؛ اعتبارسنجی با `GoogleMeetUrlValidator` (فقط `https`، میزبان دقیق `meet.google.com`، مسیر `xxx-xxxx-xxx` با حروف کوچک، بدون query/fragment/port/userinfo، حداکثر ۵۰۰ کاراکتر) و خطای `422 VAL-010` روی فیلد `url`؛ لینک معتبر فعلی با همان URL پاسخ یکسان می‌دهد و URL معتبر متفاوت `409 BIZ-004` است؛ لینک منقضی فقط پیش از `endAt` جایگزین می‌شود؛ نبود نشست مجازی `404 RES-001` است و نشست ساخته نمی‌شود؛ نقش غیرپزشک `403 AUTH-011`؛ بدون توکن `401 AUTH-002` |
+
 ## ۵.۲ فهرست کلی
 
-اپلیکیشن **۱۷ کنترلر REST**، **۸۹ متد هندلر** و **۸۸ مسیر یکتا بر اساس متد+مسیر** ارائه می‌دهد (دو هندلر
+> **شمارش تاریخی (خط پایهٔ مستندات پیشین، نه مخزن فعلی):** پاراگراف زیر و جدول این بخش از نسخهٔ قبل مانده‌اند. در آن نسخه اپلیکیشن **۱۷ کنترلر REST**، **۸۹ متد هندلر** و **۸۸ مسیر یکتا بر اساس متد+مسیر** ارائه می‌داد (دو هندلر
 `POST /voice-assistant/appointments` — JSON و multipart — یک مسیر را به اشتراک می‌گذارند). ۲۱ مسیر عمومی
 است (۲ صفحهٔ ایستا، ۹ POST عمومی احراز هویت، ۱ تخصص، ۳ جغرافیا و ۶ GET پزشک)؛ بقیه توکن لازم دارند و
 ۲۲ هندلر افزون بر آن قاعدهٔ نقش دارند (۱۱ مورد سطح متد `DOCTOR`، ۲ مورد `PATIENT` و ۹ هندلر
 `/admin/**` زیر قاعدهٔ سطح کلاس `ADMIN`).
+
+> **شمارش تأییدشدهٔ درخت کاری فعلی (بازبینی مستقیم `*Controller.java`):** اکنون **۲۹ کنترلر REST**، **۱۳۷ متد هندلر** و **۱۳۶ مسیر یکتا بر اساس متد+مسیر** وجود دارد (دو هندلر `POST /voice-assistant/appointments` — JSON و multipart — یک مسیر را به اشتراک می‌گذارند). خط پایهٔ ردیابی‌شدهٔ `main` **۲۸ کنترلر**، **۱۳۵ متد هندلر** و **۱۳۴ مسیر یکتا** دارد؛ دو هندلر و دو مسیر افزودهٔ درخت کاری از `FallbackLinkController` ردیابی‌نشده است (`GET`/`PUT /appointments/{id}/session/fallback-link`). جدول کنترلرهای زیر همان فهرست تاریخی نسخهٔ قبل است و کنترلرهای افزودهٔ بعدی مانند `FallbackLinkController` و ماژول‌های `payment`/`wallet`/`ticket`/`assistant`/`video` را ندارد.
 
 | کنترلر | مسیر پایه | هندلرها | تگ OpenAPI |
 |---|---|---|---|
@@ -89,9 +103,11 @@
 | `AdminController` | `/admin` | ۹ | Administration |
 | `LocationController` | `/locations` | ۳ | Locations |
 
-`EndpointRouteCoverageTest` بررسی می‌کند که ۸۰ endpoint مستندشده (شماره‌گذاری Sprint 2–4) هنوز map
-شده‌اند. مسیرهای باقی‌مانده افزوده‌های پس از آن سند هستند: سه مسیر `/auth/password/*`، دو گام OTP
-ثبت‌نام و سه مسیر `/locations`.
+`EndpointRouteCoverageTest` جدول مسیرهای مورد انتظار را با مسیرهای واقعی کد مقایسه می‌کند. جدول فعلی ۱۰۲ مسیر
+دارد و دو مسیر `GET`/`PUT /appointments/{id}/session/fallback-link` و `FallbackLinkController` در `Stage 2.7.1`
+نیز به آن اضافه شدند. عدد ۸۰ endpoint مربوط به فهرست مستندشده در شماره‌گذاری Sprint 2–4 است؛ مسیرهای
+افزوده پس از آن سند شامل سه مسیر `/auth/password/*`، دو گام OTP ثبت‌نام، سه مسیر `/locations` و
+مسیرهای بعدی مانند لینک جایگزین مشترک هستند.
 
 ---
 
@@ -475,8 +491,9 @@ Scheduler انقضا (`AppointmentPaymentExpiryScheduler`): به‌صورت دو
   DTO و کدهای وضعیت این جدول‌ها را ذکر می‌کنند؛ این هم‌خوانی به‌صورت نمونه‌ای بازبینی شده است. تنها
   اختلاف شناخته‌شده، توصیف `PUT /users/me/password` است که ادعا می‌کند «هر توکن دسترسی» هم ابطال می‌شود،
   در حالی که `UserService.changePassword` فقط توکن‌های تمدید را ابطال می‌کند (نکتهٔ P4 در فصل ۱۵).
-- **دو مجموعهٔ مستندات قدیمی با کد اختلاف داشتند.** `EndpointRouteCoverageTest` همان ۸۰ مسیر
-  شماره‌گذاری‌شدهٔ Sprint را کدگذاری می‌کند که وجود دارند. مستندات قدیمی‌تر پروژه
+- **دو مجموعهٔ مستندات قدیمی با کد اختلاف داشتند.** `EndpointRouteCoverageTest` در ابتدا همان ۸۰ مسیر
+  شماره‌گذاری‌شدهٔ Sprint را کدگذاری می‌کرد که وجود دارند و اکنون جدول آن ۱۰۲ مسیر، از جمله دو مسیر لینک
+  جایگزین مشترک، را پوشش می‌دهد. مستندات قدیمی‌تر پروژه
   (`docs/api/Hamyar_API_Endpoints_by_Sprint.md` — که در این workspace موجود نیست) هنوز `ELDERLY`،
   مخاطبان خانوادگی و `PUT /appointments/{id}/reminders` را توصیف می‌کند که هیچ‌کدام وجود ندارند؛ در
   مقابل، مسیرهای بازیابی رمز و جغرافیا را که وجود دارند حذف کرده است. کد و این سند مرجع هستند.
@@ -497,3 +514,5 @@ Scheduler انقضا (`AppointmentPaymentExpiryScheduler`): به‌صورت دو
 - در نسخهٔ پیشین، رفتار `PUT /appointments/{id}/session/link` به‌صورت همیشگی `422 BIZ-010` ثبت شده بود؛ این ادعا کهنه است.
 - **به‌روزرسانی Phase 1:** `GET /session` و `PUT /session/link` با `JaaS` فعال/غیرفعال اصلاح شدند و فیلد `meeting.room` مستند شد؛ `roomName` در `API` وجود ندارد.
 - الزام «هیچ تغییر شکستنی» و منع انتخاب ارائه‌دهنده از سمت کلاینت ثبت شد.
+- **به‌روزرسانی Phase 2:** `GET`/`PUT /appointments/{id}/session/fallback-link`، قرارداد درخواست/پاسخ، احراز هویت و مالکیت، قواعد ثبت/جایگزینی/انقضا، خطاها و هدرهای `no-store` مستند شد؛ این جریان دستی Google Meet است و آداپتور/انتخاب خودکار نیست؛ `V46` فقط پیشنهاد آینده است.
+- **به‌روزرسانی Stage 2.8.2-A:** هر دو مسیر لینک جایگزین و `FallbackLinkController` در `EndpointRouteCoverageTest` (اضافه‌شده در `Stage 2.7.1`) و شمارش فعلی جدول ۱۰۲ مسیر ثبت شد.

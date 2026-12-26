@@ -66,6 +66,9 @@ tags:
 - name: Appointment Sessions
   description: "How a booked visit is attended: the clinic address or the video link,\
     \ released only to the two parties inside the time window."
+- name: Appointment Fallback Link
+  description: Doctor-entered Google Meet link shared by the two parties of a virtual
+    appointment until it expires.
 - name: Doctors
   description: Public doctor discovery and the signed-in doctor's own profile and
     schedule.
@@ -5442,6 +5445,367 @@ paths:
                           type: string
                           description: Why the value was rejected.
                           example: must be a future date
+      security:
+      - bearerAuth: []
+  /appointments/{id}/session/fallback-link:
+    get:
+      tags:
+      - Appointment Fallback Link
+      summary: Read the shared fallback link
+      description: |
+        Returns the persisted Google Meet link and its expiration to the doctor or
+        patient of a virtual appointment. The link may be read until it expires,
+        including after the appointment end and after the appointment is completed.
+        A cancelled, payment-pending or expired appointment is rejected. An in-person
+        appointment answers `422 BIZ-010`; an expired link answers `422 BIZ-010`; a
+        missing link answers `404 RES-001`.
+
+        The controller sets `Cache-Control: no-store` and `Pragma: no-cache` on the
+        responses it produces (`200`, `404`, `409`, `422`). Responses rejected before
+        the controller runs (`400`, `401`) receive Spring Security's default
+        `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` and
+        `Pragma: no-cache`. A `500` carries the controller values or the Spring
+        Security defaults depending on where the error is raised. Every response is
+        non-cacheable.
+
+        The fallback link is a manually submitted Google Meet URL. It is independent
+        of JaaS and does not change the JaaS session endpoints.
+      operationId: getFallbackLink
+      parameters:
+      - name: id
+        in: path
+        description: Appointment id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 501
+      responses:
+        "200":
+          description: The persisted link and expiration.
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/FallbackLinkResponse"
+              examples:
+                sharedFallbackLink:
+                  summary: Stored Google Meet fallback link
+                  value:
+                    appointmentId: 501
+                    url: "https://meet.google.com/abc-defg-hij"
+                    expiresAt: "2026-11-12T08:40:00Z"
+        "400":
+          description: "Malformed request (`VAL-001`): a parameter has the wrong type."
+          headers:
+            Cache-Control:
+              description: "Spring Security default cache header on responses generated before the controller runs; includes `no-store`."
+              schema:
+                type: string
+                example: "no-cache, no-store, max-age=0, must-revalidate"
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "Missing, invalid, expired or revoked access token (`AUTH-002`)."
+          headers:
+            Cache-Control:
+              description: "Spring Security default cache header on responses generated before the controller runs; includes `no-store`."
+              schema:
+                type: string
+                example: "no-cache, no-store, max-age=0, must-revalidate"
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: '`RES-001` the appointment does not exist, does not belong to this caller, has no virtual session, or has no stored link.'
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: '`BIZ-004` the appointment is cancelled or otherwise not eligible.'
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: '`BIZ-010` the appointment is an in-person visit or the link has expired.'
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Unexpected server error (`SRV-001`); the cause is logged and
+            never returned to the client.
+          headers:
+            Cache-Control:
+              description: "`no-store` when set by the controller; otherwise the Spring Security default `no-cache, no-store, max-age=0, must-revalidate` on errors raised before the controller runs."
+              schema:
+                type: string
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Appointment Fallback Link
+      summary: Submit the shared fallback link
+      description: |
+        The doctor of a virtual appointment manually submits a Google Meet URL of
+        the form `https://meet.google.com/abc-defg-hij`. The URL must use `https`,
+        the exact host `meet.google.com`, a room path of the form
+        `/{three lowercase letters}-{four lowercase letters}-{three lowercase letters}`,
+        and at most 500 characters. Query, fragment, port and user info are rejected.
+        The link expires at the appointment end plus the configured fallback-link
+        expiration margin (default 10 minutes).
+
+        While a stored link is valid, submitting the exact same URL returns the stored
+        values unchanged, and a different URL answers `409 BIZ-004`. After the link has
+        expired a new URL may be stored with a recalculated expiration. Submission and
+        replacement are allowed only before the appointment end; at or after the end
+        time the request answers `422 BIZ-010`. Completed or cancelled appointments
+        reject submission. A missing virtual session is not created automatically.
+
+        The controller sets `Cache-Control: no-store` and `Pragma: no-cache` on the
+        responses it produces (`200`, `404`, `409`, and service validation failures
+        on `422`). Responses rejected before the controller runs (`400`, `401`, `403`,
+        and request-body validation failures on `422`) receive Spring Security's
+        default `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` and
+        `Pragma: no-cache`. A `500` carries the controller values or the Spring
+        Security defaults depending on where the error is raised. Every response is
+        non-cacheable.
+
+        Requires `ROLE_DOCTOR` and ownership of the appointment. The fallback link is
+        independent of JaaS and does not change the JaaS session endpoints.
+      operationId: submitFallbackLink
+      parameters:
+      - name: id
+        in: path
+        description: Appointment id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 501
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FallbackLinkRequest"
+            examples:
+              googleMeetLink:
+                summary: Valid Google Meet fallback link
+                value:
+                  url: "https://meet.google.com/abc-defg-hij"
+        required: true
+      responses:
+        "200":
+          description: The stored link and expiration.
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/FallbackLinkResponse"
+              examples:
+                storedFallbackLink:
+                  summary: Stored Google Meet fallback link
+                  value:
+                    appointmentId: 501
+                    url: "https://meet.google.com/abc-defg-hij"
+                    expiresAt: "2026-11-12T08:40:00Z"
+        "400":
+          description: "Malformed request (`VAL-001`): the JSON body cannot be read\
+            \ or the appointment id has the wrong type."
+          headers:
+            Cache-Control:
+              description: "Spring Security default cache header on responses generated before the controller runs; includes `no-store`."
+              schema:
+                type: string
+                example: "no-cache, no-store, max-age=0, must-revalidate"
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "Missing, invalid, expired or revoked access token (`AUTH-002`)."
+          headers:
+            Cache-Control:
+              description: "Spring Security default cache header on responses generated before the controller runs; includes `no-store`."
+              schema:
+                type: string
+                example: "no-cache, no-store, max-age=0, must-revalidate"
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: '`AUTH-011` the caller is not a doctor.'
+          headers:
+            Cache-Control:
+              description: "Spring Security default cache header on responses generated before the controller runs; includes `no-store`."
+              schema:
+                type: string
+                example: "no-cache, no-store, max-age=0, must-revalidate"
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: '`RES-001` the appointment does not exist, does not belong to this doctor, or has no virtual session.'
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: '`BIZ-004` the appointment is not active or a valid different link already exists.'
+          headers:
+            Cache-Control:
+              description: "The response must not be cached (`no-store`)."
+              schema:
+                type: string
+                example: no-store
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: "`VAL-010` the URL is invalid (field `url`), or `BIZ-010`\
+            \ the appointment is an in-person visit or its end time has passed."
+          headers:
+            Cache-Control:
+              description: "`no-store` when set by the controller for service validation failures; otherwise the Spring Security default `no-cache, no-store, max-age=0, must-revalidate` for request-body validation failures raised before the controller runs."
+              schema:
+                type: string
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Unexpected server error (`SRV-001`); the cause is logged and
+            never returned to the client.
+          headers:
+            Cache-Control:
+              description: "`no-store` when set by the controller; otherwise the Spring Security default `no-cache, no-store, max-age=0, must-revalidate` on errors raised before the controller runs."
+              schema:
+                type: string
+            Pragma:
+              description: "No proxy revalidation (`no-cache`)."
+              schema:
+                type: string
+                example: no-cache
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
       security:
       - bearerAuth: []
   /admin/specialties/{id}:
@@ -23524,6 +23888,41 @@ components:
       - expiresAt
       - room
       - token
+    FallbackLinkRequest:
+      type: object
+      description: "Body of `PUT /appointments/{id}/session/fallback-link`, submitted by the doctor."
+      properties:
+        url:
+          type: string
+          description: "Doctor-entered Google Meet URL of the form `https://meet.google.com/abc-defg-hij`. It must use HTTPS, the exact host `meet.google.com`, a room path of the form `/{three lowercase letters}-{four lowercase letters}-{three lowercase letters}`, and at most 500 characters."
+          example: https://meet.google.com/abc-defg-hij
+          maxLength: 500
+      required:
+      - url
+    FallbackLinkResponse:
+      type: object
+      description: "Shared fallback link of one virtual appointment, returned to both parties of the appointment. The URL and its expiration are the exact persisted values."
+      properties:
+        appointmentId:
+          type: integer
+          format: int64
+          description: Appointment id.
+          example: 501
+        url:
+          type: string
+          format: uri
+          description: Persisted Google Meet URL.
+          maxLength: 500
+          example: https://meet.google.com/abc-defg-hij
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Instant after which the link is expired (ISO-8601, UTC)."
+          example: 2026-11-12T08:40:00Z
+      required:
+      - appointmentId
+      - url
+      - expiresAt
     AdminSpecialtyRequest:
       type: object
       description: "Body of `POST /admin/specialties` and `PUT /admin/specialties/{id}`."

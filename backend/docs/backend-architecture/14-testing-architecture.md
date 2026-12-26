@@ -4,10 +4,12 @@
 
 ## الف) وضعیت فعلی (As-Is)
 
-- شمارش‌های قدیمی این فصل (۳۳ کلاس، ۲۱۷ تست، بدون `Testcontainers`) با مخزن فعلی نمی‌خوانند: اکنون **۱۳۴ فایل `*Test*.java`** وجود دارد و `pom.xml` وابستگی‌های `Testcontainers` (`postgresql`، `testcontainers`، `junit-jupiter` نسخهٔ 1.21.4) را دارد. تست‌های یکپارچه‌سازی PostgreSQL هم واقعاً وجود دارند، مثل `AttendanceReportPostgresIntegrationTest`، `JaasWebhookPostgresTransactionTest`، `AuthLifecycleIntegrationTest` و چند تست مالی/نوبت.
-- **۱۵ فایل تست در `backend/src/test/java/ir/ArkByte/hamyar/video/`** وجود دارد: `JaasTokenIssuerTest`، `JaasSignatureVerifierTest`، `JaasRoomServiceTest`، `JaasWebhookIntakeServiceTest`، `JaasWebhookProcessingTest`، `JaasWebhookProcessingSchedulerTest`، `JaasWebhookProcessingStateServiceTest`، `JaasWebhookPostgresTransactionTest`، `JaasRoomBindingHandlerTest`، `JaasParticipantConnectionTest`، `JaasParticipantIdentityTest`، `JaasAttendanceServiceTest`، `JaasConnectionDurationServiceTest`، `JaasAttendanceEndToEndAcceptanceTest` و `AttendanceReportPostgresIntegrationTest`.
+- شمارش‌های قدیمی این فصل (۳۳ کلاس، ۲۱۷ تست، بدون `Testcontainers`) با مخزن فعلی نمی‌خوانند: اکنون در خط پایهٔ ردیابی‌شده **۱۳۴ فایل `*Test*.java`** و در درخت کاری **۱۴۱ فایل** (شامل ۷ فایل تست ردیابی‌نشدهٔ Phase 2) وجود دارد و `pom.xml` وابستگی‌های `Testcontainers` (`postgresql`، `testcontainers`، `junit-jupiter` نسخهٔ 1.21.4) را دارد. تست‌های یکپارچه‌سازی PostgreSQL هم واقعاً وجود دارند، مثل `AttendanceReportPostgresIntegrationTest`، `JaasWebhookPostgresTransactionTest`، `AuthLifecycleIntegrationTest` و چند تست مالی/نوبت.
+- **۱۵ فایل تست ردیابی‌شده در `backend/src/test/java/ir/ArkByte/hamyar/video/`** وجود دارد (درخت کاری ۱۷ فایل دارد؛ دو فایل ردیابی‌نشدهٔ `video/config/FallbackLinkPropertiesTest` و `video/service/GoogleMeetUrlValidatorTest` در فهرست تست‌های لینک جایگزین زیر آمده‌اند): `JaasTokenIssuerTest`، `JaasSignatureVerifierTest`، `JaasRoomServiceTest`، `JaasWebhookIntakeServiceTest`، `JaasWebhookProcessingTest`، `JaasWebhookProcessingSchedulerTest`، `JaasWebhookProcessingStateServiceTest`، `JaasWebhookPostgresTransactionTest`، `JaasRoomBindingHandlerTest`، `JaasParticipantConnectionTest`، `JaasParticipantIdentityTest`، `JaasAttendanceServiceTest`، `JaasConnectionDurationServiceTest`، `JaasAttendanceEndToEndAcceptanceTest` و `AttendanceReportPostgresIntegrationTest`.
 - تست‌های کنترلر ویدیو: `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`؛ تست‌های وب‌هوک/پردازش و حضور در بستهٔ `video` و `service` وجود دارند.
-- **در کد فعلی وجود ندارد:** آزمونی برای پورت/انتخاب ارائه‌دهنده، جدول `failover`، `Jitsi` سلف‌هاست یا لینک جایگزین مشترک (چون این قابلیت‌ها هنوز پیاده نشده‌اند).
+- **تست‌های لینک جایگزین مشترک Phase 2:** ۷ فایل و ۸۲ متد `@Test` در درخت کاری وجود دارد (فایل‌ها ردیابی‌نشده‌اند): ۷۶ تست غیر PostgreSQL و ۶ تست PostgreSQL-gated. فایل‌ها: `VirtualSessionFallbackLinkTest` (۴)، `FallbackLinkControllerTest` (۱۲)، `VirtualSessionFallbackLinkPersistenceTest` (۷)، `FallbackLinkServiceTest` (۳۸)، `VirtualSessionFallbackLinkPostgresIntegrationTest` (۶)، `FallbackLinkPropertiesTest` (۵) و `GoogleMeetUrlValidatorTest` (۱۰). تست PostgreSQL با شرط `@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")` فقط روی پایگاه‌دادهٔ موقت PostgreSQL اجرا می‌شود و بدون این متغیر رد می‌شود.
+- **شواهد اجرای تاریخی (نه اجرای مجدد در این مرحله):** تست‌های بک‌اند `Stage 2.2` و تأیید یکپارچه‌سازی PostgreSQL در `Stage 2.2.1` قبلاً اجرا شدند؛ شش تست PostgreSQL در آن مرحله روی یک پایگاه‌دادهٔ موقت و جداگانهٔ PostgreSQL 16 قبول شد و مهاجرت `V45` در همان محیط و بدون `V43` اجرا شد. فرانت‌اند در `Stage 2.3.5` ۴۰ فایل تست با ۴۰۶ تست قبول شد و بررسی `TypeScript` و ساخت تولید (`npm run build`) نیز قبول شدند. این نتیجه‌ها شواهد تاریخی‌اند و در این مرحلهٔ مستندسازی اجرا نشده‌اند.
+- **در کد فعلی وجود ندارد:** آزمونی برای پورت/انتخاب ارائه‌دهنده، جدول `failover`، `Jitsi` سلف‌هاست یا آداپتور آیندهٔ `FALLBACK_LINK`. تماس مرورگری واقعی دوکاربره (E2E) و تأیید زندهٔ Google Meet نیز انجام نشده‌اند.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -15,7 +17,7 @@
   - `ProviderSelectionService`: ترتیب دقیق `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK`، idempotency درخواست‌های تکراری، هم‌زمانی‌امن با قفل ردیف، و عدم جابه‌جایی خودکار جلسهٔ فعال پس از بازیابی ارائه‌دهندهٔ بالاتر.
   - `VideoProvider`: قرارداد `createRoom`/`join`/`getStatus`/`healthCheck` برای هر سه آداپتور؛ عدم ارسال راز/کلید در پاسخ.
   - `healthCheck`: چهار سرویس `Jitsi` (`web`، `prosody`، `jicofo`، `jvb`) و سلامت `JaaS` (اتصال، احراز، ساخت اتاق) و نگاشت به `ProviderStatus`.
-  - لینک جایگزین مشترک: یکسان بودن `URL` برای هر دو طرف، انقضا، و `403/404` برای غیرطرف نوبت یا بیرون از پنجره.
+  - آداپتور آیندهٔ `FallbackLinkProvider` و اتصال آن به `ProviderSelectionService`: تصمیم انتخاب خودکار و حفظ قرارداد جریان دستی فعلی؛ تست‌های جریان دستی Phase 2 (لینک مشترک، انقضا، مالکیت، `409` و هم‌زمانی) از قبل وجود دارند و در بالا فهرست شده‌اند.
   - وب‌هوک: امضای نامعتبر `401`، تکرار رویداد (`idempotency_key`)، رویدادهای خارج از ترتیب، و پذیرش/رد امضا برای هر ارائه‌دهنده.
 - آزمون‌های منفی اختیاری: تأیید عدم وجود `JWT`/راز در بدنهٔ پاسخ جلسه و لاگ‌ها.
 
@@ -24,7 +26,8 @@
 | شکاف | اقدام |
 |---|---|
 | مستندات تست قدیمی | به‌روزرسانی جداول شمارش و افزودن بستهٔ `video` و تست‌های PostgreSQL |
-| نبود تست برای قابلیت‌های هدف | افزودن تست‌های انتخاب، `failover`، سلامت، لینک جایگزین پس از پیاده‌سازی |
+| نبود تست برای قابلیت‌های هدف آینده | افزودن تست‌های انتخاب، `failover`، سلامت و آداپتور آیندهٔ `FALLBACK_LINK` پس از پیاده‌سازی؛ تست‌های جریان دستی Phase 2 موجودند |
+| شکاف‌های باقی‌ماندهٔ تأیید Phase 2 | نبود تست اختصاصی فرانت‌اند برای پاسخ منقضی `GET` بک‌اند، نبود تست نقش `ELDERLY`، عدم اجرای E2E مرورگر واقعی و تأیید زندهٔ Google Meet؛ تست‌ها و نتایج تاریخی در این مرحله اجرا نشدند |
 | تست `SessionService` در نسخهٔ قدیمی «غایب» بود | اکنون `SessionServiceTest` و `SessionControllerTest` وجود دارند؛ مستند قدیمی باید اصلاح شود |
 
 ---
@@ -163,11 +166,8 @@ mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نم�
 - **هیچ `@DataJpaTest` / تست ریپازیتوری** وجود ندارد؛ هیچ تستی assert نمی‌کند نام یک derived query حل
   می‌شود، یک `@Query` معتبر است یا `@EntityGraph` کار می‌کند (همهٔ این‌ها فقط وقتی `contextLoads`
   ریپازیتوری‌ها را می‌سازد بررسی می‌شوند — که خطاهای parse کوئری را می‌گیرد، اما نه بیشتر).
-- **هیچ تست یکپارچه‌سازی PostgreSQL و هیچ وابستگی Testcontainers** وجود ندارد (`pom.xml` فقط H2 و درایور
-  PostgreSQL را دارد). کامنت `V1__baseline_schema.sql` به اسکریپت‌های بررسی زیر `db/verify/` (مثلاً
-  `002_concurrency_*`) اشاره می‌کند، اما **این پوشه در این workspace وجود ندارد** — رفتار هم‌زمانی
-  محدودیت‌های exclusion توسط هیچ چیز قابل اجرا در اینجا تأیید نشده است.
-- **هیچ تستی که Flyway بتواند V1…V12 را روی یک دیتابیس تمیز اعمال کند** وجود ندارد.
+- **تست‌های یکپارچه‌سازی PostgreSQL** وجود دارند (از جمله تست لینک جایگزین Phase 2 و تست‌های `JaaS`/حضور/احراز هویت) و `Testcontainers` نیز در `pom.xml` هست؛ اما این تست‌ها به `HAMYAR_PG_TEST_URL` نیاز دارند و در نبود آن اجرا نمی‌شوند. پوشش سرتاسری مهاجرت‌ها و رفتار هم‌زمانی همهٔ محدودیت‌های exclusion هنوز کامل نیست.
+- **تست مهاجرت جامع برای کل مجموعهٔ Flyway** وجود ندارد؛ تست PostgreSQL لینک جایگزین در صورت تنظیم `HAMYAR_PG_TEST_URL` مسیر مهاجرت از `V1` تا `V44` (بدون `V43`) و سپس `V45` را روی یک پایگاه‌دادهٔ موقت PostgreSQL 16 می‌سنجد.
 - **هیچ ماتریس منفی امنیتی** روی همهٔ ۸۸ مسیر وجود ندارد: تست‌های برشی کنترلرهای خودشان را پوشش می‌دهند و
   `EndpointRouteCoverageTest` وجود مسیرها را بررسی می‌کند، نه اینکه هر مسیر نقش نادرست را رد کند.
 - **هیچ تستی برای شاخه‌های سطح کانتینر `GlobalExceptionHandler`** (`MaxUploadSizeExceeded`،
@@ -194,3 +194,4 @@ mock شده‌اند)، نبودن آن propertyها مشکلی ایجاد نم�
 
 - بخش‌های راهنما، الف (شمارش فعلی فایل‌های تست، وجود `Testcontainers` و ۱۵ تست ماژول `video`)، ب (آزمون‌های هدف PRD) و ج (شکاف) اضافه شد.
 - تصریح شد که `SessionServiceTest`، `SessionControllerTest`، `JaasWebhookControllerTest` و `AttendanceReportPostgresIntegrationTest` اکنون وجود دارند و ادعای «بدون Testcontainers/بدون تست `SessionService`» کهنه است.
+- **به‌روزرسانی Phase 2:** ۷ فایل تست لینک جایگزین (۸۲ `@Test`: ۷۶ غیر PostgreSQL و ۶ PostgreSQL-gated)، شواهد تاریخی اجرای `Stage 2.2`/`Stage 2.2.1` روی PostgreSQL 16 موقت و فرانت‌اند `Stage 2.3.5` (۴۰ فایل، ۴۰۶ تست، `TypeScript` و ساخت قبول) ثبت شد؛ تصریح شد که این تست‌ها در این مرحله اجرا نشدند و E2E واقعی/تأیید زندهٔ Google Meet باقی است.

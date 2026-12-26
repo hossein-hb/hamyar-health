@@ -5,9 +5,9 @@
 ## الف) وضعیت فعلی (As-Is)
 
 - سبک معماری همچنان **مونولیت ماژولار package-by-feature با برش سه‌لایه‌ای** است؛ پکیج‌های هم‌سطح فعلی شامل ماژول‌های قدیمی به‌همراه `video`، `assistant`، `payment`، `wallet` و `ticket` هستند.
-- ماژول `video` (`backend/src/main/java/ir/ArkByte/hamyar/video/`) امروز فقط پیاده‌سازی `JaaS` است: `api/JaasWebhookController`، `config/JaasProperties`/`JaasConfig`، `domain/JaasWebhookEvent`/`JaasParticipantConnection`، `repository/`، `service/Jaas*` (شامل `JaasTokenIssuer`، `JaasRoomService`، `JaasSignatureVerifier`، پردازش وب‌هوک و محاسبهٔ حضور).
-- `appointment/service/SessionService` مستقیماً به `JaasProperties`، `JaasTokenIssuer` و `JaasRoomService` وابسته است و `doctor/service/MeetingUrlGenerator` نیز به `JaasProperties` وابسته است؛ نتیجه: `appointment → video` و `doctor → video` و `video → appointment`/`doctor` (وابستگی حلقه‌ای در سطح ماژول).
-- **لایهٔ انتزاع ارائه‌دهنده در کد فعلی وجود ندارد**؛ فقط کلاس‌های `JaaS`-محور هستند. انتخاب ارائه‌دهنده، `failover`، `reconnect` و لینک جایگزین مشترک نیز وجود ندارند.
+- ماژول `video` پیاده‌سازی `JaaS` را دارد (`api/JaasWebhookController`، `config/JaasProperties`/`JaasConfig`، `domain/JaasWebhookEvent`/`JaasParticipantConnection`، `repository/`، `service/Jaas*` شامل `JaasTokenIssuer`، `JaasRoomService`، `JaasSignatureVerifier`، پردازش وب‌هوک و محاسبهٔ حضور). Phase 2 در همین ماژول `FallbackLinkConfig`/`FallbackLinkProperties` و `FallbackLinkService`/`GoogleMeetUrlValidator` را برای لینک جایگزین مشترک Google Meet اضافه کرده است؛ این جریان دستی و جداگانه از `JaaS` است.
+- `appointment/service/SessionService` مستقیماً به `JaasProperties`، `JaasTokenIssuer` و `JaasRoomService` وابسته است و `doctor/service/MeetingUrlGenerator` نیز به `JaasProperties` وابسته است. در Phase 2، `appointment/api/FallbackLinkController` به `video/service/FallbackLinkService` وابسته شده و `FallbackLinkService` به `AppointmentRepository`/`VirtualSessionRepository` و نوع‌های `appointment` وابسته است؛ نتیجه: `appointment → video`، `doctor → video` و `video → appointment`/`doctor` (وابستگی حلقه‌ای در سطح ماژول).
+- **لایهٔ انتزاع ارائه‌دهنده در کد فعلی وجود ندارد** و پیاده‌سازی‌ها `JaaS`-محور هستند. انتخاب ارائه‌دهنده، پایش سلامت، `failover` و `reconnect` وجود ندارند. لینک جایگزین مشترک فقط به‌صورت جریان دستی Google Meet توسط پزشک پیاده‌سازی شده است و آداپتور ارائه‌دهنده، بخشی از انتخاب خودکار یا `failover` نیست.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -20,7 +20,7 @@
 
 | شکاف | اقدام |
 |---|---|
-| نبود پورت و آداپتورهای ارائه‌دهنده | تعریف پورت در `video` و پیاده‌سازی `SelfHostedJitsiProvider`/`JaasProvider`/`FallbackLinkProvider` |
+| نبود پورت و آداپتورهای ارائه‌دهنده (جریان دستی لینک جایگزین Phase 2 آداپتور نیست) | تعریف پورت در `video` و پیاده‌سازی `SelfHostedJitsiProvider`/`JaasProvider`/آداپتور آیندهٔ `FallbackLinkProvider` |
 | وابستگی مستقیم `SessionService` به `JAAS` | تزریق پورت و `ProviderSelectionService` به‌جای کلاس‌های `Jaas*` |
 | نبود سرویس انتخاب/سلامت | ساخت `ProviderSelectionService` با قفل ردیف جلسه و کش کوتاه `ProviderStatus` |
 | نبود `healthCheck` | افزودن سلامت چهار سرویس `Jitsi` و سلامت اتصال/احراز/ساخت اتاق `JaaS` |
@@ -340,3 +340,4 @@ flowchart LR
 - بخش‌های راهنما، الف (وضعیت فعلی ماژول `video` و وابستگی مستقیم به `JaaS`)، ب (پورت ارائه‌دهنده/انتخاب متمرکز) و ج (شکاف) اضافه شد.
 - ماژول‌های `video`، `assistant`، `payment`، `wallet` و `ticket` به درخت ساختار افزوده شدند.
 - تصریح شد که پورت ویدیو و `ProviderSelectionService` در کد فعلی وجود ندارند و در حالت هدف اضافه می‌شوند.
+- **به‌روزرسانی Phase 2:** جریان دستی لینک جایگزین مشترک Google Meet و کلاس‌های `FallbackLinkController`/`FallbackLinkService`/`GoogleMeetUrlValidator`/`FallbackLinkProperties` در وضعیت فعلی ثبت شد؛ تصریح شد که این جریان آداپتور ارائه‌دهنده یا انتخاب خودکار نیست.

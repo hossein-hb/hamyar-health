@@ -5,8 +5,8 @@
 ## الف) وضعیت فعلی (As-Is)
 
 - ساختار مستندات ۱۷ سند موضوعی دارد و در این نسخه سند [17-video-provider-architecture.md](17-video-provider-architecture.md) برای معماری چند‌ارائه‌دهندهٔ ویدیو اضافه شده است.
-- بازبینی مستقیم مخزن نشان می‌دهد شمارش‌های بخش‌های تفصیلی قدیمی‌تر از کد فعلی‌اند: در `backend/src/main/java` اکنون **۲۸ کنترلر** (`*Controller.java`)، **۴۴ کلاس `@Entity`** و **۴۳ مهاجرت ردیابی‌شده در `main`** (`V1`–`V42` و `V44`؛ درخت کاری ۴۴ فایل دارد چون `V43` ردیابی‌نشده است) و پکیج‌های ماژول اضافه‌شدهٔ `assistant`، `payment`، `wallet`، `ticket` و `video` وجود دارند. در `pom.xml` کتابخانهٔ `jjwt` و وابستگی‌های `Testcontainers` نیز اضافه شده‌اند؛ بنابراین جمله‌های قدیمی «کتابخانهٔ JWT وجود ندارد» و «Testcontainers وجود ندارد» دیگر با کد نمی‌خوانند.
-- وضعیت فعلی ویدیو: فقط `JaaS` پیاده شده است (`SessionService`، `JaasTokenIssuer`، `JaasRoomService`، `JaasWebhook*`، `JaasAttendanceService`)؛ لایهٔ انتخاب ارائه‌دهنده، `enum`های `Provider`/`ProviderStatus`، لینک جایگزین مشترک و اتصال بک‌اند به `infra/jitsi` **در کد فعلی وجود ندارند**.
+- بازبینی مستقیم مخزن نشان می‌دهد شمارش‌های بخش‌های تفصیلی قدیمی‌تر از کد فعلی‌اند: در `backend/src/main/java` خط پایهٔ `main` **۲۸ کنترلر** (`*Controller.java`) دارد و درخت کاری **۲۹ کنترلر** (شامل `FallbackLinkController` ردیابی‌نشده)، **۴۴ کلاس `@Entity`** و **۴۳ مهاجرت ردیابی‌شده در `main`** (`V1`–`V42` و `V44`؛ درخت کاری ۴۵ فایل دارد چون `V43` و `V45` ردیابی‌نشده‌اند) و پکیج‌های ماژول اضافه‌شدهٔ `assistant`، `payment`، `wallet`، `ticket` و `video` وجود دارند. در `pom.xml` کتابخانهٔ `jjwt` و وابستگی‌های `Testcontainers` نیز اضافه شده‌اند؛ بنابراین جمله‌های قدیمی «کتابخانهٔ JWT وجود ندارد» و «Testcontainers وجود ندارد» دیگر با کد نمی‌خوانند.
+- وضعیت فعلی ویدیو: یکپارچه‌سازی اصلی `JaaS` است (`SessionService`، `JaasTokenIssuer`، `JaasRoomService`، `JaasWebhook*`، `JaasAttendanceService`). Phase 2 یک **جریان دستی جداگانهٔ لینک جایگزین مشترک Google Meet** اضافه کرده است (`FallbackLinkController`، `FallbackLinkService`، `GoogleMeetUrlValidator`، `FallbackLinkConfig`/`FallbackLinkProperties`، DTOهای `FallbackLinkRequest`/`FallbackLinkResponse` و مهاجرت `V45`) که پزشک نشانی را دستی ثبت می‌کند؛ هیچ اتصال Google Calendar یا Google Meet API وجود ندارد. این جریان آداپتور ارائه‌دهنده، انتخاب خودکار ارائه‌دهنده یا `failover` نیست. لایهٔ انتزاع/انتخاب ارائه‌دهنده، `enum`های `Provider`/`ProviderStatus`، پایش سلامت، `failover`، `reconnect` و اتصال بک‌اند به `infra/jitsi` **در کد فعلی وجود ندارند**.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -18,8 +18,8 @@
 
 | شکاف | اقدام |
 |---|---|
-| نبود پورت/انتخاب ارائه‌دهنده و لینک جایگزین | پیاده‌سازی `ProviderSelectionService` و آداپتور `FALLBACK_LINK` (سند ۱۷، بخش ج) |
-| نبود فیلدهای چند‌ارائه‌دهنده روی `VirtualSession` | مهاجرت جدید (پیشنهاد `V45`) و `enum`های `Provider`/`ProviderStatus` |
+| نبود پورت و انتخاب متمرکز ارائه‌دهنده (لینک جایگزین دستی Phase 2 آداپتور نیست) | پیاده‌سازی پورت `VideoProvider`، `ProviderSelectionService` و آداپتور آیندهٔ `FALLBACK_LINK` (سند ۱۷، بخش ج) |
+| نبود فیلدهای چند‌ارائه‌دهنده روی `VirtualSession` | مهاجرت پیشنهادی آیندهٔ `V46__multi_provider_video.sql` (ساخته‌نشده) و `enum`های `Provider`/`ProviderStatus`؛ `V45` فقط مهاجرت لینک جایگزین مشترک است |
 | نبود اتصال بک‌اند به `Jitsi` سلف‌هاست | افزودن `HAMYAR_JITSI_*`، توکن `HS256` و `healthCheck` |
 | شمارش‌ها و بخش‌های تفصیلی قدیمی | این نسخه بخش‌های هدف/شکاف را به همهٔ اسناد افزوده؛ جدول‌های تفصیلی تاریخی به‌عنوان مرجع نسخهٔ قبل باقی مانده‌اند |
 
@@ -84,15 +84,15 @@
 | دسترسی به داده | Spring Data JPA / Hibernate | `pom.xml` |
 | دیتابیس (اجرا) | PostgreSQL 16 (btree_gist، محدودیت‌های exclusion، تریگرهای plpgsql) | `db/migration/V1__baseline_schema.sql` |
 | دیتابیس (تست) | H2 در حافظه؛ اسکیما از روی موجودیت‌ها | `src/test/resources/application.properties` |
-| مهاجرت‌ها | Flyway، ۴۳ مهاجرت ردیابی‌شده در `main` (`V1`–`V42` و `V44`)؛ درخت کاری ۴۴ فایل با `V43` ردیابی‌نشده | `src/main/resources/db/migration/` |
+| مهاجرت‌ها | Flyway، ۴۳ مهاجرت ردیابی‌شده در `main` (`V1`–`V42` و `V44`)؛ درخت کاری ۴۵ فایل با `V43` و `V45` ردیابی‌نشده. `V45` فقط لینک جایگزین مشترک است، commit نشده و روی پایگاه‌دادهٔ عملیاتی/تولید اعمال نشده؛ اجرای آن در محیط جداگانهٔ موقت PostgreSQL 16 در `Stage 2.2.1` شواهد تاریخی است | `src/main/resources/db/migration/` |
 | کش / ذخیره‌گاه موقت | Redis (OTP، توکن‌های ثبت‌نام، رجیستری توکن دسترسی) | `spring-boot-starter-data-redis`، `auth/otp/OtpService.java` |
 | احراز هویت | JWT دست‌ساز HS256 + توکن تمدید هش‌شده + کوکی‌های HttpOnly | `auth/service/JwtAccessTokenIssuer.java` |
 | نقش‌ها | `PATIENT`، `DOCTOR`، `ADMIN` (بدون `ELDERLY`) | `user/domain/RoleName.java` |
 | ایمیل | Spring Mail + JavaMailSender روی SMTP (پیش‌فرض Gmail)؛ خارج از prod آداپتور لاگ | `notification/email/` |
 | مستندات API | springdoc-openapi 3.2.1، مسیرهای `/v3/api-docs` و `/swagger-ui/index.html` | `pom.xml`، `common/config/OpenApiConfig.java` |
-| کنترلرها | ۲۸ کنترلر REST (شمارش فعلی؛ جدول تفصیلی فصل ۵ نسخهٔ قبل را نشان می‌دهد) | `*/api/*Controller.java` |
+| کنترلرها | خط پایهٔ `main`: ۲۸ کنترلر REST؛ درخت کاری: ۲۹ کنترلر REST شامل `FallbackLinkController` ردیابی‌نشده (شمارش فعلی؛ جدول تفصیلی فصل ۵ نسخهٔ قبل را نشان می‌دهد) | `*/api/*Controller.java` |
 | موجودیت‌ها | ۴۴ کلاس `@Entity` (شمارش فعلی؛ `EntityModelTest` در نسخهٔ قبل ۲۴ مورد را assert می‌کرد) | `EntityModelTest` |
-| تست‌ها | ۱۳۴ فایل `*Test*.java` شامل ۱۵ فایل تست ماژول `video` (شمارش فعلی فایل‌ها؛ جدول تفصیلی فصل ۱۴ نسخهٔ قبل را نشان می‌دهد) | `src/test/java/**` |
+| تست‌ها | خط پایهٔ ردیابی‌شده: ۱۳۴ فایل `*Test*.java` شامل ۱۵ فایل تست ماژول `video`؛ درخت کاری: ۱۴۱ فایل تست شامل ۱۷ فایل تست ماژول `video` و ۷ فایل تست Phase 2 برای لینک جایگزین (فایل‌های ردیابی‌نشده) | `src/test/java/**` |
 | زمان‌بندی | یک job با `@Scheduled` (ارسال یادآوری‌ها، پیش‌فرض ۶۰ ثانیه) | `common/config/SchedulingConfig.java`، `reminder/service/ReminderDispatchScheduler.java` |
 | پیام‌رسانی / WebSocket | ندارد | `pom.xml` |
 
@@ -127,7 +127,7 @@
 - وضعیت همگام‌سازی در بازبینی نسخهٔ قبل (تاریخچه): بیلد و کل مجموعهٔ تست (۲۱۷ تست) سبز بود و شمارش‌های آن
   مستندات (۱۷ کنترلر، ۸۹ هندلر، ۲۴ موجودیت، ۲۳ ریپازیتوری، ۹ mapper، ۸۷ DTO، ۱۵ هندلر استثنا،
   شمارش مهاجرت‌های آن زمان، ۳۳ کلاس تست و ۲۱۷ تست) با سورس همان زمان مطابقت داده شده بود.
-- **به‌روزرسانی این بازبینی:** شمارش‌های بخش بالا متعلق به نسخهٔ قبل بود؛ اکنون مخزن ۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده در `main` (و `V43` ردیابی‌نشده در درخت کاری) و ۱۳۴ فایل تست دارد و سند [17-video-provider-architecture.md](17-video-provider-architecture.md) اضافه شده است.
+- **به‌روزرسانی این بازبینی:** شمارش‌های بخش بالا متعلق به نسخهٔ قبل بود؛ اکنون مخزن ۲۸ کنترلر و ۴۴ موجودیت در خط پایهٔ ردیابی‌شده، ۴۳ مهاجرت ردیابی‌شده در `main` (و `V43` و `V45` ردیابی‌نشده در درخت کاری؛ درخت کاری ۲۹ کنترلر و ۴۵ فایل مهاجرت) و ۱۳۴ فایل تست ردیابی‌شده دارد. Phase 2 جریان دستی لینک جایگزین مشترک Google Meet را به مستندات افزوده است و سند [17-video-provider-architecture.md](17-video-provider-architecture.md) نیز موجود است.
 
 ---
 
@@ -136,3 +136,4 @@
 - بخش‌های راهنما، الف (وضعیت فعلی مستندات و ویدیو)، ب (هدف چند‌ارائه‌دهنده) و ج (شکاف) اضافه شد.
 - سند ۱۷ به نقشهٔ راهنما اضافه شد و شمارش‌های کهنهٔ کنترلر/موجودیت/مهاجرت/تست اصلاح شدند.
 - وجود فایل PRD در `backend/docs/PRD.md` (اکنون در Git ردیابی می‌شود) و مبنای الزامات هدف صریحاً ثبت شد.
+- **به‌روزرسانی Phase 2:** جریان دستی لینک جایگزین مشترک Google Meet، کلاس‌های آن و وضعیت دقیق `V45` ثبت شد؛ `V46` فقط پیشنهاد آیندهٔ فرادادهٔ ارائه‌دهنده است و ساخته نشده است.

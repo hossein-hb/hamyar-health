@@ -10,13 +10,14 @@
 | پکیج | محتوا |
 |---|---|
 | `video/api` | `JaasWebhookController` (`POST /webhooks/jaas`) |
-| `video/config` | `JaasConfig`، `JaasProperties` (پیشوند `hamyar.jaas`) |
+| `video/config` | `JaasConfig`، `JaasProperties` (پیشوند `hamyar.jaas`)؛ `FallbackLinkConfig`، `FallbackLinkProperties` (پیشوند `hamyar.fallback-link`) |
 | `video/domain` | `JaasWebhookEvent`، `JaasWebhookEventStatus` (`PENDING`، `PROCESSING`، `PROCESSED`، `FAILED`، `IGNORED`)، `JaasParticipantConnection` |
 | `video/repository` | `JaasWebhookEventRepository`، `JaasParticipantConnectionRepository` |
-| `video/service` | `JaasTokenIssuer`، `JaasRoomService`، `JaasSignatureVerifier`، `JaasRoomBindingResolver`/`JaasRoomBindingHandler`، `JaasParticipantConnectionService`/`Handler`، `JaasParticipantIdentityResolver`، `JaasWebhookIntakeService`/`EventWriter`/`ClaimService`/`EventProcessor`/`ProcessingScheduler`/`ProcessingStateService`، `JaasAttendanceService`، `JaasConnectionDurationService` و کلاس‌های دادهٔ آن‌ها |
+| `video/service` | `JaasTokenIssuer`، `JaasRoomService`، `JaasSignatureVerifier`، `JaasRoomBindingResolver`/`JaasRoomBindingHandler`، `JaasParticipantConnectionService`/`Handler`، `JaasParticipantIdentityResolver`، `JaasWebhookIntakeService`/`EventWriter`/`ClaimService`/`EventProcessor`/`ProcessingScheduler`/`ProcessingStateService`، `JaasAttendanceService`، `JaasConnectionDurationService` و کلاس‌های دادهٔ آن‌ها؛ `FallbackLinkService`، `GoogleMeetUrlValidator` |
 
 - `appointment/service/SessionService` و `doctor/service/MeetingUrlGenerator` به کلاس‌های `JaaS` مستقیماً وابسته‌اند. `appointment/api/SessionController` نیز `GET /appointments/{id}/attendance-report` را ارائه می‌دهد که در جدول قدیمی این فصل نیامده است.
-- **در کد فعلی وجود ندارد:** پورت مشترک ارائه‌دهنده، `enum`های `Provider`/`ProviderStatus`، سرویس انتخاب، لینک جایگزین مشترک و هر کلاس مربوط به `Jitsi` سلف‌هاست در بک‌اند.
+- Phase 2 در `appointment/api` کلاس `FallbackLinkController` و DTOهای `FallbackLinkRequest`/`FallbackLinkResponse` را برای `GET`/`PUT /appointments/{id}/session/fallback-link` اضافه کرده است. این کنترلر به `video/service/FallbackLinkService` وابسته است و `FallbackLinkService` از `appointment/repository` و دامنهٔ `appointment` استفاده می‌کند؛ جریان دستی Google Meet از `JaaS` مستقل است، اتصال Google API ندارد و آداپتور ارائه‌دهنده یا انتخاب خودکار نیست.
+- **در کد فعلی وجود ندارد:** پورت مشترک ارائه‌دهنده، `enum`های `Provider`/`ProviderStatus`، سرویس انتخاب/سلامت، `failover` و هر کلاس مربوط به `Jitsi` سلف‌هاست در بک‌اند. آداپتور `FALLBACK_LINK` و ماژول مستقل آن نیز وجود ندارد؛ فقط جریان دستی لینک جایگزین مشترک در `video`/`appointment` پیاده‌سازی شده است.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -29,9 +30,9 @@
 
 | شکاف | اقدام |
 |---|---|
-| ماژول `video` فقط `JaaS`-محور است | افزودن پورت و آداپتورهای ارائه‌دهنده |
+| ماژول `video` هنوز پورت/آداپتور ارائه‌دهنده ندارد و کلاس‌های آن `JaaS`-محورند (به‌علاوهٔ جریان دستی لینک جایگزین) | افزودن پورت و آداپتورهای ارائه‌دهنده؛ آداپتور آیندهٔ `FALLBACK_LINK` جدا از جریان دستی Phase 2 |
 | نبود `ProviderSelectionService` | سرویس انتخاب متمرکز با قفل و ثبت تصمیم |
-| نبود `enum`های داده | تعریف `Provider` و `ProviderStatus` و افزودن فیلدهای `VirtualSession` |
+| نبود `enum`های داده و فیلدهای فرادادهٔ ارائه‌دهنده | تعریف `Provider` و `ProviderStatus` و افزودن فیلدهای `VirtualSession` در مهاجرت پیشنهادی آیندهٔ `V46` (ساخته‌نشده) |
 | جدول‌ها/ماژول‌های قدیمی ناقص | ماژول‌های `assistant`، `payment`، `wallet`، `ticket` و `video` از این پس باید در نقشهٔ ماژول‌ها دیده شوند |
 
 ---
@@ -158,8 +159,8 @@
 
 | پکیج | محتوا |
 |---|---|
-| `appointment/api` | `AppointmentController`، `SessionController`، `BookingProposalController`، `ReviewController`، `SharedSummaryController` |
-| `appointment/api/dto` | ۲۶ DTO: پیش‌نمایش/رزرو/فهرست/جزئیات/جابه‌جایی/لغو، `SessionInfoResponse`، `SessionLinkRequest`، `BookingProposalResponse`، `UpdateBookingProposalRequest`، `ConfirmBookingProposalRequest`، `VoiceBookingRequest`، `VoiceBookingResponse`، `CreateReviewRequest`، `ReviewResponse`، `SharedSummaryResponse`، `ShareSummaryRequest`، `AttendanceResponse`، `AttendanceMethod`، `SlotTimeResponse`، `PersonRefResponse`، `PatientSummaryResponse`، … |
+| `appointment/api` | `AppointmentController`، `SessionController`، `FallbackLinkController`، `BookingProposalController`، `ReviewController`، `SharedSummaryController` |
+| `appointment/api/dto` | ۳۴ DTO در درخت کاری (۳۲ DTO در خط پایهٔ ردیابی‌شده و دو DTO ردیابی‌نشدهٔ `FallbackLinkRequest`/`FallbackLinkResponse`): پیش‌نمایش/رزرو/فهرست/جزئیات/جابه‌جایی/لغو، `SessionInfoResponse`، `SessionLinkRequest`، `FallbackLinkRequest`، `FallbackLinkResponse`، `BookingProposalResponse`، `UpdateBookingProposalRequest`، `ConfirmBookingProposalRequest`، `VoiceBookingRequest`، `VoiceBookingResponse`، `CreateReviewRequest`، `ReviewResponse`، `SharedSummaryResponse`، `ShareSummaryRequest`، `AttendanceResponse`، `AttendanceMethod`، `SlotTimeResponse`، `PersonRefResponse`، `PatientSummaryResponse`، … |
 | `appointment/domain` | `Appointment`، `AppointmentStatus`، `ConsultationType`، `BookingProposal`، `BookingProposalStatus`، `DoctorReview`، `VirtualSession`، `VirtualSessionStatus`، `MedicalDocument`، `DocumentAccessLog`، `DocumentAccessAction`، `Prescription`، `PrescriptionItem`، `PrescriptionStatus` |
 | `appointment/repository` | `AppointmentRepository`، `BookingProposalRepository`، `DoctorReviewRepository`، `VirtualSessionRepository`، `MedicalDocumentRepository`، `DocumentAccessLogRepository`، `PrescriptionRepository`، `PrescriptionItemRepository` |
 | `appointment/service` | `AppointmentService`، `SessionService`، `BookingProposalService`، `VoiceIntentParser`، `ReviewService`، `SharedSummaryService` |
@@ -171,13 +172,13 @@
 **APIها:** `POST /appointments/preview`، `POST /appointments`، `GET /appointments`،
 `GET /appointments/{id}`، `PATCH /appointments/{id}/reschedule|cancel|complete`،
 `PUT /appointments/{id}/share-summary`، `GET /appointments/{id}/session`،
-`PUT /appointments/{id}/session/link`، شش مسیر `/voice-assistant/appointments…`،
+`PUT /appointments/{id}/session/link`، `GET`/`PUT /appointments/{id}/session/fallback-link`، شش مسیر `/voice-assistant/appointments…`،
 `POST /appointments/{id}/review`، `GET /doctors/{id}/reviews`، `DELETE /reviews/{id}`،
 `GET /doctors/me/appointments/{id}/patient-summary`.
 
 **وابسته به:** `doctor` (اسلات‌ها، پزشکان، تخصص‌ها، `SlotTypes`، `MeetingUrlGenerator`)، `reminder`
 (`ReminderService`)، `notification` (`NotificationService`)، `assessment` (`AiAssessmentRepository`،
-`AiAssessment`)، `user` (بیماران)، `audit`، `common`.
+`AiAssessment`)، `user` (بیماران)، `video` (`FallbackLinkService` در `FallbackLinkController`)، `audit`، `common`.
 
 **جزئیات پیاده‌سازی قابل توجه:** یادآوری نوبت *همیشه* مشتق می‌شود (`startAt - patientLeadTime`) و هرگز
 توسط کلاینت فرستاده نمی‌شود؛ به همین دلیل `BookAppointmentRequest` فهرست offset ندارد و
@@ -419,3 +420,4 @@ constructor-injection وجود ندارد (در غیر این صورت برنا�
 - بخش‌های راهنما، الف (ماژول `video` و محتویات واقعی آن و ماژول‌های افزوده‌شده)، ب (پورت/آداپتور و `ProviderSelectionService`) و ج (شکاف) اضافه شد.
 - جدول ماژول `video` با کلاس‌های واقعی `JaaS` تکمیل شد و وابستگی `doctor → video` ثبت شد.
 - چرخهٔ ماژولی `appointment ↔ video` در نمودار/توضیح اضافه شد.
+- **به‌روزرسانی Phase 2:** `FallbackLinkController`، DTOها و مسیرهای `GET`/`PUT /appointments/{id}/session/fallback-link`، کلاس‌های `video` برای لینک جایگزین و وابستگی `appointment → video`/`video → appointment` ثبت شد؛ تصریح شد که این جریان دستی آداپتور یا انتخاب خودکار نیست و `V46` ساخته نشده است.

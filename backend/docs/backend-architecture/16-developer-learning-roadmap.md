@@ -4,16 +4,16 @@
 
 ## الف) وضعیت فعلی (As-Is)
 
-- مسیر ده‌مرحله‌ای موجود عمدتاً بر ماژول‌های قدیمی متمرکز است و ماژول `video` (`JaaS` فعلی)، تست‌های `video/`، ماژول‌های `payment`/`wallet`/`ticket`/`assistant` و مهاجرت‌های `V14`…`V42` و `V44` (به‌علاوهٔ فایل ردیابی‌نشدهٔ `V43`) را پوشش نمی‌دهد.
-- شمارش‌های بخش ۲ قدیمی است: خط پایهٔ `main` ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده (`V1`–`V42` و `V44`)، ۲۸ کنترلر و ۱۳۴ فایل تست دارد؛ درخت کاری ۴۴ فایل مهاجرت دارد چون `V43` ردیابی‌نشده است. تست‌های ماژول `video` (۱۵ فایل) و PostgreSQL/Testcontainers اکنون وجود دارند.
-- **در کد فعلی وجود ندارد:** پورت `VideoProvider`، `ProviderSelectionService`، `ProviderStatus`/`failover` و آداپتور `Jitsi` سلف‌هاست تا در مسیر یادگیری تمرین شوند.
+- مسیر ده‌مرحله‌ای موجود عمدتاً بر ماژول‌های قدیمی متمرکز است و ماژول `video` (`JaaS` و جریان دستی لینک جایگزین)، تست‌های `video/` و لینک جایگزین، ماژول‌های `payment`/`wallet`/`ticket`/`assistant` و مهاجرت‌های `V14`…`V42` و `V44` (به‌علاوهٔ فایل‌های ردیابی‌نشدهٔ `V43` و `V45`) را کامل پوشش نمی‌دهد.
+- شمارش‌های بخش ۲ قدیمی است: خط پایهٔ `main` ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده (`V1`–`V42` و `V44`)، ۲۸ کنترلر و ۱۳۴ فایل تست دارد؛ درخت کاری ۴۵ فایل مهاجرت (به‌دلیل `V43` و `V45` ردیابی‌نشده)، ۲۹ کنترلر، ۱۴۱ فایل تست، ۱۷ فایل تست ماژول `video` و ۷ فایل تست Phase 2 برای لینک جایگزین دارد. `V45` فقط مهاجرت لینک جایگزین مشترک است، commit نشده و روی پایگاه‌دادهٔ عملیاتی/تولید اعمال نشده؛ اجرای آن در محیط جداگانهٔ موقت PostgreSQL 16 در `Stage 2.2.1` شواهد تاریخی است.
+- **در کد فعلی وجود ندارد:** پورت `VideoProvider`، `ProviderSelectionService`، `ProviderStatus`/`failover`، آداپتور `Jitsi` سلف‌هاست و آداپتور آیندهٔ `FALLBACK_LINK` تا در مسیر یادگیری تمرین شوند. جریان دستی لینک جایگزین مشترک Phase 2 پیاده‌سازی شده است اما آداپتور ارائه‌دهنده یا انتخاب خودکار نیست.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
 - **مرحلهٔ ۱۱ پیشنهادی — معماری ویدیوی چند‌ارائه‌دهنده:**
-  - بخوانید: [17-video-provider-architecture.md](17-video-provider-architecture.md)، `appointment/service/SessionService.java`، `video/service/JaasTokenIssuer.java`، `video/service/JaasRoomService.java`، `video/service/JaasSignatureVerifier.java`، `video/api/JaasWebhookController.java`، `infra/jitsi/docker-compose.yaml` و `infra/jitsi/README.md`.
-  - یاد بگیرید: تفاوت `RS256` (JaaS) با `HS256` (Jitsi سلف‌هاست)، ترتیب `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK`، هم‌زمانی‌امن/idempotent بودن انتخاب، این‌که `failover` جریان رسانهٔ زنده را جابه‌جا نمی‌کند و بازیابی ارائه‌دهندهٔ جنسهٔ فعال را خودکار تغییر نمی‌دهد.
-  - تمرین: یک تست واحد برای `ProviderSelectionService` بنویسید که هر سطر جدول `failover` سند ۱۷ را پوشش دهد و تضمین کند فرانت‌اند هیچ نقشی در انتخاب ندارد.
+  - بخوانید: [17-video-provider-architecture.md](17-video-provider-architecture.md)، `appointment/service/SessionService.java`، `video/service/JaasTokenIssuer.java`، `video/service/JaasRoomService.java`، `video/service/JaasSignatureVerifier.java`، `video/api/JaasWebhookController.java`، `appointment/api/FallbackLinkController.java`، `video/service/FallbackLinkService.java`، `video/service/GoogleMeetUrlValidator.java`، `video/config/FallbackLinkProperties.java`، `infra/jitsi/docker-compose.yaml` و `infra/jitsi/README.md`.
+  - یاد بگیرید: تفاوت `RS256` (JaaS) با `HS256` (Jitsi سلف‌هاست)؛ جریان دستی لینک جایگزین مشترک Google Meet در Phase 2 (ثبت توسط پزشک، قفل نوبت سپس نشست، first-write-wins، انقضا و کنترل مجوز) که آداپتور/انتخاب خودکار نیست؛ ترتیب آیندهٔ `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK`؛ هم‌زمانی‌امن/idempotent بودن انتخاب؛ این‌که `failover` جریان رسانهٔ زنده را جابه‌جا نمی‌کند و بازیابی ارائه‌دهندهٔ بالاتر جلسهٔ فعال را خودکار تغییر نمی‌دهد.
+  - تمرین (کار انجام‌شدهٔ Phase 2): تست‌های `FallbackLinkServiceTest`، `FallbackLinkControllerTest`، `VirtualSessionFallbackLinkPersistenceTest` و `VirtualSessionFallbackLinkPostgresIntegrationTest` را بخوانید. تمرین آینده (Phase 3/4): یک تست واحد برای `ProviderSelectionService` بنویسید که هر سطر جدول `failover` سند ۱۷ را پوشش دهد و تضمین کند فرانت‌اند هیچ نقشی در انتخاب ندارد.
 - مسیر مطالعهٔ پیشنهادی: مراحل ۱ تا ۱۰ همین سند، سپس سند ۱۷ و کد `video/`.
 
 ## ج) شکاف و اقدامات لازم (Gap)
@@ -22,7 +22,7 @@
 |---|---|
 | مسیر یادگیری فاقد ویدیو/ماژول‌های جدید است | افزودن مرحلهٔ ۱۱ و ارجاع به سند ۱۷ |
 | شمارش‌ها و مهاجرت‌های قدیمی | به‌روزرسانی مرحله ۲ با ۴۳ مهاجرت ردیابی‌شدهٔ `V1`–`V42` و `V44` (و ملاحظهٔ `V43` ردیابی‌نشده) و ماژول‌های فعلی |
-| نبود تمرین برای قابلیت‌های هدف | افزودن تمرین‌های انتخاب/سلامت/لینک جایگزین |
+| نبود تمرین برای قابلیت‌های هدف آینده | افزودن تمرین‌های انتخاب/سلامت/آداپتور آینده در Phase 3/4؛ تمرین‌های جریان دستی لینک جایگزین Phase 2 در مرحلهٔ ۱۱ آمده است |
 
 ---
 
@@ -47,8 +47,8 @@
 
 **متدی که باید دنبال کنید:** `HamyarApplication.main`.
 
-**یاد بگیرید:** یازده پکیج هم‌سطح — ده ماژول کسب‌وکار (`auth`، `user`، `doctor`، `appointment`،
-`reminder`، `notification`، `assessment`، `admin`، `location`، `audit`) به‌همراه ماژول مشترک `common` —،
+**یاد بگیرید:** پکیج‌های هم‌سطح فعلی — ماژول‌های کسب‌وکار قدیمی (`auth`، `user`، `doctor`، `appointment`،
+`reminder`، `notification`، `assessment`، `admin`، `location`، `audit`) به‌همراه ماژول‌های افزوده‌شدهٔ `video`، `assistant`، `payment`، `wallet` و `ticket` و ماژول مشترک `common` —،
 چیدمان `api` (کنترلر + `api/dto`)، `domain`، `repository`، `service` و `mapper` درون هر یک، و این واقعیت
 که درخت پکیج **همان** مرز ماژول است.
 
@@ -62,8 +62,8 @@
 
 **فایل‌ها**
 
-- `src/main/resources/db/migration/` (۴۳ مهاجرت ردیابی‌شده: `V1__baseline_schema.sql` تا `V42` و `V44`؛ `V43` ردیابی‌نشده)
-- `*/domain/*.java` (۲۴ موجودیت)، `*/domain/*Status.java`، `RoleName`، `SessionTypeCode`،
+- `src/main/resources/db/migration/` (۴۳ مهاجرت ردیابی‌شده: `V1__baseline_schema.sql` تا `V42` و `V44`؛ `V43` و `V45` ردیابی‌نشده؛ `V45` فقط لینک جایگزین مشترک است)
+- `*/domain/*.java` (۴۴ کلاس `@Entity`)، `*/domain/*Status.java`، `RoleName`، `SessionTypeCode`،
   `NotificationType`
 - `src/test/java/ir/ArkByte/hamyar/EntityModelTest.java`
 - [07-database-architecture.md](07-database-architecture.md)
@@ -317,3 +317,4 @@ Flyway را اجرا نمی‌کنند؛ و وضعیت فعلی `ddl-auto=update
 
 - بخش‌های راهنما، الف (نبود پوشش ویدیو/ماژول‌های جدید در مسیر و شمارش‌های کهنه)، ب (مرحلهٔ ۱۱ پیشنهادی برای معماری چند‌ارائه‌دهنده) و ج (شکاف) اضافه شد.
 - ارجاع به سند ۱۷ و کد `video/` به مسیر یادگیری افزوده شد.
+- **به‌روزرسانی Phase 2:** کلاس‌ها و مسیرهای جریان دستی لینک جایگزین مشترک، وضعیت دقیق `V45` و فایل‌های تست آن به مرحلهٔ ۱۱ افزوده شد؛ کار انجام‌شدهٔ Phase 2 از تمرین‌های آیندهٔ Phase 3/4 تفکیک شد.

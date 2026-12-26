@@ -4,12 +4,12 @@
 
 ## الف) وضعیت فعلی (As-Is)
 
-- خط پایهٔ `main` **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`) و **۴۴ کلاس `@Entity`** دارد؛ درخت کاری **۴۴ فایل مهاجرت** دارد چون `V43__jaas_doctor_call_start.sql` ردیابی‌نشده و خارج از Phase 1 است. جدول تفصیلی بخش ۷.۷ فقط تا `V13` را پوشش می‌دهد و باید با مهاجرت‌های بعدی (از جمله ویدیو) کامل شود.
+- خط پایهٔ `main` **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`) و **۴۴ کلاس `@Entity`** دارد؛ درخت کاری **۴۵ فایل مهاجرت** دارد چون `V43__jaas_doctor_call_start.sql` و `V45__virtual_session_fallback_link.sql` ردیابی‌نشده‌اند. جدول تفصیلی بخش ۷.۷ فقط تا `V13` را پوشش می‌دهد و باید با مهاجرت‌های بعدی (از جمله ویدیو) کامل شود.
 - جدول‌های ویدیویی فعلی:
 
 | جدول | موجودیت | ستون‌های کلیدی |
 |---|---|---|
-| `virtual_sessions` | `VirtualSession` | `id`، `appointment_id` (یکتا، `ON DELETE RESTRICT`)، `started_at`، `ended_at`، `recording_url` (همیشه `NULL`)، `status` (`SCHEDULED`/`IN_PROGRESS`/`COMPLETED`/`CANCELLED`)، `created_at`، `updated_at`. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست و در این خط پایه اعمال نشده است |
+| `virtual_sessions` | `VirtualSession` | `id`، `appointment_id` (یکتا، `ON DELETE RESTRICT`)، `started_at`، `ended_at`، `recording_url` (همیشه `NULL`)، `status` (`SCHEDULED`/`IN_PROGRESS`/`COMPLETED`/`CANCELLED`)، `created_at`، `updated_at`؛ در درخت کاری دو ستون nullable لینک جایگزین مشترک `fallback_link_url VARCHAR(500)` و `fallback_link_expires_at TIMESTAMPTZ` با محدودیت‌های `CHECK` جفت‌بودن NULL (`ck_vsessions_fallback_link_pair`) و شکل نشانی (`ck_vsessions_fallback_link_url`). `V45` فقط این ستون‌ها و محدودیت‌ها را اضافه می‌کند و هیچ فرادادهٔ ارائه‌دهنده‌ای ندارد. `V45` در Git ردیابی‌نشده، commit‌نشده و روی پایگاه‌دادهٔ عملیاتی/تولید اعمال‌نشده است؛ اجرای آن در محیط جداگانهٔ موقت PostgreSQL 16 در `Stage 2.2.1` شواهد تاریخی است. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست و در این خط پایه اعمال نشده است |
 | `availability_slots` | `AvailabilitySlot` | `meeting_url` محل نگهداری آدرس اتاق (`/` `hamyar-<32hex>` زیر دامنهٔ `JaaS`) است |
 | `jaas_webhook_events` | `JaasWebhookEvent` | `V19`/`V20`/`V21`: `idempotency_key` یکتا، `event_type`، `event_ts`، `fqn`، `room_name`، `raw_body` `JSONB`، `status` (`PENDING`/`PROCESSING`/`PROCESSED`/`FAILED`/`IGNORED`)، `attempts`، `claim_token`، `claimed_at`، `next_attempt_at`، `error_code`، `virtual_session_id` |
 | `jaas_participant_connections` | `JaasParticipantConnection` | `V22`/`V23`: `virtual_session_id` (FK `CASCADE`)، `jaas_session_id`، `participant_id`، `participant_jid`، `joined_at`/`left_at`، `disconnect_reason`، `participant_user_id`، `participant_role` |
@@ -27,11 +27,12 @@
 | `started_at` | `virtual_sessions.started_at` | **وجود دارد** |
 | `ended_at` | `virtual_sessions.ended_at` | **وجود دارد** |
 
+- لینک جایگزین مشترک Phase 2 فقط دو ستون nullable `fallback_link_url` و `fallback_link_expires_at` را روی `virtual_sessions` دارد؛ ستون‌های `provider`، `room_name`، `meeting_url` (روی خود جلسه)، `provider_status`، `fallback_reason` و `failover_count` همچنان وجود ندارند.
 - `enum`های پیشنهادی PRD در کد فعلی وجود ندارند: `Provider` (`SELF_HOSTED_JITSI`، `JAAS`، `FALLBACK_LINK`) و `ProviderStatus` (`AVAILABLE`، `DEGRADED`، `UNAVAILABLE`، `UNKNOWN`). تنها `enum` ویدیویی فعلی `VirtualSessionStatus` است.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
-- **یک مهاجرت جدید Flyway لازم است** (پیشنهاد نام `V45__multi_provider_video.sql`): افزودن ستون‌های `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` به `virtual_sessions` با محدودیت‌های `CHECK` برای دو `enum` و پیش‌فرض `failover_count = 0`. مهاجرت باید روی ردیف‌های موجود بدون خطا اجرا شود (پیشنهاد: مقدار `provider` قدیمی‌ها `JAAS` یا `NULL` و `provider_status` پیش‌فرض `UNKNOWN`).
+- **یک مهاجرت جدید Flyway لازم است** (پیشنهاد نام `V46__multi_provider_video.sql`؛ این مهاجرت پیشنهادی است و ساخته یا اجرا نشده است): افزودن ستون‌های `provider`، `room_name`، `meeting_url`، `provider_status`، `fallback_reason` و `failover_count` به `virtual_sessions` با محدودیت‌های `CHECK` برای دو `enum` و پیش‌فرض `failover_count = 0`. مهاجرت باید روی ردیف‌های موجود بدون خطا اجرا شود (پیشنهاد: مقدار `provider` قدیمی‌ها `JAAS` یا `NULL` و `provider_status` پیش‌فرض `UNKNOWN`). `V45` اکنون به مهاجرت لینک جایگزین مشترک اختصاص دارد، بنابراین شمارهٔ بررسی‌شدهٔ بعدی برای این پیشنهاد `V46` است.
 - `Provider` با مقادیر `SELF_HOSTED_JITSI`، `JAAS`، `FALLBACK_LINK` و `ProviderStatus` با مقادیر `AVAILABLE`، `DEGRADED`، `UNAVAILABLE`، `UNKNOWN` به‌صورت `@Enumerated(EnumType.STRING)` در `VirtualSession` تعریف می‌شوند.
 - تصمیم انتخاب ارائه‌دهنده و نتیجهٔ `failover` روی `virtual_sessions` ثبت می‌شود تا درخواست‌های بعدی و وب‌هوک‌ها همان تصمیم را ببینند؛ قفل ردیف با الگوی `VirtualSessionRepository.findByIdForUpdate` انجام می‌شود.
 - جدول‌های `JaaS` فعلی برای پردازش وب‌هوک حفظ می‌شوند؛ در صورت افزودن وب‌هوک برای ارائه‌دهنده‌های دیگر، جدول/فیلد ارائه‌دهنده باید به‌صورت افزایشی و بدون شکستن مهاجرت‌های `V19`…`V23` اضافه شود.
@@ -41,7 +42,7 @@
 
 | شکاف | اقدام |
 |---|---|
-| نبود فیلدهای PRD روی `virtual_sessions` | نوشتن مهاجرت `V45` + به‌روزرسانی موجودیت و `EntityModelTest` |
+| نبود فیلدهای فرادادهٔ ارائه‌دهنده روی `virtual_sessions` | نوشتن مهاجرت پیشنهادی `V46__multi_provider_video.sql` (ساخته‌نشده) + به‌روزرسانی موجودیت و `EntityModelTest`؛ `V45` فقط لینک جایگزین مشترک است |
 | نبود `enum`های `Provider`/`ProviderStatus` | تعریف در `appointment/domain` یا `video/domain` و اعمال `CHECK` در دیتابیس |
 | نگهداری اتاق روی اسلات | افزودن `room_name`/`meeting_url` روی جلسه و همگام‌سازی مهاجرتی با `availability_slots.meeting_url` |
 | جدول تفصیلی مهاجرت‌ها تا `V13` | تکمیل مستندات مهاجرت‌های بعدی (از `V14` تا `V42` و `V44`؛ `V43` ردیابی‌نشده است؛ و سپس `V45`) |
@@ -184,6 +185,8 @@ erDiagram
 | `uq_reviews_appt_patient_doctor` | `doctor_reviews` | یک نظر برای هر نوبت |
 | `ck_reviews_approval` | `doctor_reviews` | `is_approved` ⇔ `approved_by` مقدار دارد |
 | `ck_vsessions_times` | `virtual_sessions` | وضعیت و مهرهای زمانی باید هم‌خوان باشند |
+| `ck_vsessions_fallback_link_pair` | `virtual_sessions` | `fallback_link_url` و `fallback_link_expires_at` یا هر دو NULL یا هر دو مقدار دارند (فقط در `V45` ردیابی‌نشده) |
+| `ck_vsessions_fallback_link_url` | `virtual_sessions` | نشانی ذخیره‌شده باید با `https://` شروع شود و فضای خالی نداشته باشد؛ اعتبارسنجی دقیق میزبان در `GoogleMeetUrlValidator` است (فقط در `V45` ردیابی‌نشده) |
 | `ck_audit_payload` | `audit_logs` | شکل payload برای INSERT/UPDATE/DELETE |
 
 ایندکس‌هایی که باید بشناسید: `ix_slots_doctor_start`، `ix_appt_patient_start`، `ix_appt_doctor_start`،
@@ -263,6 +266,7 @@ assert می‌کند دقیقاً ۲۴ مورد وجود دارد و نام‌ه
 
 ## تغییرات نسبت به نسخه قبلی
 
-- بخش‌های راهنما، الف (جدول‌های ویدیویی فعلی و مقایسهٔ `VirtualSession` با فیلدهای PRD)، ب (مهاجرت پیشنهادی `V45` و `enum`ها) و ج (شکاف) اضافه شد.
+- بخش‌های راهنما، الف (جدول‌های ویدیویی فعلی و مقایسهٔ `VirtualSession` با فیلدهای PRD)، ب (مهاجرت پیشنهادی فرادادهٔ ارائه‌دهنده و `enum`ها) و ج (شکاف) اضافه شد. این مهاجرت پیشنهادی اکنون `V46__multi_provider_video.sql` نام دارد و ساخته نشده است؛ `V45` فقط مهاجرت لینک جایگزین مشترک است.
 - تصریح شد که `provider`، `room_name`، `meeting_url` (روی جلسه)، `provider_status`، `fallback_reason` و `failover_count` در کد فعلی وجود ندارند و `started_at`/`ended_at` وجود دارند.
 - خط پایهٔ `main` (۴۳ مهاجرت ردیابی‌شده: `V1`–`V42` و `V44`؛ ۴۴ موجودیت؛ `V43` در خط پایهٔ `main` نیست و در درخت کاری یک فایل اضافهٔ ردیابی‌نشده است) و جدول‌های `V19`…`V23` مستند شد.
+- **به‌روزرسانی Phase 2:** ستون‌های `fallback_link_url`/`fallback_link_expires_at` و محدودیت‌های `CHECK` مهاجرت `V45`، وضعیت دقیق `V45` (ردیابی‌نشده، commit‌نشده، اعمال‌نشده روی پایگاه‌دادهٔ عملیاتی/تولید، اجرای تاریخی در محیط جداگانهٔ موقت PostgreSQL 16 در `Stage 2.2.1`) و پیشنهاد آیندهٔ `V46` برای فرادادهٔ ارائه‌دهنده ثبت شد.

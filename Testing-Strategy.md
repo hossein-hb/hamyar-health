@@ -2,7 +2,7 @@
 
 > **راهنمای جهت‌دهی:** همهٔ توضیحات این سند فارسی و راست‌به‌چپ است و نام کلاس‌های تست، بسته‌ها، ابزارها، `endpoint`ها و مقادیر فنی داخل بک‌تیک قرار گرفته‌اند. جدول‌ها با سرستون فارسی نوشته شده‌اند و مقادیر فنی در ستون‌ها داخل بک‌تیک‌اند. هر ادعای مربوط به «تست موجود» از بازبینی مستقیم فایل‌های `backend/src/test/java` گرفته شده است.
 
-> **وضعیت اجرا:** در بازبینی اولیه فقط مستندات نوشته شده بود و تست‌ها **اجرا نشده بودند**. عبارت «موجود» در این سند یعنی فایل تست و متدهای آن در مخزن وجود دارند. نتایج اجرای تأییدشدهٔ Phase 1 (Stages 1–7A) و Phase 1 Final Verification در بخش ۸.۱ آمده است.
+> **وضعیت اجرا:** در بازبینی اولیه فقط مستندات نوشته شده بود و تست‌ها **اجرا نشده بودند**. عبارت «موجود» در این سند یعنی فایل تست و متدهای آن در مخزن وجود دارند. نتایج اجرای تأییدشدهٔ Phase 1 (Stages 1–7A) و Phase 1 Final Verification در بخش ۸.۱ و شواهد تاریخی Phase 2 در بخش ۹ آمده است.
 
 > **منبع سناریوها:** فایل `backend/docs/PRD.md` در مخزن موجود است. ۱۷ سناریوی بخش ۳ و معیارهای پذیرش بخش ۵ بر پایهٔ الزامات `PRD` و با [`backend/docs/backend-architecture/17-video-provider-architecture.md`](backend/docs/backend-architecture/17-video-provider-architecture.md) هم‌راستاست.
 
@@ -22,8 +22,8 @@
 | تست کامل زمینه | `@SpringBootTest` + `@AutoConfigureMockMvc` در `JaasAttendanceEndToEndAcceptanceTest` | `backend/src/test/java/ir/ArkByte/hamyar/video/` |
 | پیکربندی پیش‌فرض تست | `H2` درون‌حافظه با `ddl-auto=create-drop` و `spring.flyway.enabled=false`؛ مهاجرت‌ها فقط در تست‌های PostgreSQL اجرا می‌شوند | `backend/src/test/resources/application.properties` |
 | کلید تست `JaaS` | تولید جفت‌کلید `RSA` موقت در حافظه با `TestJaasKeys`؛ هیچ راز واقعی در مخزن نیست | `backend/src/test/java/ir/ArkByte/hamyar/support/TestJaasKeys.java` |
-| شمارش کل تست‌ها | **۱۳۴ فایل `*Test*.java`** در `backend/src/test/java` | بازبینی `glob` |
-| تست‌های ماژول `video` | **۱۵ فایل** در `backend/src/test/java/ir/ArkByte/hamyar/video/` | بخش ۱.۱ |
+| شمارش کل تست‌ها | **۱۳۴ فایل `*Test*.java`** در خط پایهٔ `main`؛ **۱۴۱ فایل** در درخت کاری جاری با ۷ فایل تست Phase 2 | بازبینی `glob` |
+| تست‌های ماژول `video` | **۱۵ فایل** در خط پایهٔ `main`؛ **۱۷ فایل** در درخت کاری جاری (شامل `GoogleMeetUrlValidatorTest` و `FallbackLinkPropertiesTest` از Phase 2) | بخش ۱.۱ و ۹ |
 | ابزار شبیه‌ساز `HTTP` | هیچ وابستگی `WireMock` یا `MockWebServer` در `backend/pom.xml` وجود ندارد | `backend/pom.xml` |
 | افزونهٔ جدا برای تست یکپارچه | `maven-failsafe-plugin` و `@Tag("integration")` وجود ندارند؛ همهٔ تست‌ها با `./mvnw test` اجرا می‌شوند | `backend/pom.xml` |
 
@@ -58,6 +58,8 @@
 | `service/AttendanceReportServiceTest` | منطق گزارش حضور در لایهٔ سرویس |
 | `controller/WebMvcTestSupport` | پایهٔ برش وب با زنجیرهٔ امنیتی واقعی |
 
+تست‌های Phase 2 لینک جایگزین مشترک (بک‌اند و فرانت‌اند) در بخش ۹ آمده‌اند.
+
 ---
 
 ## ۲. سطوح تست
@@ -83,7 +85,7 @@
 | ۱ | همهٔ ارائه‌دهنده‌ها در دسترس‌اند | واحد + یکپارچه | **جزئی** | مسیر فعلی `JaaS` در `SessionServiceTest#doctorGetsAModeratorToken` و `SessionControllerTest#doctorReceivesTheMeetingBlock` تست شده است. انتخاب `SELF_HOSTED_JITSI` به‌عنوان اولویت اول و ثبت `provider` روی `VirtualSession` باید در `ProviderSelectionServiceTest` و تست یکپارچهٔ جدید نوشته شود. |
 | ۲ | `Self-hosted Jitsi` در دسترس نیست | واحد + یکپارچه | **باید نوشته شود** | ارائه‌دهندهٔ `SELF_HOSTED_JITSI` هنوز وجود ندارد. تست واحد با آداپتور جعلی که `UNAVAILABLE` یا `DEGRADED` برمی‌گرداند و انتظار انتخاب `JAAS` با `fallback_reason=SELF_HOSTED_UNHEALTHY`؛ تست یکپارچه با `HealthCheck` کنترل‌شده. |
 | ۳ | `JaaS` در دسترس نیست | واحد + یکپارچه | **جزئی** | `JaaS` غیرفعال در `SessionServiceTest#disabledJaasReturnsPersistedSessionWithoutMeeting`، `SessionServiceTest#disabledJaasDoctorReceivesPersistedSessionWithoutMeeting`، `SessionControllerTest#disabledJaasReturnsPersistedSession` و `SessionControllerTest#disabledJaasReturnsPersistedSessionToDoctor` پوشش دارد (پاسخ `200` با دادهٔ ذخیره‌شده و `joinUrl`/`meeting` تهی). رفتار `failover` به لینک جایگزین یا `Self-hosted Jitsi` در حالت `UNAVAILABLE` باید نوشته شود. |
-| ۴ | هر دو ارائه‌دهندهٔ اصلی در دسترس نیستند | واحد + سرتاسری | **باید نوشته شود** | هیچ منطق یا تستی برای `FALLBACK_LINK` وجود ندارد. تست باید انتخاب `FALLBACK_LINK`، `fallback_reason` مناسب و یکسان بودن لینک برای پزشک و بیمار را تأیید کند. |
+| ۴ | هر دو ارائه‌دهندهٔ اصلی در دسترس نیستند | واحد + سرتاسری | **جزئی** | لینک جایگزین مشترک Phase 2 به‌صورت دستی توسط پزشک ثبت می‌شود و هر دو طرف تا انقضا آن را دریافت می‌کنند؛ تست‌های آن در بخش ۹ فهرست شده‌اند. انتخاب خودکار `FALLBACK_LINK`، `fallback_reason` و انتقال خودکار در Phase 4 هنوز وجود ندارد و تست آن باید نوشته شود. |
 | ۵ | خطای ساخت اتاق | واحد + یکپارچه | **جزئی** | خلق اتاق فعلی `JaaS` به `JaasRoomService`/`MeetingUrlGenerator` محدود است و `JaasRoomServiceTest` (پایداری، چرخش، اتاق یکتا) و `SessionServiceTest#bookingSettlesTheRoom` وجود دارند. اما بک‌اند تماس شبکه‌ای برای ساخت اتاق نمی‌زند و تست خطای ساخت اتاق برای `createRoom` هدف (هر دو ارائه‌دهندهٔ `Jitsi` و `JaaS`) و انتقال به ارائه‌دهندهٔ بعدی باید نوشته شود. |
 | ۶ | `JWT` نامعتبر | واحد + سرتاسری | **جزئی** | ساخت و امضای توکن `JaaS` در `JaasTokenIssuerTest` تست شده و رد توکن دسترسی نامعتبر در `JwtAuthenticationFilterTest` و تست‌های امنیتی وجود دارد. برای `Self-hosted Jitsi`، تست صدور `HS256` با `iss`/`aud`/`sub` مطابق `infra/jitsi/.env.example` و تست رد توکن دست‌کاری‌شده یا منقضی باید نوشته شود؛ اعتبارسنجی سمت `Jitsi` بیرون از بک‌اند است و در تست یکپارچه با پشتهٔ واقعی (اختیاری) بررسی می‌شود. |
 | ۷ | شرکت‌کنندهٔ غیرمجاز | واحد + سرطاسری | **موجود (برای `JaaS` فعلی)** | `SessionServiceTest#strangerGetsNoMeeting`، `SessionControllerTest#anonymousIsUnauthorized`، `JaasWebhookControllerTest#missingSignatureIsUnauthorized` و `JaasAttendanceEndToEndAcceptanceTest#attendanceReportAuthorization` وجود دارند. برای دادهٔ ورود ارائه‌دهنده‌های جدید و `endpoint`های `reconnect` باید همان سناریو تکرار شود. |
@@ -94,7 +96,7 @@
 | ۱۲ | خرابی ارائه‌دهنده در میانهٔ جلسهٔ فعال | واحد + سرتاسری | **باید نوشته شود** | هیچ پایش زمان اجرا یا رویداد `failover` در جلسهٔ فعال وجود ندارد. تست باید نشان دهد جلسه بدون انتقال شفاف رسانه، نیاز به خروج و ورود مجدد هر دو طرف دارد و `failover_count` افزایش می‌یابد. |
 | ۱۳ | بازیابی ارائه‌دهنده | واحد + یکپارچه | **باید نوشته شود** | پایش سلامت و بازیابی وجود ندارد. تست باید تأیید کند بازیابی `SELF_HOSTED_JITSI` **جلسهٔ فعال را به‌صورت خودکار جابه‌جا نمی‌کند** و فقط جلسهٔ بعدی یا `reconnect` صریح از آن استفاده می‌کند. |
 | ۱۴ | اتصال مجدد پس از `failover` | واحد + سرتاسری | **باید نوشته شود** | `endpoint` و منطق `reconnect` وجود ندارند. اتصال مجدد در سطح حضور فعلی تست دارد (`JaasParticipantConnectionTest#reconnectKeepsSeparateConnections`، `JaasConnectionDurationServiceTest#reconnectRowsStaySeparateConnections`، `JaasAttendanceServiceTest#reconnectInANewMeetingSessionIsGrouped`)، اما `reconnect` پس از `failover` باید تست شود. |
-| ۱۵ | لینک جایگزین منقضی‌شده | واحد + سرتاسری | **باید نوشته شود** | `FALLBACK_LINK` وجود ندارد. پنجرهٔ زمانی جلسه در `SessionServiceTest#tooEarlyIsRefused` و `#tooLateIsRefused` پوشش دارد، اما انقضای لینک مشترک و رد برگرداندن آن پس از انقضا باید تست شود. |
+| ۱۵ | لینک جایگزین منقضی‌شده | واحد + سرتاسری | **جزئی** | انقضای لینک جایگزین دستی Phase 2 و رد آن پس از انقضا در `FallbackLinkServiceTest` و تایمر انقضای `FallbackLinkSection` تست شده است؛ تست مستقیم فرانت‌اند برای پاسخ منقضی‌شدهٔ `GET` بک‌اند وجود ندارد. انقضای لینک در انتخاب خودکار ارائه‌دهنده و `failover` هنوز پیاده و تست نشده است. |
 | ۱۶ | رویدادهای وب‌هوک تکراری | واحد + یکپارچه | **موجود (برای `JaaS` فعلی)** | `JaasWebhookControllerTest#duplicateDeliveryIsOk`، `JaasWebhookIntakeServiceTest#repeatedDeliveryIsReportedAsDuplicateAndNoRow` و `#concurrentDuplicatesCreateOneRow`، `JaasParticipantConnectionTest#duplicateJoinKeepsOneRow` و `#duplicateLeaveKeepsOneRow` و بخش تکراری در `JaasAttendanceEndToEndAcceptanceTest#fullJourneyFromSignedWebhookToCompleteReport`. اگر ارائه‌دهندهٔ جدید وب‌هوک بفرستد، همان تست‌ها باید گسترش یابند. |
 | ۱۷ | رویدادهای وب‌هوک خارج از ترتیب | واحد + یکپارچه | **موجود (برای `JaaS` فعلی)** | `JaasRoomBindingHandlerTest#roomDestroyedBeforeRoomCreatedBinds`، `#participantEventBeforeRoomCreatedBinds` و `#outOfOrderTimestampsDoNotChangeTheBinding`؛ `JaasParticipantConnectionTest#leaveBeforeJoinKeepsNoJoinTime`، `#earlierJoinReconcilesTheLeaveOnlyRow` و `#joinAfterTheRecordedLeaveIsIgnored`؛ `JaasWebhookProcessingTest#dueEventsFollowTheEventTimestamp`؛ `JaasAttendanceEndToEndAcceptanceTest#deliveryOrderDoesNotChangeTheConnection`. |
 
@@ -111,7 +113,8 @@
 | احراز هویت و مجوزدهی | `AuthServiceTest`، `AuthControllerTest`، `AuthLifecycleIntegrationTest`، `JwtAccessTokenIssuerTest`، `JwtRefreshTokenIssuerTest`، `JwtAuthenticationFilterTest`، `CsrfProtectionTest`، `SecurityCorsTest` | ورود، توکن دسترسی، کوکی، `CSRF`، نقش‌ها |
 | اعلان و یادآوری | `NotificationServiceTest`، `NotificationControllerTest`، `ReminderServiceTest`، `ReminderDispatchSchedulerTest` | ساخت و خواندن اعلان، زمان‌بندی یادآوری |
 | قرارداد عمومی | `EndpointRouteCoverageTest`، `DtoRulesTest`، `DtoValidationTest`، `DtoJsonTest`، `EntityModelTest`، `HamyarApplicationTests` | وجود همهٔ `endpoint`های مستند، قواعد `DTO`، شمارش دقیق ۴۴ کلاس `@Entity` و بالا آمدن زمینه |
-| ویدیوی فعلی | همهٔ ۱۵ تست `video`، `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`، `SessionServiceTest`، `AttendanceReportServiceTest` | قرارداد فعلی `JaaS`: توکن، امضای وب‌هوک، اتاق، گزارش حضور و کدهای خطا |
+| ویدیوی فعلی | همهٔ تست‌های `video` (۱۵ فایل خط پایه، ۱۷ فایل درخت کاری)، `SessionControllerTest`، `JaasWebhookControllerTest`، `AttendanceReportControllerTest`، `SessionServiceTest`، `AttendanceReportServiceTest` | قرارداد فعلی `JaaS`: توکن، امضای وب‌هوک، اتاق، گزارش حضور و کدهای خطا |
+| لینک جایگزین مشترک Phase 2 | `FallbackLinkServiceTest`، `FallbackLinkControllerTest`، `GoogleMeetUrlValidatorTest`، `FallbackLinkPropertiesTest`، `VirtualSessionFallbackLink*Test`، `FallbackLinkSection.test.tsx` و تست‌های fallback در `AppointmentDetailPage.test.tsx` و `appointmentService.test.ts` | قرارداد `GET`/`PUT` لینک جایگزین، اعتبارسنجی، انقضا، قفل، `idempotent` بودن و استقلال از `JaaS` (بخش ۹) |
 
 قواعد رگرسیون برای فازهای بعدی:
 
@@ -131,7 +134,7 @@
 | فاز | معیارهای پذیرش |
 |---|---|
 | **فاز ۱ — تکمیل `JaaS`** | ۱) توکن `JaaS` با `RS256` و claimهای فعلی صادر شود و فقط پزشک `moderator="true"` بگیرد. ۲) `GET /appointments/{id}/session` فقط برای پزشک و بیمار همان نوبت و داخل پنجرهٔ زمانی مجاز باشد؛ با `JaaS` غیرفعال پاسخ `200` اطلاعات ذخیره‌شدهٔ جلسه را با `joinUrl=null` و `meeting=null` برگرداند و ارتقای `SCHEDULED` به `IN_PROGRESS` مستقل از `JaaS` انجام شود؛ با `JaaS` فعال پزشک و بیمار همان اتاق را با توکن و انقضای معتبر دریافت کنند و فیلد عمومی `meeting.room` حفظ شود. ۳) `PUT /appointments/{id}/session/link` مجوز، مالکیت، وضعیت نوبت و اعتبارسنجی نشانی را حفظ کند؛ با `JaaS` غیرفعال لینک را ذخیره و پاسخ را با `joinUrl=null` و `meeting=null` برگرداند؛ با `JaaS` فعال `422 BIZ-010` برگردد و ذخیره‌سازی ناخواسته رخ ندهد. ۴) وب‌هوک با امضای نامعتبر یا بدون امضا با `401 AUTH-013` رد شود، تحویل تکراری تغییری ایجاد نکند و گزارش حضور از رویدادهای ذخیره‌شده فقط برای دو طرف نوبت درست باشد. ۵) فرانت‌اند اطلاعات جلسه را در بارگذاری صفحهٔ نوبت برای وضعیت‌های پشتیبانی‌شده بازیابی کند، ورود را فقط با پیکربندی معتبر نمایش دهد و هنگام Join اطلاعات، توکن و اتاق تازه بگیرد؛ انقضا، کلیک تکراری، پاسخ کهنه و پاک‌سازی نمونهٔ `Jitsi` پوشش داده شود. ۶) رگرسیون نوبت، پرداخت، احراز هویت و اعلان و تست‌های `JaaS` قبول شوند. |
-| **فاز ۲ — لینک جایگزین مشترک** | ۱) پزشک و بیمار همان نوبت دقیقاً یک `URL` مشترک دریافت کنند. ۲) لینک تاریخ انقضا داشته باشد و پس از انقضا برگردانده نشود. ۳) فقط دو طرف نوبت و فقط داخل پنجرهٔ مجاز به لینک دسترسی داشته باشند (غریبه `404`/`403` مطابق قرارداد فعلی). ۴) جریان لینک جایگزین مستقل از `JaaS` کار کند و رفتار موجود `JaaS` و تست‌های رگرسیون حفظ شود. ۵) `PUT /appointments/{id}/session/link` همچنان بدون شکستن قرارداد فعلی رفتار مستند داشته باشد. |
+| **فاز ۲ — لینک جایگزین مشترک** | ۱) پزشک همان نوبت لینک Google Meet را دستی و با قالب HTTPS معتبر و حداکثر ۵۰۰ کاراکتر ثبت کند. ۲) پزشک و بیمار همان نوبت دقیقاً همان `URL` و انقضای ذخیره‌شده را تا پیش از انقضا دریافت کنند؛ پس از پایان نوبت تا انقضا هم مجاز است و پس از انقضا برگردانده نشود. ۳) فقط دو طرف نوبت به لینک دسترسی داشته باشند؛ `PUT` فقط پزشک باشد، نشست مجازی جاافتاده خودکار ساخته نشود و غریبه `404 RES-001` بگیرد. ۴) ثبت و جایگزینی فقط پیش از `appointment.endAt` مجاز باشد؛ `URL` یکسان `idempotent`، `URL` متفاوت معتبر `409 BIZ-004`، و لینک منقضی تا پیش از پایان قابل جایگزینی باشد. ۵) جریان مستقل از `JaaS` کار کند و رفتار موجود `JaaS` و `PUT /appointments/{id}/session/link` و تست‌های رگرسیون حفظ شود. |
 | **فاز ۳ — `Self-hosted Jitsi`** | ۱) پشتهٔ چهارکانتینری `web`، `prosody`، `jicofo` و `jvb` از `compose.yaml` ریشه جدا و فقط با `UDP 10000` عمومی بالا بیاید. ۲) احراز هویت `JWT` با `ENABLE_AUTH=1`، `AUTH_TYPE=jwt` و `JWT_ALLOW_EMPTY=0` فعال باشد و ورود بدون توکن رد شود. ۳) بک‌اند آداپتور `SELF_HOSTED_JITSI` را با توکن `HS256` و پیکربندی فقط از محیط پیاده کند. ۴) `healthCheck` هر چهار سرویس را بسنجد. ۵) راز مشترک فقط سمت سرور بماند و در پاسخ یا لاگ نیاید. |
 | **فاز ۴ — انتخاب خودکار و `failover`** | ۱) اولویت دقیق `SELF_HOSTED_JITSI` > `JAAS` > `FALLBACK_LINK` رعایت شود. ۲) انتخاب فقط در بک‌اند انجام شود. ۳) انتخاب هم‌زمانی‌امن و `idempotent` باشد و نتیجه روی `VirtualSession` ذخیره شود. ۴) در خرابی ارائه‌دهنده، `failover` با `reconnect` کنترل‌شده انجام شود و انتقال شفاف رسانهٔ زنده ادعا یا پیاده نشود. ۵) بازیابی ارائه‌دهندهٔ بالاتر جلسهٔ فعال را خودکار جابه‌جا نکند. ۶) رویدادهای لاگ انتخاب، `failover` و `reconnect` بدون `JWT`/راز ثبت شوند. ۷) همهٔ ۱۷ سناریوی بخش ۳ تست داشته باشند. |
 
@@ -171,17 +174,17 @@
 | هیچ پیاده‌سازی سلامت با کلاینت `HTTP` وجود ندارد | شبیه‌سازی خطای واقعی شبکه در سطح `HTTP` فعلاً بی‌معناست | پس از افزودن کلاینت سلامت، تست با `HttpServer` محلی یا mock نوشته شود |
 | هیچ وابستگی `WireMock`/`MockWebServer` در `pom.xml` نیست | تست `HTTP` کامل نیاز به ابزار جدید دارد | در صورت نیاز در فاز ۳/۴ یک وابستگی تست اضافه شود یا از `HttpServer` `JDK` استفاده شود |
 | تست‌های `PostgreSQL` به `HAMYAR_PG_TEST_URL` نیاز دارند و تست `Testcontainers` به `Docker` | در محیط بدون `PostgreSQL`/`Docker` بخشی از تست‌های هم‌زمانی و مهاجرت اجرا نمی‌شود | در `CI` و پیش از پذیرش فازها، `HAMYAR_PG_TEST_URL` یا `Docker` فراهم شود و خروجی skip بررسی شود |
-| مهاجرت‌های `Flyway` به‌صورت پیش‌فرض در تست خاموش‌اند (`src/test/resources/application.properties`) | خطای SQL مهاجرت `V45` در تست‌های `H2` دیده نمی‌شود | افزودن تست مهاجرت روی `PostgreSQL` با `spring.flyway.enabled=true` و `ddl-auto=validate` (الگوی `JaasAttendanceEndToEndAcceptanceTest`) |
+| مهاجرت‌های `Flyway` به‌صورت پیش‌فرض در تست خاموش‌اند (`src/test/resources/application.properties`) | خطای SQL مهاجرت `V45` در تست‌های `H2` دیده نمی‌شود؛ تست گیت‌شدهٔ `VirtualSessionFallbackLinkPostgresIntegrationTest` وجود دارد و `V45` در `Stage 2.2.1` تاریخی روی PostgreSQL 16 اجرا شد | در `CI` و پیش از پذیرش فازها `HAMYAR_PG_TEST_URL` فراهم شود و برای مهاجرت‌های بعدی هم تست مهاجرت روی `PostgreSQL` با `spring.flyway.enabled=true` و `ddl-auto=validate` وجود داشته باشد |
 | `EntityModelTest` دقیقاً ۴۴ کلاس `@Entity` را تأیید می‌کند | افزودن موجودیت جدید تست را می‌شکند | اگر فیلدهای جدید روی `VirtualSession` اضافه شوند و موجودیتی اضافه نشود، تست به‌روزرسانی لازم ندارد؛ در غیر این صورت عدد تست و سند باید هم‌زمان اصلاح شوند |
-| `EndpointRouteCoverageTest` مسیرهای مستندشده را مقایسه می‌کند | افزودن `endpoint`های جدید ممکن است به‌روزرسانی سند مسیرها و تست نیاز داشته باشد | هر `endpoint` جدید در همان تغییر در سند مسیرهای `API` و تست پوشش مسیر ثبت شود |
+| `EndpointRouteCoverageTest` مسیرهای مستندشده را مقایسه می‌کند | افزودن `endpoint`های جدید نیاز به به‌روزرسانی فهرست `CONTROLLERS` و سند مسیرها دارد؛ `FallbackLinkController` و دو مسیر `GET`/`PUT /appointments/{id}/session/fallback-link` در `Stage 2.7.1` به این تست اضافه شدند | هر `endpoint` جدید در همان تغییر در سند مسیرهای `API` و تست پوشش مسیر ثبت شود؛ شکاف پوشش مسیرهای لینک جایگزین در `Stage 2.7.1` بسته شد |
 | فایل `PRD` در `backend/docs/PRD.md` اکنون در Git ردیابی می‌شود | مبنای الزامات در clone تازه در دسترس است | ارجاع‌ها به `PRD` ردیابی‌شده به‌روزرسانی شدند |
-| هیچ تستی برای انتخاب ارائه‌دهنده، `failover`، `reconnect` یا لینک جایگزین وجود ندارد | پوشش فعلی فقط رفتار `JaaS` را تضمین می‌کند | نوشتن تست‌های جدول بخش ۳ همراه با هر فاز و افزودن آن‌ها به رگرسیون |
+| هیچ تستی برای انتخاب ارائه‌دهنده، `failover` یا `reconnect` وجود ندارد | پوشش فعلی برای لینک جایگزین دستی Phase 2 در بخش ۹ آمده است؛ انتخاب خودکار و `failover` هنوز تست ندارند | نوشتن تست‌های جدول بخش ۳ همراه با هر فاز و افزودن آن‌ها به رگرسیون |
 
 ---
 
 ## ۸. اجرای تست‌ها (دستورهای موجود)
 
-دستورهای زیر بر اساس ساختار `Maven` مخزن است. آن‌ها در بازبینی اولیه اجرا نشدند؛ نتایج اجرای Phase 1 (Stages 1–7A) و Phase 1 Final Verification در بخش ۸.۱ آمده است:
+دستورهای زیر بر اساس ساختار `Maven` مخزن است. آن‌ها در بازبینی اولیه اجرا نشدند؛ نتایج اجرای Phase 1 (Stages 1–7A) و Phase 1 Final Verification در بخش ۸.۱ و شواهد تاریخی Phase 2 در بخش ۹ آمده است:
 
 ```bash
 # همهٔ تست‌های واحد و برش وب (H2)
@@ -210,6 +213,101 @@ HAMYAR_PG_TEST_URL=jdbc:postgresql://127.0.0.1:5432/hamyar_test ./mvnw test -Dte
 
 ---
 
+## ۹. پوشش تست Phase 2 — لینک جایگزین مشترک
+
+این بخش فقط Phase 2 (لینک جایگزین مشترک Google Meet با ثبت دستی پزشک) را مستند می‌کند. Phase 3 (`Self-hosted Jitsi`) و Phase 4 (انتخاب ارائه‌دهنده و `failover`) در این بخش ادعا نمی‌شوند.
+
+### ۹.۱. گروه‌های تست و آنچه تأیید می‌کنند
+
+| گروه | فایل | تعداد | چه چیزی را تأیید می‌کند |
+|---|---|---|---|
+| اعتبارسنجی URL | `video/service/GoogleMeetUrlValidatorTest` | ۱۰ `@Test` | پذیرش `https://meet.google.com/abc-defg-hij` و مقایسهٔ نام میزبان بدون حساسیت به بزرگی و کوچکی حروف؛ رد طرح غیر `https`، میزبان اشتباه یا زیردامنه یا پسوند فریبنده یا نقطهٔ پایانی، `user-info`، پورت، `query`، `fragment`، مسیر اضافه یا کدگذاری‌شده یا بدشکل، ورودی تهی یا دارای فاصله یا کاراکتر کنترلی یا غیر `ASCII`، و URL بلندتر از ۵۰۰ کاراکتر؛ خطا `422 VAL-010` روی فیلد `url` است و URL ورودی را بازتاب نمی‌دهد |
+| منطق سرویس | `service/FallbackLinkServiceTest` | ۳۸ `@Test` | یکسان بودن لینک و انقضا برای پزشک و بیمار؛ رد غریبه و نوبت ناشناس با `404`؛ رد نوبت حضوری با `422 BIZ-010`؛ رد وضعیت‌های لغوشده، در انتظار پرداخت و منقضی؛ بازیابی مجاز در وضعیت `COMPLETED` و پس از `endAt` تا پیش از انقضا؛ مرز انقضا؛ محاسبهٔ انقضا با حاشیهٔ پیش‌فرض ۱۰ دقیقه و حاشیهٔ سفارشی؛ پذیرش `PENDING`/`CONFIRMED`؛ ثبت فقط پیش از `endAt` و رد در و پس از آن؛ `idempotent` بودن URL یکسان؛ `409 BIZ-004` برای URL متفاوت معتبر؛ جایگزینی لینک منقضی تا پیش از `endAt`؛ رد URL نامعتبر بدون بازتاب آن؛ خطای ایمن جفت ناسازگار؛ و نبود وابستگی به `JaaS` |
+| قرارداد HTTP | `controller/FallbackLinkControllerTest` | ۱۲ `@Test` | قرارداد `GET` و `PUT` با `MockMvc` و زنجیرهٔ امنیتی واقعی و سرویس mock؛ دریافت پزشک و بیمار؛ `401 AUTH-002` بدون ورود؛ `403 AUTH-011` برای `PUT` بیمار؛ `404 RES-001` برای غریبه یا نشست جاافتاده؛ `409 BIZ-004` برای تعارض؛ `422 VAL-010` برای URL نامعتبر یا بدنهٔ بدون URL؛ `422 BIZ-010` برای نوبت حضوری یا لینک منقضی؛ و سربرگ‌های `Cache-Control: no-store` و `Pragma: no-cache` روی پاسخ‌های `200` (این تست سربرگ پاسخ‌های خطا را بررسی نمی‌کند) |
+| پایداری H2 | `repository/VirtualSessionFallbackLinkPersistenceTest` | ۷ `@Test` | ذخیره و بازخوانی هر دو فیلد روی `H2`؛ حفظ `null` برای نشست بدون لینک؛ ذخیرهٔ URL ۵۰۰ کاراکتری بدون برش؛ `@DynamicUpdate`؛ به‌روزرسانی قدیمی چرخهٔ عمر فیلدهای fallback را پاک نمی‌کند و به‌روزرسانی fallback ستون‌های چرخهٔ عمر را پاک نمی‌کند؛ حفظ فیلدهای موجود نشست. محدودیت‌های `CHECK` مهاجرت `V45` روی `H2` مدل نشده‌اند |
+| یکپارچه‌سازی PostgreSQL | `service/VirtualSessionFallbackLinkPostgresIntegrationTest` | ۶ `@Test` (گیت‌شده با `HAMYAR_PG_TEST_URL`) | ساخت پوشهٔ موقت مهاجرت بدون `V43`، اجرای `V1` تا `V44` و سپس `V45` و اعتبارسنجی طرح با `ddl-auto=validate`؛ حفظ ردیف قدیمی و نوع ستون‌های `fallback_link_url` و `fallback_link_expires_at`؛ وجود و اجرای محدودیت‌های `CHECK` جفت‌بودن و شکل URL؛ ذخیره و بازخوانی JPA؛ ارسال هم‌زمان دو URL متفاوت با یک برنده و یک `409 BIZ-004`؛ ارسال هم‌زمان URL یکسان به‌صورت `idempotent`. بدون این متغیر محیطی کلاس skip می‌شود |
+| قرارداد موجودیت | `appointment/domain/VirtualSessionFallbackLinkTest` | ۴ `@Test` | `null` بودن اولیهٔ فیلدها؛ نگاشت فیلدها به ستون‌های `fallback_link_url` با طول ۵۰۰ و `fallback_link_expires_at` از نوع `Instant`؛ ذخیرهٔ مقدار با setter |
+| پیکربندی | `video/config/FallbackLinkPropertiesTest` | ۵ `@Test` | حاشیهٔ پیش‌فرض ۱۰ دقیقه؛ بازنویسی با مقدار صریح؛ قالب‌های مثبت؛ رد صفر و منفی هم در setter و هم در binding؛ ثبت bean توسط `FallbackLinkConfig` و شکست راه‌اندازی با مقدار منفی |
+| سرویس فرانت‌اند | `frontend/src/services/appointmentService.test.ts` | تاریخاً ۱۱ تست در کل فایل؛ ۵ مورد مربوط به fallback | `GET /appointments/{id}/session/fallback-link` با شناسهٔ آرگومان؛ `PUT` با متد و بدنهٔ دقیق `{ url }`؛ حذف کلیدهای اضافی بدنه؛ انتشار بدون تغییر خطای سرویس در هر دو مسیر |
+| کامپوننت فرانت‌اند | `frontend/src/features/appointments/FallbackLinkSection.test.tsx` | تاریخاً ۶۷ تست | بارگذاری و نمایش نتیجهٔ `GET`؛ تشخیص `404` بدون لینک از `404` دیگر؛ خطای شبکه و تلاش مجدد؛ فرم و ثبت پزشک؛ اعتبارسنجی سمت کلاینت برای مقدار تهی، غیر `https` و دامنهٔ غیر Google Meet؛ نبود فرم جایگزینی تا وقتی لینک معتبر است؛ فقط‌خواندنی بودن نوبت `COMPLETED`؛ کنترل مهلت `endAt` (پنهان شدن فرم در مرز، پاسخ دیرهنگام تایمر، `endAt` نامعتبر، تایمر طولانی)؛ جلوگیری از ثبت تکراری؛ فقط‌خواندنی بودن بیمار و پیام نبود لینک بدون فرم؛ تایمر انقضا و مرز دقیق، غیرفعال شدن کپی و باز کردن و عدم تمدید؛ مدیریت `409` و بارگذاری مجدد پس از تعارض و شکست آن؛ نمایش `422 VAL-010` و `422 BIZ-010`؛ نادیده گرفتن پاسخ‌های قدیمی و جداسازی وضعیت نوبت‌ها؛ کپی و باز کردن ایمن لینک خارجی؛ حساسیت نام میزبان؛ غیرفعال بودن لینک منقضی؛ پاک‌سازی تایمرها |
+| یکپارچه‌سازی صفحه | `frontend/src/features/appointments/AppointmentDetailPage.test.tsx` | تاریخاً ۷۲ تست در کل فایل | یکپارچه‌سازی لینک جایگزین برای پزشک و بیمار: عدم نمایش بخش برای نوبت حضوری یا کاربر `ADMIN` یا بیمار در نوبت حضوری؛ نمایش، کپی و باز کردن لینک برای بیمار بدون فرم؛ پیام نبود لینک بدون فرم و بدون درخواست `PUT`؛ خواندن لینک ذخیره‌شده در `COMPLETED`؛ ثبت لینک توسط پزشک؛ نمایش لینک ذخیره‌شده در `COMPLETED`؛ نمایش هم‌زمان لینک جایگزین و نشست معتبر `JaaS`؛ سالم ماندن `JaaS` هنگام نبود لینک جایگزین یا خطای آن؛ نمایش بخش لینک جایگزین هنگام خطای نشست `JaaS`؛ حفظ وضعیت نوبت هنگام خطای لینک جایگزین یا خطای ثبت |
+| رگرسیون `JaaS` موجود | `ir.ArkByte.hamyar.video.Jaas*Test`، `JaasWebhookControllerTest`، `SessionServiceTest`، `SessionControllerTest` | ۲۱۷ تست اجراشده در Stage 2.2.1 (۲۰ تست PostgreSQL-gated ردشده) | کدهای موجود `JaaS` (توکن، امضای وب‌هوک، اتاق، گزارش حضور، قرارداد `SessionService`/`SessionController` شامل `GET /session` و `PUT /session/link`) دست‌نخورده می‌مانند؛ در `Stage 2.2.1` این اجرا ۰ شکست و ۰ خطا داشت، `SessionServiceTest` با ۲۳ تست و `SessionControllerTest` با ۱۳ تست قبول شدند. `FallbackLinkServiceTest#noJaasDependency` نبود وابستگی `JaaS` در سرویس لینک جایگزین را بررسی می‌کند |
+
+یادداشت شمارش بک‌اند: بازبینی مستقیم فایل‌های فعلی ۷ فایل با ۸۲ متد `@Test` می‌دهد: ۷۶ تست غیر PostgreSQL و ۶ تست PostgreSQL-gated. این شمارش با اجرای تاریخی گزارش `Stage 2.2.1` (۷۶ تست H2 و ۶ تست PostgreSQL) هم‌خوان است. عدد «۸۴ متد `@Test` و ۸ تست PostgreSQL» که در برخی مستندات پیشین آمده با فایل‌های فعلی و گزارش اجرا هم‌خوان نیست.
+
+### ۹.۲. ماتریس سناریوهای رفتاری Phase 2
+
+راهنمای وضعیت:
+
+- **پیاده‌سازی‌شده و تست‌شده:** سناریو در کد پیاده شده و تست موجودی آن را مستقیماً بررسی می‌کند. نتیجهٔ سبز این تست‌ها فقط از شواهد تاریخی بخش ۹.۳ می‌آید.
+- **پیاده‌سازی‌شده، بدون تست مستقیم اختصاصی:** کد رفتار را دارد، اما تست مستقیمی برای آن بخش وجود ندارد.
+- **تأیید نشده:** پیاده‌سازی یا تأیید زمان اجرای آن در شواهد Phase 2 وجود ندارد.
+
+| سناریو | وضعیت | تست یا توضیح |
+|---|---|---|
+| فقط URL `HTTPS` با نام میزبان دقیق `meet.google.com` پذیرفته شود | **پیاده‌سازی‌شده و تست‌شده** | `GoogleMeetUrlValidatorTest`؛ `FallbackLinkServiceTest#submittedUrlStoredUnchanged`؛ اعتبارسنجی سمت کلاینت در `FallbackLinkSection.test.tsx` |
+| قالب‌های نامعتبر URL رد شوند | **پیاده‌سازی‌شده و تست‌شده** | `GoogleMeetUrlValidatorTest`؛ `FallbackLinkServiceTest#invalidUrlRejectedWithoutEcho`؛ `FallbackLinkControllerTest#putWithInvalidUrl`؛ تست‌های ورودی نامعتبر در `FallbackLinkSection.test.tsx` |
+| محدودیت طول URL اعمال شود | **پیاده‌سازی‌شده و تست‌شده** | `GoogleMeetUrlValidatorTest#tooLongRejected`؛ `VirtualSessionFallbackLinkPersistenceTest#maximumLengthUrlIsStored`؛ `@Size(max = 500)` روی DTO؛ تأیید `VARCHAR(500)` در PostgreSQL و رد URL ۵۰۱ کاراکتری در شواهد SQL تاریخی `Stage 2.2.1` |
+| ثبت فقط توسط پزشک | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkControllerTest#putWithDoctorToken`، `#putWithPatientToken` و `#putWithoutAuthentication`؛ `@PreAuthorize("hasRole('DOCTOR')")` |
+| کنترل مالکیت نوبت | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#foreignAppointmentSubmissionIsNotFound` و `#unrelatedUserAndUnknownAppointmentAreNotFound`؛ نگاشت `404 RES-001` در `FallbackLinkControllerTest` |
+| محدودیت دسترسی پزشک و بیمار | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#doctorAndPatientReceiveTheSameLink` و `#unrelatedUserAndUnknownAppointmentAreNotFound`؛ `FallbackLinkControllerTest` برای `GET` پزشک و بیمار؛ تست‌های نقش در `AppointmentDetailPage.test.tsx` |
+| رفتار نبود نشست مجازی | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#missingSessionIsNotFound` و `#missingSessionSubmissionRejectedWithoutCreation` (ساخت خودکار نشست بررسی می‌شود که رخ نمی‌دهد)؛ `FallbackLinkControllerTest#putMissingSession` |
+| رفتار نبود لینک جایگزین | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#missingFallbackFieldsAreNotFound`؛ `FallbackLinkControllerTest#getWithUnrelatedUser`؛ `FallbackLinkSection.test.tsx` برای پیام نبود لینک و تفکیک `404`؛ `AppointmentDetailPage.test.tsx` برای بیمار بدون فرم و بدون `PUT` |
+| محدودیت‌های چرخهٔ عمر نوبت | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest` برای رد لغوشده، در انتظار پرداخت، منقضی، `COMPLETED` و حضوری؛ `#pendingAndConfirmedSubmissionsAllowed`؛ `#completedAppointmentSubmissionRejected` و `#cancelledAppointmentSubmissionRejected` |
+| بازیابی نوبت `COMPLETED` تا وقتی لینک معتبر است | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#completedAppointmentRetrievalAllowedBeforeExpiry`؛ `FallbackLinkSection.test.tsx` و `AppointmentDetailPage.test.tsx` برای حالت فقط‌خواندنی `COMPLETED` |
+| بازیابی پس از پایان نوبت تا پیش از انقضا | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#retrievalAfterEndAtAllowedBeforeExpiry`؛ در فرانت‌اند تایمر انقضا و مهلت پایان در `FallbackLinkSection.test.tsx` |
+| رد پس از انقضا | **پیاده‌سازی‌شده و تست‌شده در بک‌اند؛ بخش فرانت‌اند بدون تست مستقیم اختصاصی** | بک‌اند: `FallbackLinkServiceTest#expiryBoundary` و `#retrievalAfterEndAtAtOrAfterExpiryRejected`؛ فرانت‌اند: تایمر انقضا در `FallbackLinkSection.test.tsx` تست شده، اما پاسخ منقضی‌شدهٔ `GET` از بک‌اند تست مستقیم اختصاصی ندارد |
+| ثبت و جایگزینی فقط پیش از `appointment.endAt` | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#initialSubmissionJustBeforeEndAtAccepted`، `#initialSubmissionAtEndAtRejected`، `#initialSubmissionAfterEndAtRejected`، `#expiredLinkReplacementJustBeforeEndAtAllowed`، `#expiredLinkReplacementAtEndAtRejected`، `#expiredLinkReplacementAfterEndAtRejected`؛ تست‌های مهلت `endAt` در `FallbackLinkSection.test.tsx` |
+| ثبت دوبارهٔ URL یکسان `idempotent` باشد | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#sameUrlResubmissionIsIdempotent` و `#sameUrlResubmissionJustBeforeDeadlineIdempotent`؛ `VirtualSessionFallbackLinkPostgresIntegrationTest#concurrentIdenticalSubmissionsAreIdempotent` |
+| URL معتبر متفاوت نتواند لینک معتبر موجود را جایگزین کند | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#differentUnexpiredUrlRejected` و `#differentUnexpiredUrlJustBeforeDeadlineRejected`؛ `FallbackLinkControllerTest#putConflict`؛ `VirtualSessionFallbackLinkPostgresIntegrationTest#concurrentDifferentSubmissionsFirstWriteWins`؛ مدیریت `409` و بارگذاری مجدد در `FallbackLinkSection.test.tsx` |
+| جایگزینی لینک منقضی پیش از پایان نوبت | **پیاده‌سازی‌شده و تست‌شده** | `FallbackLinkServiceTest#expiredUrlCanBeReplacedWithRecalculatedExpiry`، `#expiredAtBoundaryCanBeReplaced` و `#expiredLinkReplacementJustBeforeEndAtAllowed`؛ تست «lets the doctor submit again only after an expired link, before the end time» در `FallbackLinkSection.test.tsx` |
+| ثبت و پایداری هم‌زمان و قفل ردیف | **پیاده‌سازی‌شده و تست‌شده در تست گیت‌شدهٔ PostgreSQL** | `VirtualSessionFallbackLinkPostgresIntegrationTest` دو تست هم‌زمانی دارد؛ در `Stage 2.2.1` تاریخی روی PostgreSQL 16 قبول شد و ترتیب قفل نوبت سپس نشست و رفتار `FOR NO KEY UPDATE` در گزارش ثبت شد. تست‌های H2 پایداری `@DynamicUpdate` را می‌سنجند. بدون `HAMYAR_PG_TEST_URL` این کلاس skip می‌شود و در `Stage 2.5.3` اجرا نشد |
+| رفتار نشست `JaaS` بدون تغییر بماند | **پیاده‌سازی‌شده و تست‌شده در شواهد تاریخی `Stage 2.2.1` و `Stage 2.3.5`** | اجرای رگرسیون `JaaS` در `Stage 2.2.1`: ۲۱۷ تست اجرا، ۰ شکست/خطا، ۲۰ تست PostgreSQL-gated ردشده؛ `SessionServiceTest` ۲۳ و `SessionControllerTest` ۱۳ قبول؛ `FallbackLinkServiceTest#noJaasDependency`؛ تست‌های صفحه برای هم‌زیستی `JaaS` و لینک جایگزین در `Stage 2.3.5`. در `Stage 2.5.3` اجرا مجدد نشد |
+
+### ۹.۳. شواهد اجرای تاریخی Phase 2
+
+**این نتایج تاریخی‌اند و در `Stage 2.5.3` هیچ تستی اجرا نشد.** فایل گزارش مستقل Phase 2 در مخزن وجود ندارد؛ شواهد از گزارش‌های پذیرفته‌شدهٔ گفتگو و ثبت `Progress.md` آمده است.
+
+**نتایج اجرای واقعی `Stage 2.7.1` (نه تاریخی و نه اجرای مجدد در این مرحله):**
+
+- تست متمرکز `./mvnw -Dtest=EndpointRouteCoverageTest test` قبول شد: ۱ تست، ۰ شکست، ۰ خطا، ۰ ردشده.
+- مجموعهٔ کامل بک‌اند روی H2 با `./mvnw test` و `HAMYAR_PG_TEST_URL` تنظیم‌نشده: ۱۲۵۹ تست اجرا، ۰ شکست، ۰ خطا، ۱۳۶ تست ردشده.
+- شش تست `VirtualSessionFallbackLinkPostgresIntegrationTest` در `Stage 2.7.1` اجرا نشدند، چون `HAMYAR_PG_TEST_URL` تنظیم نشده بود؛ این شش تست بخشی از ۱۳۶ تست ردشدهٔ PostgreSQL-gated هستند.
+
+**بک‌اند (گزارش تاریخی `Stage 2.2.1`):**
+
+- محیط PostgreSQL: کانتینر موقت و دورریختنی `postgres:16-alpine` با نام `hamyar-stage221-pg` فقط روی `127.0.0.1:55432` و پایگاه‌دادهٔ `hamyar_stage221_test`؛ پایگاه‌داده پیش از اجرا خالی بود و پس از پایان مرحله کانتینر و حجم حذف شدند. پایگاه‌دادهٔ برنامه و `.env` استفاده نشدند.
+- مهاجرت `V45`: پوشهٔ موقت مهاجرت بدون `V43` ساخته شد؛ همهٔ ۴۴ فایل `V1` تا `V42` و سپس `V44` و `V45` با موفقیت اعمال شدند و `V43` اعمال نشد. ستون‌های `fallback_link_url` (`VARCHAR(500)`) و `fallback_link_expires_at` (`TIMESTAMPTZ`) و محدودیت‌های `ck_vsessions_fallback_link_pair` و `ck_vsessions_fallback_link_url` با SQL واقعی تأیید شدند؛ جفت `NULL` مجاز، جفت ناقص و URL غیر `https` یا دارای فاصله یا خالی یا ۵۰۱ کاراکتری رد شد و جفت معتبر ۵۰۰ کاراکتری ذخیره شد.
+- تست‌های PostgreSQL: `VirtualSessionFallbackLinkPostgresIntegrationTest` با `HAMYAR_PG_TEST_URL` اجرا شد: ۶ تست، ۰ شکست، ۰ خطا، ۰ ردشده؛ شامل اعمال `V45` بدون `V43` و `ddl-auto=validate`، ستون‌ها و محدودیت‌ها، پایداری JPA و دو تست هم‌زمانی. لاگ Hibernate چهار عبارت قفل روی جدول نوبت و چهار عبارت روی جدول نشست مجازی داشت (`... for no key update of ...`) که ترتیب قفل نوبت سپس نشست را نشان می‌دهد.
+- تست‌های H2 متمرکز Phase 2: ۷۶ تست، ۰ شکست، ۰ ردشده در شش کلاس: `VirtualSessionFallbackLinkTest` (۴)، `FallbackLinkControllerTest` (۱۲)، `VirtualSessionFallbackLinkPersistenceTest` (۷)، `FallbackLinkServiceTest` (۳۸)، `FallbackLinkPropertiesTest` (۵) و `GoogleMeetUrlValidatorTest` (۱۰).
+- رگرسیون `JaaS` و جلسه در `Stage 2.2.1`: `ir.ArkByte.hamyar.video.Jaas*Test`، `JaasWebhookControllerTest`، `SessionServiceTest` و `SessionControllerTest`: ۲۱۷ تست اجرا، ۰ شکست، ۰ خطا، ۲۰ تست ردشده (۱۳ تست `JaasAttendanceEndToEndAcceptanceTest` و ۷ تست `JaasWebhookPostgresTransactionTest`، هر دو گیت‌شده با `HAMYAR_PG_TEST_URL`). `SessionServiceTest` ۲۳ تست و `SessionControllerTest` ۱۳ تست همه قبول شدند.
+- مجموعهٔ کامل بک‌اند روی H2 در `Stage 2.2.1`: ۱۲۵۹ تست اجرا، ۰ شکست، ۰ خطا و ۱۳۶ تست ردشده از ۱۸ کلاس گیت‌شده با `HAMYAR_PG_TEST_URL`؛ از جمله ۶ تست ردشدهٔ `VirtualSessionFallbackLinkPostgresIntegrationTest`. تنها کلاس PostgreSQL اجراشده در آن مرحله `VirtualSessionFallbackLinkPostgresIntegrationTest` بود؛ ۱۷ کلاس PostgreSQL-gated دیگر skip شدند.
+- این ۶ تست هم‌زمانی فقط دو نخ در یک JVM روی یک پایگاه‌داده هستند و تست بار چندگرهی نیستند.
+
+**فرانت‌اند (گزارش تاریخی `Stage 2.3.5`):**
+
+- تست‌های متمرکز: `appointmentService.test.ts` ۱۱ تست قبول؛ `FallbackLinkSection.test.tsx` ۶۷ تست قبول؛ `AppointmentDetailPage.test.tsx` ۷۲ تست قبول.
+- مجموعهٔ کامل: ۴۰ فایل تست و ۴۰۶ تست قبول، ۰ شکست و ۰ ردشده.
+- بررسی `TypeScript` (`npx tsc --noEmit`) بدون خطا و ساخت تولید (`npm run build`) قبول شد؛ تنها هشدار موجود اندازهٔ بستهٔ `index-DwbA-d2B.js` حدود ۸۳۵٫۳۴ kB بود.
+- تست‌های رگرسیون اضافی برای شمارش معکوس پرداخت، نشست `JaaS` و مسیریابی برنامه در همان اجرا قبول شدند.
+- در `Stage 2.3.5` هیچ تست بک‌اندی اجرا نشد. این تست‌ها در `Stage 2.4`، مراحل `Stage 2.5.x` پیشین و `Stage 2.5.3` نیز اجرا نشدند.
+
+### ۹.۴. محدودیت‌های شناخته‌شدهٔ Phase 2
+
+- تست سرتاسری مرورگری واقعی با دو کاربر انجام نشد.
+- یکپارچه‌سازی زنده با Google Meet تأیید نشد؛ بک‌اند فقط URL را اعتبارسنجی و ذخیره می‌کند و تماسی با API گوگل ندارد.
+- تأیید زندهٔ `JaaS` به‌عنوان بخشی از Phase 2 انجام نشد؛ رگرسیون `JaaS` در `Stage 2.2.1` روی H2 و با mock بود و کلاس‌های PostgreSQL-gated آن skip شدند.
+- تست‌های بک‌اند در `Stage 2.3.5` و همچنین در `Stage 2.4`، `Stage 2.5.0`، `Stage 2.5.1`، `Stage 2.5.2`، `Stage 2.5.3` و `Stage 2.8.2-A` اجرا نشدند؛ نتایج بک‌اند تا `Stage 2.5.x` فقط شواهد تاریخی `Stage 2.2.1` هستند. در `Stage 2.7.1` بک‌اند دوباره اجرا شد: تست متمرکز route coverage و مجموعهٔ کامل H2 قبول شدند و ۱۳۶ تست PostgreSQL-gated از جمله شش تست لینک جایگزین skip شدند.
+- شکاف‌های باقی‌ماندهٔ Phase 1 جدا و بدون تغییر باقی می‌مانند (بخش ۸.۱): تأیید زندهٔ `JaaS`، تحویل واقعی وب‌هوک، تست مرورگری دو کاربره، اجرا نشدن تست‌های PostgreSQL-gated Phase 1 و در دسترس نبودن اعتبارسنج کامل `OpenAPI 3.1`؛ `V43` همچنان ردیابی‌نشده و اعمال‌نشده است.
+- رفتار سربرگ‌های کش Spring Security در سند `OpenAPI` اصلاح‌شدهٔ `Stage 2.5.2` فقط شواهد تحلیل ایستا (کد کنترلر، `SecurityConfig` و رفتار پیش‌فرض Spring Security 7) دارد و تأیید زمان اجرا نشده است؛ تست‌های کنترلر سربرگ‌های `Cache-Control: no-store` و `Pragma: no-cache` را فقط روی پاسخ‌های `200` بررسی می‌کنند.
+- تست مستقیم فرانت‌اند برای پاسخ منقضی‌شدهٔ `GET` بک‌اند وجود ندارد؛ مدیریت انقضا در فرانت‌اند بر تایمر `expiresAt` تکیه دارد.
+- ادعای ترتیب DOM در سطح صفحه وجود ندارد و تست مسیر نقش `ELDERLY` وجود ندارد.
+- محدودیت‌های `CHECK` مهاجرت `V45` فقط روی PostgreSQL اعمال می‌شوند و روی `H2` مدل نشده‌اند؛ تست PostgreSQL به `HAMYAR_PG_TEST_URL` و پایگاه‌دادهٔ موقت PostgreSQL 16 نیاز دارد و بدون آن skip می‌شود.
+- `EndpointRouteCoverageTest` اکنون `FallbackLinkController` و دو مسیر `GET`/`PUT /appointments/{id}/session/fallback-link` را در `CONTROLLERS` و جدول مسیرهای مورد انتظار دارد؛ این پوشش در `Stage 2.7.1` اضافه شد و تست متمرکز و مجموعهٔ کامل H2 در همان مرحله قبول شدند (بخش ۹.۳).
+- **جمع‌بندی وضعیت:** Phase 2 با وضعیت `VERIFIED_WITH_LIMITATIONS` به‌صورت رسمی بسته شد؛ `Stage 2.5.4` یک بازبینی فقط‌خواندنی بود که نتیجهٔ آن `VERIFIED_WITH_LIMITATIONS` گزارش شد و تأیید مالک پس از آن بستن رسمی را نهایی کرد. پوشش مسیرهای لینک جایگزین در `EndpointRouteCoverageTest` در `Stage 2.7.1` اضافه شد؛ محدودیت‌های غیرمسدودکننده و کارهای بعدی (مانند نبود تست مستقیم فرانت‌اند برای پاسخ منقضی `GET` بک‌اند) جداگانه پیگیری می‌شوند و Phase 2 را باز نمی‌کنند؛ `PRD` همچنان `Proposed` است و Phase 3 و Phase 4 شروع نشده‌اند.
+
+---
+
 ## تغییرات نسبت به نسخه قبلی
 
 - **نسخه اولیه:** این سند جدید است و پیش‌تر در ریشهٔ پروژه وجود نداشت.
@@ -220,3 +318,6 @@ HAMYAR_PG_TEST_URL=jdbc:postgresql://127.0.0.1:5432/hamyar_test ./mvnw test -Dte
 - معیارهای پذیرش چهار فاز بر پایهٔ الزامات `PRD` نوشته شد.
 - روش‌های شبیه‌سازی خرابی و شکاف‌های کد اثرگذار بر تست فهرست شد.
 - تصریح شد که تست‌ها در این مرحله اجرا نشدند و نتیجهٔ سبز بودن آن‌ها تأیید نشده است.
+- **به‌روزرسانی Phase 2:** بخش ۹ برای پوشش تست Phase 2 (هفت فایل بک‌اند با ۸۲ متد `@Test` شامل ۶ تست PostgreSQL-gated، و تست‌های سرویس، کامپوننت و صفحهٔ فرانت‌اند)، ماتریس سناریوهای رفتاری، شواهد تاریخی `Stage 2.2.1` و `Stage 2.3.5`، و محدودیت‌های شناخته‌شده اضافه شد. ادعاهای قدیمی مربوط به نبود لینک جایگزین در ردیف‌های ۴ و ۱۵ ماتریس PRD، معیار پذیرش Phase 2، ردیف‌های شکاف `V45`/`EndpointRouteCoverageTest`/لینک جایگزین و شمارش فایل‌های تست اصلاح شدند. تصریح شد که Phase 2 انتخاب خودکار یا `failover` نیست و وضعیت آن پس از `Stage 2.5.4` با تأیید مالک، رسماً `VERIFIED_WITH_LIMITATIONS` و بسته‌شده است.
+- **به‌روزرسانی Stage 2.6.2:** جمع‌بندی وضعیت Phase 2 به بسته‌شدن رسمی با `VERIFIED_WITH_LIMITATIONS` پس از `Stage 2.5.4` و تأیید مالک اصلاح شد؛ محدودیت‌های غیرمسدودکننده به‌عنوان کارهای بعدی جداگانه حفظ شدند.
+- **به‌روزرسانی Stage 2.8.2-A:** پوشش `FallbackLinkController` و دو مسیر `GET`/`PUT /appointments/{id}/session/fallback-link` در `EndpointRouteCoverageTest` و نتایج اجرای واقعی `Stage 2.7.1` (تست متمرکز قبول، مجموعهٔ کامل H2 با ۱۲۵۹ تست و ۱۳۶ skip، شش تست PostgreSQL-gated اجرا نشده) ثبت شد؛ ادعاهای کهنهٔ نبود پوشش مسیرهای لینک جایگزین اصلاح شدند.

@@ -5,12 +5,12 @@
 ## الف) وضعیت فعلی (As-Is)
 
 - ماتریس بخش ۱۲.۱ ماژول ویدیو و ماژول‌های جدیدتر (`assistant`، `payment`، `wallet`، `ticket`) را ندارد. وابستگی‌های واقعی ویدیو در کد فعلی:
-  - `appointment → video`: `SessionService` به `JaasProperties`، `JaasTokenIssuer`، `JaasRoomService` و `SignedJaasToken` وابسته است؛ `AttendanceReportService` به `JaasAttendanceService`، `JaasWebhookProcessingStateService` و DTOهای حضور وابسته است.
+  - `appointment → video`: `SessionService` به `JaasProperties`، `JaasTokenIssuer`، `JaasRoomService` و `SignedJaasToken` وابسته است؛ `AttendanceReportService` به `JaasAttendanceService`، `JaasWebhookProcessingStateService` و DTOهای حضور وابسته است؛ در Phase 2، `FallbackLinkController` به `FallbackLinkService` وابسته است.
   - `doctor → video`: `MeetingUrlGenerator` به `JaasProperties` وابسته است.
-  - `video → appointment`: `JaasRoomService` و `JaasRoomBindingResolver`/`VirtualSessionRepository` به `VirtualSession`، `Appointment`، `VirtualSessionRepository` و `AppointmentStatus`/`ConsultationType` وابسته‌اند؛ `JaasAttendanceService` نیز به `VirtualSessionRepository` و `Appointment` نیاز دارد.
+  - `video → appointment`: `JaasRoomService` و `JaasRoomBindingResolver`/`VirtualSessionRepository` به `VirtualSession`، `Appointment`، `VirtualSessionRepository` و `AppointmentStatus`/`ConsultationType` وابسته‌اند؛ `JaasAttendanceService` نیز به `VirtualSessionRepository` و `Appointment` نیاز دارد؛ در Phase 2، `FallbackLinkService` به `AppointmentRepository`، `VirtualSessionRepository`، `Appointment`، `AppointmentStatus`، `ConsultationType`، `VirtualSession` و DTOهای `FallbackLinkRequest`/`FallbackLinkResponse` وابسته است.
   - `video → doctor`: `JaasRoomService`، `JaasRoomBindingResolver` و `JaasWebhookProcessingStateService` از `MeetingUrlGenerator` استفاده می‌کنند.
   - `video → user/notification`: در کد فعلی ویدیو به `User`/`RoleName` برای تشخیص هویت شرکت‌کننده (`JaasParticipantIdentityResolver`) وابسته است؛ به `notification` وابسته نیست.
-- **در کد فعلی وجود ندارد:** پورت مشترک ارائه‌دهنده که وابستگی مستقیم `appointment`/`doctor` به `JaaS` را قطع کند، و ماژول/کلاس مستقل برای `Jitsi` سلف‌هاست یا `FALLBACK_LINK`.
+- **در کد فعلی وجود ندارد:** پورت مشترک ارائه‌دهنده که وابستگی مستقیم `appointment`/`doctor` به `JaaS` را قطع کند، و ماژول/کلاس مستقل یا آداپتور برای `Jitsi` سلف‌هاست. جریان دستی لینک جایگزین مشترک Google Meet وجود دارد اما آداپتور ارائه‌دهنده نیست و به Google API وابسته نیست؛ کلاس‌های آن در `video` و `appointment` هستند و وابستگی مستقیم `appointment → video` را حفظ می‌کنند.
 
 ## ب) وضعیت هدف (To-Be) — بر اساس PRD
 
@@ -24,7 +24,7 @@
 | شکاف | اقدام |
 |---|---|
 | وابستگی مستقیم `appointment`/`doctor` به `Jaas*` | انتقال به پشت پورت `VideoProvider` |
-| نبود آداپتور `Jitsi` سلف‌هاست و `FALLBACK_LINK` | افزودن پیاده‌سازی‌ها در ماژول `video` |
+| نبود آداپتور `Jitsi` سلف‌هاست و آداپتور ارائه‌دهنده برای `FALLBACK_LINK` (جریان دستی Phase 2 آداپتور نیست) | افزودن پیاده‌سازی‌ها در ماژول `video` در فازهای آینده |
 | ماتریس قدیمی بدون `video`/`payment`/`wallet`/`ticket` | تکمیل ماتریس و بررسی چرخه‌های جدید |
 
 ---
@@ -242,3 +242,4 @@ flowchart LR
 
 - بخش‌های راهنما، الف (وابستگی‌های واقعی `appointment ↔ video` و `doctor → video`)، ب (کاهش کوپلینگ با پورت و سرویس انتخاب) و ج (شکاف) اضافه شد.
 - وابستگی `video → user` برای تشخیص هویت و وابستگی `AttendanceReportService → video` ثبت شد.
+- **به‌روزرسانی Phase 2:** وابستگی `appointment → video` از مسیر `FallbackLinkController → FallbackLinkService` و وابستگی `video → appointment` از مسیر `FallbackLinkService` به ریپازیتوری‌ها/دامنهٔ `appointment` ثبت شد؛ تصریح شد که جریان دستی لینک جایگزین آداپتور ارائه‌دهنده یا وابسته به Google API نیست.

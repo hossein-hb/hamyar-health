@@ -5,9 +5,10 @@
 ## الف) وضعیت فعلی (As-Is)
 
 - بک‌اند یک اپلیکیشن `Spring Boot 4.1.2` روی `Java 25` با پکیج‌های هم‌سطح فعلی شامل `auth`، `user`، `doctor`، `appointment`، `reminder`، `notification`، `assessment`، `admin`، `location`، `audit`، `common` و ماژول‌های افزوده‌شدهٔ `video`، `assistant`، `payment`، `wallet` و `ticket` است (بر پایهٔ `find src/main/java/ir/ArkByte/hamyar -maxdepth 1 -type d`).
-- ویدیو در کد فعلی **فقط با `JaaS`** کار می‌کند: `SessionService` (`backend/src/main/java/ir/ArkByte/hamyar/appointment/service/SessionService.java`) پنجرهٔ ۱۵ دقیقه‌ای را بررسی می‌کند، `JaasRoomService.roomFor` اتاق را روی `availability_slots.meeting_url` تضمین می‌کند و `JaasTokenIssuer.issue` توکن `RS256` یک‌بارمصرف برای همان اتاق و همان کاربر می‌سازد. وب‌هوک‌ها در `POST /webhooks/jaas` (`JaasWebhookController`) با امضای `HMAC-SHA256` ذخیره و پردازش می‌شوند.
-- جدول‌های ویدیویی موجود: `virtual_sessions` (با `started_at`/`ended_at`)، `jaas_webhook_events` و `jaas_participant_connections`. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست. شمارش خط پایهٔ `main`: **۲۸ کنترلر**، **۴۴ موجودیت**، **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`). درخت کاری **۴۴ فایل مهاجرت** دارد که یکی از آن‌ها `V43__jaas_doctor_call_start.sql` ردیابی‌نشده است.
-- **در کد فعلی وجود ندارد:** لایهٔ انتزاع ارائه‌دهنده، انتخاب ارائه‌دهنده، `Provider`/`ProviderStatus`، `fallback_reason`، `failover_count`، لینک جایگزین مشترک، اتصال بک‌اند به `Jitsi` سلف‌هاست (`infra/jitsi` فقط زیرساخت آماده است) و مسیرهای `reconnect`/`provider status`/`end session`.
+- یکپارچه‌سازی اصلی ویدیو `JaaS` است: `SessionService` (`backend/src/main/java/ir/ArkByte/hamyar/appointment/service/SessionService.java`) پنجرهٔ ۱۵ دقیقه‌ای را بررسی می‌کند، `JaasRoomService.roomFor` اتاق را روی `availability_slots.meeting_url` تضمین می‌کند و `JaasTokenIssuer.issue` توکن `RS256` یک‌بارمصرف برای همان اتاق و همان کاربر می‌سازد. وب‌هوک‌ها در `POST /webhooks/jaas` (`JaasWebhookController`) با امضای `HMAC-SHA256` ذخیره و پردازش می‌شوند.
+- Phase 2 یک جریان دستی و جداگانه برای **لینک جایگزین مشترک Google Meet** اضافه کرده است: `FallbackLinkController` و `FallbackLinkService`/`GoogleMeetUrlValidator`/`FallbackLinkConfig`/`FallbackLinkProperties` با مسیرهای `GET`/`PUT /appointments/{id}/session/fallback-link`. پزشک همان نوبت نشانی Google Meet را دستی ثبت می‌کند؛ بک‌اند آن را اعتبارسنجی، ذخیره و با کنترل مالکیت و انقضا برای پزشک و بیمار برمی‌گرداند. هیچ اتصال Google Calendar یا Google Meet API وجود ندارد و این جریان از `JaaS` مستقل است؛ آداپتور ارائه‌دهنده، انتخاب خودکار ارائه‌دهنده یا `failover` نیست و رفتار `JaaS` را تغییر نمی‌دهد.
+- جدول‌های ویدیویی موجود: `virtual_sessions` (با `started_at`/`ended_at` و در درخت کاری دو ستون nullable لینک جایگزین `fallback_link_url`/`fallback_link_expires_at`)، `jaas_webhook_events` و `jaas_participant_connections`. فایل `V43__jaas_doctor_call_start.sql` خارج از محدودهٔ Phase 1 و بخشی از خط پایهٔ `main` نیست. شمارش خط پایهٔ `main`: **۲۸ کنترلر**، **۴۴ موجودیت**، **۴۳ مهاجرت ردیابی‌شده** (`V1`–`V42` و `V44`). درخت کاری **۴۵ فایل مهاجرت** دارد که `V43__jaas_doctor_call_start.sql` و `V45__virtual_session_fallback_link.sql` ردیابی‌نشده‌اند. `V45` فقط مهاجرت لینک جایگزین مشترک است، commit نشده و روی پایگاه‌دادهٔ عملیاتی/تولید اعمال نشده؛ اجرای آن در محیط جداگانهٔ موقت PostgreSQL 16 در `Stage 2.2.1` شواهد تاریخی است.
+- **در کد فعلی وجود ندارد:** لایهٔ انتزاع ارائه‌دهنده، انتخاب ارائه‌دهنده، `Provider`/`ProviderStatus`، `fallback_reason`، `failover_count`، پایش سلامت، `failover`، اتصال بک‌اند به `Jitsi` سلف‌هاست (`infra/jitsi` فقط زیرساخت آماده است) و مسیرهای `reconnect`/`provider status`/`end session`. لینک جایگزین مشترک به‌صورت جریان دستی جداگانه وجود دارد، اما آداپتور ارائه‌دهنده یا بخشی از انتخاب خودکار ارائه‌دهنده نیست.
 - اصلاح نسبت به متن قدیمی همین فصل: در `pom.xml` کتابخانهٔ `jjwt` 0.13.0 و `Testcontainers` 1.21.4 اکنون وجود دارند؛ جملهٔ «کتابخانهٔ JWT وجود ندارد» و «بدون Testcontainers» در بخش‌های قدیمی با کد فعلی نمی‌خواند.
 - اصلاح جدول یکپارچه‌سازی: `MeetingUrlGenerator` اکنون آدرس مدیریت‌شدهٔ `JaaS` (`https://<domain>/<appId>/hamyar-<32 hex>`) می‌سازد، نه `meet.jit.si`؛ و `SessionService.session` توکن امضاشده برمی‌گرداند.
 
@@ -24,9 +25,9 @@
 | شکاف | اقدام |
 |---|---|
 | نبود پورت و انتخاب متمرکز ارائه‌دهنده | ساخت `VideoProvider`، سه آداپتور و `ProviderSelectionService` با قفل/ثبت تصمیم |
-| نبود فیلدهای دادهٔ هدف | مهاجرت جدید (پیشنهاد `V45`) و `enum`های `Provider`/`ProviderStatus` |
+| نبود فیلدهای دادهٔ هدف (فرادادهٔ ارائه‌دهنده) | مهاجرت پیشنهادی آیندهٔ `V46__multi_provider_video.sql` (ساخته‌نشده) و `enum`های `Provider`/`ProviderStatus`؛ `V45` فقط لینک جایگزین مشترک است |
 | نبود اتصال به `Jitsi` سلف‌هاست | پیکربندی `HAMYAR_JITSI_*`، توکن `HS256` و `healthCheck` چهار سرویس |
-| نبود لینک جایگزین مشترک و مسیرهای `reconnect`/`status` | پیاده‌سازی افزایشی بدون شکستن قراردادهای فعلی |
+| نبود آداپتور ارائه‌دهندهٔ `FALLBACK_LINK` و انتخاب خودکار ارائه‌دهنده (جریان دستی لینک جایگزین مشترک Google Meet در Phase 2 پیاده‌سازی شده است)، به‌همراه مسیرهای `reconnect`/`status` | افزودن آداپتور آیندهٔ `FALLBACK_LINK` و اتصال آن به `ProviderSelectionService` و پیاده‌سازی `reconnect`/`status` به‌صورت افزایشی و بدون شکستن قراردادهای فعلی و بدون تغییر جریان دستی Phase 2 |
 
 ---
 
@@ -54,7 +55,7 @@
 | کشف پزشک: جست‌وجو، نزدیک‌ترین (haversine)، پروفایل عمومی، امتیاز | `doctor/` |
 | دسترس‌پذیری نوبت: اسلات تک، تولید انبوه هفتگی، فهرست عمومی اسلات‌ها، نزدیک‌ترین نوبت آزاد | `doctor/` |
 | نوبت‌ها: پیش‌نمایش، رزرو، فهرست، جزئیات، جابه‌جایی، لغو، تکمیل، اشتراک‌گذاری ارزیابی | `appointment/` |
-| ویزیت مجازی: ردیف جلسه، پنجرهٔ لینک ورود، لینک جایگزین‌شده توسط پزشک | `appointment/` |
+| ویزیت مجازی: ردیف جلسه، پنجرهٔ لینک ورود `JaaS`، ثبت دستی لینک جایگزین مشترک Google Meet توسط پزشک و بازیابی آن برای هر دو طرف | `appointment/`، `video/` |
 | دستیار رزرو با صدا/متن (پیشنهادها) | `appointment/service/BookingProposalService.java` |
 | نظرات همراه با بازبینی مدیر | `appointment/service/ReviewService.java`، `admin/` |
 | فید اعلان درون‌برنامه‌ای + ایمیل خروجی (OTP، نوبت، یادآوری) | `notification/` |
@@ -113,6 +114,7 @@
 | Redis | واقعی و برای هر جریان احراز هویت و اعتبارسنجی توکن الزامی | `auth/otp/OtpService.java`، `auth/service/AccessTokenStore.java`، `common/security/JwtAuthenticationFilter.java` |
 | SMTP (پیش‌فرض Gmail) | آداپتور واقعی و `@Primary` وقتی `spring.mail.host` تنظیم شده باشد؛ `MailConfig` پیش‌فرض `smtp.gmail.com:587` با STARTTLS | `notification/email/` |
 | JaaS (Jitsi as a Service) | توکن `RS256` برای اتاق مدیریت‌شدهٔ `https://<domain>/<appId>/hamyar-<32 hex>` و وب‌هوک امضاشدهٔ `POST /webhooks/jaas` | `doctor/service/MeetingUrlGenerator.java`، `video/service/JaasTokenIssuer.java`، `video/api/JaasWebhookController.java` |
+| Google Meet (لینک جایگزین مشترک) | **بدون اتصال API**: پزشک نشانی Google Meet را دستی ثبت می‌کند و بک‌اند آن را اعتبارسنجی و ذخیره می‌کند؛ هر دو طرف همان لینک را تا انقضا دریافت می‌کنند | `appointment/api/FallbackLinkController.java`، `video/service/FallbackLinkService.java`، `video/service/GoogleMeetUrlValidator.java` |
 | Jitsi self-hosted (زیرساخت) | فقط پشتهٔ `infra/jitsi` آماده است؛ اتصال بک‌اند **پیاده‌سازی نشده** | `infra/jitsi/docker-compose.yaml`، `infra/jitsi/README.md` |
 | تبدیل گفتار به متن | **یکپارچه نشده**؛ stub که `IntegrationUnavailableException` (`503 SRV-002`) پرتاب می‌کند | `common/integration/NotConfiguredSpeechToTextClient.java` |
 | تحلیل علائم با LLM | **یکپارچه نشده**؛ فقط قاعده‌محور | `assessment/service/RuleBasedSymptomAnalyzer.java` |
@@ -132,6 +134,7 @@
 - پیش‌نمایش/رزرو/فهرست/جزئیات/جابه‌جایی/لغو/تکمیل نوبت، پنجرهٔ جلسهٔ مجازی، اشتراک‌گذاری ارزیابی،
   نظرات بازبینی‌شده.
 - فید اعلان‌ها، تأیید و بازبینی مدیر، دادهٔ مرجع جغرافیایی، ارزیابی قاعده‌محور.
+- لینک جایگزین مشترک Google Meet: ثبت دستی توسط پزشک، اعتبارسنجی نشانی، ذخیرهٔ ماندگار با انقضا، بازیابی مشترک برای پزشک و بیمار، و قواعد ثبت/جایگزینی (Phase 2).
 
 **موجود به‌صورت stub یا در دسترس نبودن**
 
@@ -168,4 +171,5 @@
 
 - بخش‌های «راهنمای جهت‌دهی»، الف (وضعیت فعلی)، ب (هدف) و ج (شکاف) اضافه شد.
 - یکپارچه‌سازی ویدیو از «تولید URL سادهٔ `meet.jit.si`» به واقعیت کد فعلی (`JaaS` با توکن `RS256`، وب‌هوک امضاشده و جدول‌های ویدیویی) اصلاح شد و پشتهٔ `infra/jitsi` به‌عنوان «آماده اما وصل‌نشده» ثبت شد.
-- شمارش‌های فعلی مخزن (۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده در `main`؛ به‌همراه `V43` ردیابی‌نشده در درخت کاری) و وجود `jjwt`/`Testcontainers` اصلاح شد.
+- شمارش‌های فعلی مخزن (۲۸ کنترلر، ۴۴ موجودیت، ۴۳ مهاجرت ردیابی‌شده در `main`؛ به‌همراه `V43` و `V45` ردیابی‌نشده در درخت کاری) و وجود `jjwt`/`Testcontainers` اصلاح شد.
+- **به‌روزرسانی Phase 2:** جریان دستی لینک جایگزین مشترک Google Meet، کلاس‌ها و مسیرهای آن، نبود اتصال Google API و وضعیت دقیق `V45` افزوده شد؛ `V46` ساخته نشده است.
