@@ -677,3 +677,120 @@ a:hover, button:hover {
   width: 100% !important;
 }
 
+
+/* ============================================================
+   Motion design system (RTL-safe, reduced-motion aware)
+   ============================================================ */
+:root {
+  --motion-fast: 150ms;
+  --motion-base: 220ms;
+  --motion-slow: 420ms;
+  --motion-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@keyframes hamyar-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page-transition {
+  animation: hamyar-page-in var(--motion-slow) var(--motion-ease) both;
+}
+
+@keyframes hamyar-menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hamyar-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.reveal-item {
+  opacity: 0;
+  transform: translateY(10px);
+  transition:
+    opacity var(--motion-slow) var(--motion-ease),
+    transform var(--motion-slow) var(--motion-ease);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.reveal-item.reveal-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes hamyar-badge-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.notification-badge-pulse .MuiBadge-badge {
+  animation: hamyar-badge-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes hamyar-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-line {
+  border-radius: 8px;
+  background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 37%, #eef2f7 63%);
+  background-size: 200% 100%;
+  animation: hamyar-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .page-transition,
+  .notification-badge-pulse .MuiBadge-badge,
+  .skeleton-line {
+    animation: none !important;
+  }
+  .reveal-item {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .MuiPopover-paper,
+  .MuiMenu-paper,
+  .MuiDialog-paper {
+    animation: none !important;
+    transition: none !important;
+  }
+}

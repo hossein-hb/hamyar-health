@@ -3,7 +3,7 @@ import { Card, CardContent, List, ListItem, ListItemText, Stack, Typography } fr
 
 export default function AccessibilityPage() {
   return (
-    <Stack spacing={3} sx={{ maxWidth: 720 }}>
+    <Stack spacing={3} sx={{ width: '100%' }}>
       <Typography variant="h4" sx={{ fontWeight: 800 }}>
         راهنمای دسترسی‌پذیری همیار سلامت
       </Typography>

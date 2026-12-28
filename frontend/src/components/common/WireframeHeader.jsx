@@ -39,7 +39,7 @@ export default function WireframeHeader({
       </div>
 
       <div className="wf-header-user">
-        <div style={{ textAlign: 'left', lineHeight: 1.3 }}>
+        <div style={{ textAlign: 'start', lineHeight: 1.3 }}>
           <div style={{ fontWeight: 'bold', fontSize: 'var(--font-size-base)' }}>{userName}</div>
           <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>
             {isDoctor ? 'نقش: پزشک متخصص' : 'نقش: بیمار / کاربر سامانه'}

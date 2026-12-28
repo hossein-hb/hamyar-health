@@ -26,6 +26,17 @@ import { authService } from '../../services/authService';
 import { appointmentService, Specialty } from '../../services/appointmentService';
 import { UserRole } from '../../types/auth';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
+import {
+  EMAIL_HELPER_TEXT,
+  MEDICAL_LICENSE_HELPER_TEXT,
+  NATIONAL_ID_HELPER_TEXT,
+  PHONE_HELPER_TEXT,
+  isValidEmail,
+  isValidIranPhone,
+  isValidMedicalLicense,
+  isValidNationalId
+} from '../../utils/validation';
+import { normalizeDigits } from '../../utils/text';
 import HealthIllustration from './components/HealthIllustration';
 
 interface RegisterPageProps {
@@ -83,9 +94,9 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
     e.preventDefault();
     setErrorMsg('');
     setFieldErrors({});
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!email.trim() || !isValidEmail(email)) {
       setErrorMsg('لطفاً یک نشانی ایمیل معتبر وارد کنید.');
-      setFieldErrors({ email: 'نشانی ایمیل معتبر نیست.' });
+      setFieldErrors({ email: 'نشانی ایمیل معتبر نیست. نمونه صحیح: name@example.com' });
       return;
     }
     setIsLoading(true);
@@ -129,14 +140,19 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
 
     const nextFieldErrors: Record<string, string> = {};
     if (!fullName.trim()) nextFieldErrors.fullName = 'نام و نام خانوادگی الزامی است.';
-    if (!/^[0-9\u06F0-\u06F9\u0660-\u0669]{10}$/.test(nationalId.trim())) {
+    if (!isValidNationalId(nationalId)) {
       nextFieldErrors.nationalId = 'کد ملی باید دقیقاً ۱۰ رقم باشد.';
+    }
+    if (phone.trim() && !isValidIranPhone(phone)) {
+      nextFieldErrors.phone = `شماره تماس باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹`;
     }
     if (!password || password.length < 8) {
       nextFieldErrors.password = 'رمز عبور باید حداقل ۸ کاراکتر باشد.';
     }
     if (role === 'DOCTOR' && !medicalLicense.trim()) {
       nextFieldErrors.licenseNumber = 'شماره نظام پزشکی برای ثبت‌نام پزشک الزامی است.';
+    } else if (role === 'DOCTOR' && !isValidMedicalLicense(medicalLicense)) {
+      nextFieldErrors.licenseNumber = 'شماره نظام پزشکی معتبر نیست؛ حداقل ۴ رقم وارد کنید (مانند ۱۲۳۴۵۶).';
     }
     const selectedSpecialty = specialties.find((specialty) => specialty.name === specialtyName);
     if (role === 'DOCTOR' && !selectedSpecialty) {
@@ -159,11 +175,11 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
         email: email.trim(),
         password,
         fullName: fullName.trim(),
-        phone: phone.trim() || undefined,
-        nationalId: nationalId.trim(),
+        phone: normalizeDigits(phone).trim() || undefined,
+        nationalId: normalizeDigits(nationalId).trim(),
         signupToken,
         role: backendRole,
-        medicalLicense: backendRole === 'DOCTOR' ? medicalLicense.trim() : undefined,
+        medicalLicense: backendRole === 'DOCTOR' ? normalizeDigits(medicalLicense.trim()) : undefined,
         specialtyId: backendRole === 'DOCTOR' ? selectedSpecialty?.id : undefined
       });
       if (backendRole === 'DOCTOR' || res.pendingVerification) {
@@ -229,9 +245,11 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="example@domain.com"
+                    placeholder="name@example.com"
                     required
                     autoComplete="email"
+                    error={Boolean(fieldErrors.email)}
+                    helperText={fieldErrors.email || EMAIL_HELPER_TEXT}
                     slotProps={{ htmlInput: { dir: 'auto' } }}
                   />
                   <Button type="submit" variant="contained" size="large" disabled={isLoading}>
@@ -309,7 +327,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                     placeholder="0012345678"
                     required
                     error={Boolean(fieldErrors.nationalId)}
-                    helperText={fieldErrors.nationalId}
+                    helperText={fieldErrors.nationalId || NATIONAL_ID_HELPER_TEXT}
                     slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'numeric', maxLength: 10 } }}
                   />
                   <TextField
@@ -321,7 +339,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                     }}
                     placeholder="09123456789"
                     error={Boolean(fieldErrors.phone)}
-                    helperText={fieldErrors.phone}
+                    helperText={fieldErrors.phone || PHONE_HELPER_TEXT}
                     slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'tel' } }}
                   />
                   <TextField
@@ -349,8 +367,10 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
                           if (fieldErrors.licenseNumber) setFieldErrors((p) => ({ ...p, licenseNumber: '' }));
                         }}
                         required
+                        placeholder="123456"
                         error={Boolean(fieldErrors.licenseNumber)}
-                        helperText={fieldErrors.licenseNumber}
+                        helperText={fieldErrors.licenseNumber || MEDICAL_LICENSE_HELPER_TEXT}
+                        slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'numeric' } }}
                       />
                       <TextField
                         select
@@ -419,7 +439,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
           </Stack>
         </CardContent>
         </Box>
-        <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderRight: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderInlineStart: '1px solid', borderColor: 'divider' }}>
           <HealthIllustration />
           <Typography variant="h5" sx={{ fontWeight: 800, textAlign: 'center', mt: 1 }}>همراه سلامت خود باشید</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 320, mt: 1 }}>با ساخت حساب، خدمات سلامت را در یک فضای امن و ساده دنبال کنید.</Typography>

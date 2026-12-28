@@ -54,7 +54,7 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
         <Box sx={{ display: 'flex', alignItems: 'center', p: { xs: 2.5, sm: 5, md: 6 } }}>
           <CardContent sx={{ p: 0, width: '100%', maxWidth: 440, mx: 'auto' }}>
             <Stack spacing={{ xs: 2.5, sm: 3 }}>
-              <Box sx={{ textAlign: 'right' }}>
+              <Box sx={{ textAlign: 'start' }}>
                 <Stack direction="row" spacing={1.25} sx={{ mb: 3, alignItems: 'center' }}>
                   <Box sx={{ display: 'grid', placeItems: 'center', width: 42, height: 42, bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 3 }}><FavoriteRounded fontSize="small" /></Box>
                   <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>همیار سلامت</Typography>
@@ -62,12 +62,12 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
                 <Typography variant="h4" sx={{ fontWeight: 800, mb: 1 }}>خوش آمدید</Typography>
                 <Typography variant="body2" color="text.secondary">برای مدیریت نوبت‌های پزشکی، نوبت‌های پزشکی و پرونده سلامت وارد شوید.</Typography>
               </Box>
-              {errorMsg && <Alert severity="error" role="alert" sx={{ textAlign: 'right', '& .MuiAlert-icon': { mr: 0, ml: 1 } }}>{errorMsg}</Alert>}
+              {errorMsg && <Alert severity="error" role="alert" sx={{ textAlign: 'start' }}>{errorMsg}</Alert>}
               <Box component="form" onSubmit={handleSubmit} noValidate>
                 <Stack spacing={2}>
                   <TextField label="ایمیل یا نام کاربری" type="text" value={email} onChange={(e) => { setEmail(e.target.value); if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' })); }} required autoComplete="username" error={Boolean(fieldErrors.email)} helperText={fieldErrors.email} slotProps={{ htmlInput: { dir: 'auto' } }} />
                   <TextField label="رمز عبور" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => { setPassword(e.target.value); if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: '' })); }} required autoComplete="current-password" error={Boolean(fieldErrors.password)} helperText={fieldErrors.password} slotProps={{ input: { endAdornment: <InputAdornment position="end" sx={{ mr: 0, ml: 0.5 }}><IconButton aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} onClick={() => setShowPassword((v) => !v)} edge="end">{showPassword ? <VisibilityOff /> : <Visibility />}</IconButton></InputAdornment> } }} />
-                  <Box sx={{ textAlign: 'left', mt: -0.5 }}><Link component="button" type="button" variant="body2" onClick={() => onNavigate('reset-password')} underline="hover">رمز عبور خود را فراموش کرده‌اید؟</Link></Box>
+                  <Box sx={{ textAlign: 'start', mt: -0.5 }}><Link component="button" type="button" variant="body2" onClick={() => onNavigate('reset-password')} underline="hover">رمز عبور خود را فراموش کرده‌اید؟</Link></Box>
                   <Button type="submit" variant="contained" size="large" fullWidth disabled={isLoading} endIcon={<LoginIcon />} sx={{ mt: 0.5, minHeight: 52, gap: 1, borderRadius: 3 }}>{isLoading ? 'در حال ورود…' : 'ورود به حساب'}</Button>
                 </Stack>
               </Box>
@@ -76,7 +76,7 @@ export default function LoginPage({ onNavigate, onRoleChange }: LoginPageProps) 
             </Stack>
           </CardContent>
         </Box>
-        <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderRight: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: 4, py: 5, bgcolor: '#F0FAF8', borderInlineStart: '1px solid', borderColor: 'divider' }}>
           <HealthIllustration />
           <Typography variant="h5" sx={{ fontWeight: 800, textAlign: 'center', mt: 1 }}>سلامتی، همراه شما</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', maxWidth: 300, mt: 1 }}>نوبت‌های پزشکی و خدمات سلامت را در یک فضای امن و ساده مدیریت کنید.</Typography>

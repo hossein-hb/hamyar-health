@@ -20,6 +20,8 @@ import { FontSizeOption, UserPreferences, userService } from '../../services/use
 import { appointmentService, DoctorProfile } from '../../services/appointmentService';
 import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
+import { PHONE_HELPER_TEXT, isValidIranPhone } from '../../utils/validation';
+import { normalizeDigits } from '../../utils/text';
 
 interface SettingsPageProps {
   elderlyMode: boolean;
@@ -88,12 +90,25 @@ export default function SettingsPage({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingProfile(true);
     setError('');
     setFieldErrors({});
     setSuccess('');
+    const nextFieldErrors: Record<string, string> = {};
+    if (!fullName.trim()) nextFieldErrors.fullName = 'نام و نام خانوادگی را وارد کنید.';
+    if (phone.trim() && !isValidIranPhone(phone)) {
+      nextFieldErrors.phone = 'شماره تماس معتبر نیست. باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹';
+    }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setError('لطفاً خطاهای فرم را برطرف کنید.');
+      return;
+    }
+    setSavingProfile(true);
     try {
-      await userService.updateProfile({ fullName: fullName.trim(), phone: phone.trim() || undefined });
+      await userService.updateProfile({
+        fullName: fullName.trim(),
+        phone: normalizeDigits(phone).trim() || undefined
+      });
       setSuccess('اطلاعات حساب کاربری با موفقیت به‌روزرسانی شد.');
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در ذخیره تغییرات.'));
@@ -149,7 +164,7 @@ export default function SettingsPage({
   const isDoctor = profileRole === 'DOCTOR';
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 640 }}>
+    <Stack spacing={3} sx={{ width: '100%' }}>
       <Box>
         <Typography variant="h4" sx={{ fontWeight: 800 }} gutterBottom>
           تنظیمات حساب کاربری
@@ -234,9 +249,10 @@ export default function SettingsPage({
                         setPhone(e.target.value);
                         if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
                       }}
+                      placeholder="09123456789"
                       error={Boolean(fieldErrors.phone)}
-                      helperText={fieldErrors.phone}
-                      slotProps={{ htmlInput: { dir: 'ltr' } }}
+                      helperText={fieldErrors.phone || PHONE_HELPER_TEXT}
+                      slotProps={{ htmlInput: { dir: 'ltr', inputMode: 'tel' } }}
                     />
                     <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={savingProfile}>
                       {savingProfile ? 'در حال ذخیره...' : 'ذخیره مشخصات'}
