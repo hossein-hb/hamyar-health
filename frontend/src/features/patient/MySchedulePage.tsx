@@ -20,6 +20,7 @@ import {
   SlotStatus
 } from '../../services/appointmentService';
 import JalaliDatePicker from '../../components/common/JalaliDatePicker';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
@@ -43,6 +44,7 @@ interface MySchedulePageProps {
 }
 
 const RESCHEDULE_WINDOW_DAYS = 14;
+const APPOINTMENTS_PAGE_SIZE = 10;
 
 const slotStatusOf = (slot: AvailabilitySlot): SlotStatus =>
   slot.status ?? (slot.isBookable === false || slot.isBooked ? 'BOOKED' : 'AVAILABLE');
@@ -50,6 +52,8 @@ const slotStatusOf = (slot: AvailabilitySlot): SlotStatus =>
 export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
   const [date, setDate] = useState(() => todayDateKey());
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
+  const [appointmentsPage, setAppointmentsPage] = useState(0);
+  const [appointmentsTotalPages, setAppointmentsTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -74,9 +78,17 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
       const result = await appointmentService.listMyAppointments({
         from: start.toISOString(),
         to: end.toISOString(),
-        size: 100
+        page: appointmentsPage,
+        size: APPOINTMENTS_PAGE_SIZE
       });
-      const list = (result?.content || [])
+      const content = result?.content || [];
+      const totalPages = typeof result?.totalPages === 'number' ? result.totalPages : 0;
+      setAppointmentsTotalPages(totalPages);
+      if (appointmentsPage > 0 && (content.length === 0 || appointmentsPage >= totalPages)) {
+        setAppointmentsPage(Math.max(0, Math.min(appointmentsPage - 1, Math.max(0, totalPages - 1))));
+        return;
+      }
+      const list = content
         .filter((item) => dateKeyInTehran(item.startAt) === date)
         .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
       setAppointments(list);
@@ -85,7 +97,7 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [date, appointmentsPage]);
 
   useEffect(() => {
     void fetchAppointments();
@@ -211,6 +223,7 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
             onChange={(nextDate) => {
               setSuccess('');
               setDate(nextDate);
+              setAppointmentsPage(0);
             }}
             data-testid="schedule-date"
           />
@@ -276,6 +289,13 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
               </CardContent>
             </Card>
           ))}
+          <SimplePagination
+            page={appointmentsPage}
+            totalPages={appointmentsTotalPages}
+            onChange={setAppointmentsPage}
+            disabled={loading}
+            ariaLabel="صفحه‌بندی نوبت‌های روزانه"
+          />
         </Stack>
       )}
 

@@ -8,7 +8,6 @@ import {
   Grid,
   InputLabel,
   MenuItem,
-  Pagination,
   Select,
   Stack,
   Typography
@@ -17,6 +16,7 @@ import {
   Add as AddIcon,
   ConfirmationNumber as TicketIcon
 } from '@mui/icons-material';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { TicketStatusChip } from '../../components/tickets/TicketStatusChip';
 import {
@@ -75,9 +75,15 @@ export default function TicketListPage({ onNavigate }: TicketListPageProps) {
         status: statusFilter || undefined,
         category: categoryFilter || undefined
       });
-      setTickets(res?.content || []);
-      setTotalPages(res?.totalPages || 0);
+      const content = res?.content || [];
+      const nextTotalPages = res?.totalPages || 0;
+      setTotalPages(nextTotalPages);
       setTotalElements(res?.totalElements || 0);
+      if (page > 0 && (content.length === 0 || page >= nextTotalPages)) {
+        setPage(Math.max(0, Math.min(page - 1, Math.max(0, nextTotalPages - 1))));
+        return;
+      }
+      setTickets(content);
     } catch (err: unknown) {
       setError(toTicketError(err, 'خطا در دریافت لیست تیکت‌ها.').message);
     } finally {
@@ -260,18 +266,13 @@ export default function TicketListPage({ onNavigate }: TicketListPageProps) {
             ))}
           </Grid>
 
-          {totalPages > 1 && (
-            <Box sx={{ display: 'flex', justifyContent: 'center', pt: 1 }}>
-              <Pagination
-                count={totalPages}
-                page={page + 1}
-                onChange={(_, nextPage) => setPage(nextPage - 1)}
-                color="primary"
-                showFirstButton
-                showLastButton
-              />
-            </Box>
-          )}
+          <SimplePagination
+            page={page}
+            totalPages={totalPages}
+            onChange={setPage}
+            disabled={loading}
+            ariaLabel="صفحه‌بندی تیکت‌ها"
+          />
         </>
       )}
     </Stack>

@@ -97,8 +97,15 @@ function mockBackend(
 ) {
   mockedApiRequest.mockImplementation(async (url: string) => {
     if (url === '/specialties') return [] as never;
-    if (url === '/doctors') {
-      return { content: options.doctors ?? [doctorWithSlot, doctorWithoutSlot] } as never;
+    if (url === '/doctors' || url.startsWith('/doctors?')) {
+      const content = options.doctors ?? [doctorWithSlot, doctorWithoutSlot];
+      return {
+        content,
+        page: 0,
+        size: 9,
+        totalElements: content.length,
+        totalPages: content.length > 0 ? 1 : 0
+      } as never;
     }
     if (url.includes('/slots')) {
       const query = new URLSearchParams(url.split('?')[1] ?? '');
@@ -526,4 +533,45 @@ describe('DoctorBookingPage', () => {
       expect(requested).toBe(requestedBefore + 1);
     });
   });
+
+  it('paginates doctors and resets to the first page when the search changes', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/specialties') return [] as never;
+      if (url === '/doctors' || url.startsWith('/doctors?')) {
+        const query = new URLSearchParams(url.split('?')[1] ?? '');
+        const page = Number(query.get('page') ?? '0');
+        return {
+          content: [
+            {
+              ...doctorWithSlot,
+              id: 100 + page,
+              name: page === 0 ? 'دکتر صفحه اول' : 'دکتر صفحه دوم'
+            }
+          ],
+          page,
+          size: 9,
+          totalElements: 12,
+          totalPages: 2
+        } as never;
+      }
+      return {} as never;
+    });
+
+    render(<DoctorBookingPage />);
+    expect(await screen.findByText('صفحه ۱ از ۲')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
+    expect(await screen.findByText('دکتر صفحه دوم')).toBeDefined();
+    expect(mockedApiRequest).toHaveBeenCalledWith(expect.stringContaining('page=1&size=9'));
+
+    fireEvent.change(screen.getByLabelText('جستجوی نام پزشک یا تخصص'), {
+      target: { value: 'قلب' }
+    });
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenLastCalledWith(
+        expect.stringMatching(/\/doctors\?.*page=0&.*size=9/)
+      );
+    });
+  });
+
 });

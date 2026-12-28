@@ -746,10 +746,10 @@ html {
 @keyframes hamyar-badge-pulse {
   0%,
   100% {
-    transform: scale(1);
+    transform: translate(var(--Badge-translate, 0, 0)) scale(1);
   }
   50% {
-    transform: scale(1.12);
+    transform: translate(var(--Badge-translate, 0, 0)) scale(1.12);
   }
 }
 

@@ -81,21 +81,24 @@ export function AppShell({
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const mainRef = useRef<HTMLElement | null>(null);
+  const unreadRequestRef = useRef(0);
 
   const refreshUnread = useCallback(async () => {
+    const requestId = ++unreadRequestRef.current;
     if (!currentUser) {
       setUnreadCount(0);
       return;
     }
     try {
       const result = await notificationService.list({ unreadOnly: true, page: 0, size: 1 });
+      if (unreadRequestRef.current !== requestId) return;
       const count =
         typeof result?.totalElements === 'number'
           ? result.totalElements
           : Array.isArray(result?.content)
           ? result.content.length
           : 0;
-      setUnreadCount(Math.max(0, count));
+      setUnreadCount(Number.isFinite(count) ? Math.max(0, count) : 0);
     } catch {
       // The badge is a hint only; a failed poll must not disturb the page.
     }
@@ -106,13 +109,18 @@ export function AppShell({
     const handleRefresh = () => {
       void refreshUnread();
     };
-    const timer = window.setInterval(handleRefresh, 60_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') handleRefresh();
+    };
+    const timer = window.setInterval(handleRefresh, 30_000);
     window.addEventListener('focus', handleRefresh);
     window.addEventListener('hamyar:notifications-changed', handleRefresh);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', handleRefresh);
       window.removeEventListener('hamyar:notifications-changed', handleRefresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [refreshUnread, activeScreen]);
 
@@ -319,7 +327,7 @@ export function AppShell({
             </Typography>
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, overflow: 'visible' }}>
             {currentUser && (
               <Tooltip title={bellLabel}>
                 <IconButton
@@ -327,22 +335,34 @@ export function AppShell({
                   aria-label={bellLabel}
                   size="small"
                   data-testid="notification-bell"
+                  sx={{ overflow: 'visible' }}
                 >
                   <Badge
                     badgeContent={
-                      unreadCount > 99 ? '۹۹+' : unreadCount > 0 ? formatPersianNumber(unreadCount) : 0
+                      unreadCount > 99 ? '۹۹+' : formatPersianNumber(unreadCount)
                     }
+                    invisible={unreadCount <= 0}
+                    showZero={false}
                     color="error"
                     overlap="circular"
                     max={99}
                     className={unreadCount > 0 ? 'notification-badge-pulse' : undefined}
                     anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
                     sx={{
+                      overflow: 'visible',
                       '& .MuiBadge-badge': {
                         bgcolor: '#DC2626',
                         color: '#FFFFFF',
                         fontWeight: 700,
-                        fontSize: '0.68rem'
+                        fontSize: '0.68rem',
+                        minWidth: 18,
+                        height: 18,
+                        padding: '0 5px',
+                        borderRadius: 999,
+                        border: '2px solid',
+                        borderColor: 'background.paper',
+                        boxSizing: 'border-box',
+                        zIndex: 2
                       }
                     }}
                   >
@@ -366,6 +386,9 @@ export function AppShell({
                   anchorEl={anchorEl}
                   open={Boolean(anchorEl)}
                   onClose={() => setAnchorEl(null)}
+                  anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                  transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                  slotProps={{ paper: { dir: 'rtl' } }}
                 >
                   <MenuItem disabled>
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>

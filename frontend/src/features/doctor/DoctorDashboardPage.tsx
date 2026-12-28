@@ -49,6 +49,7 @@ interface DoctorDashboardPageProps {
 }
 
 const APPOINTMENTS_PAGE_SIZE = 10;
+const SLOTS_PAGE_SIZE = 5;
 
 const byStartAtAscending = (a: AppointmentSummary, b: AppointmentSummary): number =>
   new Date(a.startAt).getTime() - new Date(b.startAt).getTime();
@@ -58,6 +59,7 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   const [appointmentsPage, setAppointmentsPage] = useState(0);
   const [appointmentsTotalPages, setAppointmentsTotalPages] = useState(0);
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [slotsPage, setSlotsPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -85,7 +87,11 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
       const content = [...(apptsRes?.content || [])].sort(byStartAtAscending);
       setAppointments(content);
       setAppointmentsTotalPages(apptsRes?.totalPages ?? 0);
-      setSlots(Array.isArray(slotsRes) ? slotsRes : []);
+      const loadedSlots = Array.isArray(slotsRes) ? slotsRes : [];
+      setSlots(loadedSlots);
+      setSlotsPage((previous) =>
+        Math.min(previous, Math.max(0, Math.ceil(loadedSlots.length / SLOTS_PAGE_SIZE) - 1))
+      );
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری میز کار پزشک.'));
     } finally {
@@ -246,6 +252,12 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
     </Card>
   );
 
+  const slotsTotalPages = Math.ceil(slots.length / SLOTS_PAGE_SIZE);
+  const pagedSlots = slots.slice(
+    slotsPage * SLOTS_PAGE_SIZE,
+    slotsPage * SLOTS_PAGE_SIZE + SLOTS_PAGE_SIZE
+  );
+
   const slotsCard = (
     <Card sx={{ height: '100%' }}>
       <CardContent>
@@ -260,7 +272,7 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
           />
         ) : (
           <Stack spacing={1.5}>
-            {slots.map((s) => (
+            {pagedSlots.map((s) => (
               <Box
                 key={s.id}
                 sx={{
@@ -293,6 +305,12 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                 </IconButton>
               </Box>
             ))}
+            <SimplePagination
+              page={slotsPage}
+              totalPages={slotsTotalPages}
+              onChange={setSlotsPage}
+              ariaLabel="صفحه‌بندی ساعات حضور"
+            />
           </Stack>
         )}
       </CardContent>

@@ -26,7 +26,7 @@ const mockedService = vi.mocked(adminService);
 const pageOf = <T,>(content: T[]) => ({
   content,
   page: 0,
-  size: 50,
+  size: 10,
   totalElements: content.length,
   totalPages: content.length > 0 ? 1 : 0
 });
@@ -82,7 +82,7 @@ describe('AdminDashboardPage review moderation', () => {
     await openReviewsTab();
 
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', page: 0, size: 10 });
     });
     const card = await screen.findByTestId('review-card-77');
     expect(within(card).getByText('در انتظار بررسی')).toBeDefined();
@@ -120,24 +120,24 @@ describe('AdminDashboardPage review moderation', () => {
     render(<AdminDashboardPage />);
     await openReviewsTab();
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', page: 0, size: 10 });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'تأیید شده' }));
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'APPROVED', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'APPROVED', page: 0, size: 10 });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'رد شده' }));
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'REJECTED', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'REJECTED', page: 0, size: 10 });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'همه' }));
     await waitFor(() => {
       const calls = mockedService.listReviews.mock.calls;
       const lastCall = calls[calls.length - 1]?.[0];
-      expect(lastCall?.size).toBe(50);
+      expect(lastCall?.size).toBe(10);
       expect(lastCall?.status).toBeUndefined();
     });
   });
@@ -159,7 +159,7 @@ describe('AdminDashboardPage review moderation', () => {
     await waitFor(() => {
       expect(mockedService.listReviews).toHaveBeenCalledTimes(2);
     });
-    expect(mockedService.listReviews).toHaveBeenLastCalledWith({ status: 'PENDING', size: 50 });
+    expect(mockedService.listReviews).toHaveBeenLastCalledWith({ status: 'PENDING', page: 0, size: 10 });
     expect(await screen.findByText('نظری در این وضعیت یافت نشد')).toBeDefined();
     expect(screen.queryByTestId('review-card-77')).toBeNull();
   });
@@ -289,4 +289,46 @@ describe('AdminDashboardPage review moderation', () => {
     ).toBeDefined();
     expect(screen.queryByText('سیاست کارمزد فعال')).toBeNull();
   });
+
+
+  it('paginates the review queue and resets to page one when the status filter changes', async () => {
+    mockedService.listReviews.mockImplementation(async (params: { page?: number } = {}) => ({
+      content: [pendingReview],
+      page: params.page ?? 0,
+      size: 10,
+      totalElements: 25,
+      totalPages: 3
+    }));
+
+    render(<AdminDashboardPage />);
+    await openReviewsTab();
+    await waitFor(() => {
+      expect(mockedService.listReviews).toHaveBeenCalledWith({
+        status: 'PENDING',
+        page: 0,
+        size: 10
+      });
+    });
+    expect(screen.getByText('صفحه ۱ از ۳')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
+    await waitFor(() => {
+      expect(mockedService.listReviews).toHaveBeenLastCalledWith({
+        status: 'PENDING',
+        page: 1,
+        size: 10
+      });
+    });
+    expect(screen.getByText('صفحه ۲ از ۳')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأیید شده' }));
+    await waitFor(() => {
+      expect(mockedService.listReviews).toHaveBeenLastCalledWith({
+        status: 'APPROVED',
+        page: 0,
+        size: 10
+      });
+    });
+  });
+
 });

@@ -165,7 +165,21 @@ export default function JalaliDatePicker({
         onClose={closeCalendar}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { p: 1.5, mt: 0.5, borderRadius: 3, width: 320, dir: 'rtl' } } }}
+        marginThreshold={8}
+        slotProps={{
+          paper: {
+            dir: 'rtl',
+            sx: {
+              p: 1.5,
+              mt: 0.5,
+              borderRadius: 3,
+              width: { xs: 'calc(100vw - 24px)', sm: 320 },
+              maxWidth: 'calc(100vw - 24px)',
+              direction: 'rtl',
+              textAlign: 'start'
+            }
+          }
+        }}
       >
         <Box dir="rtl" data-testid={testId ? `${testId}-calendar` : 'jalali-calendar'}>
           <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>

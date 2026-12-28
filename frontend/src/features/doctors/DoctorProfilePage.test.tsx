@@ -233,7 +233,7 @@ describe('DoctorProfilePage', () => {
       approvedReview.comment
     );
     const pagination = screen.getByTestId('reviews-pagination');
-    fireEvent.click(within(pagination).getByRole('button', { name: /2/ }));
+    fireEvent.click(within(pagination).getByRole('button', { name: /صفحه بعد/ }));
 
     expect(await screen.findByText('نظر صفحه دوم')).toBeDefined();
     await waitFor(() => {
@@ -445,7 +445,7 @@ describe('DoctorProfilePage', () => {
 
     expect(await screen.findByText('نظر پزشک دوازده')).toBeDefined();
     const pagination = screen.getByTestId('reviews-pagination');
-    fireEvent.click(within(pagination).getByRole('button', { name: /2/ }));
+    fireEvent.click(within(pagination).getByRole('button', { name: /صفحه بعد/ }));
     expect(screen.getByText('در حال دریافت نظرات...')).toBeDefined();
 
     view.rerender(<DoctorProfilePage doctorId={13} role="PATIENT" />);
@@ -513,7 +513,7 @@ describe('DoctorProfilePage', () => {
     expect((await screen.findByTestId('approved-review')).textContent).toContain(
       approvedReview.comment
     );
-    fireEvent.click(within(screen.getByTestId('reviews-pagination')).getByRole('button', { name: /2/ }));
+    fireEvent.click(within(screen.getByTestId('reviews-pagination')).getByRole('button', { name: /صفحه بعد/ }));
     expect(await screen.findByText('نظر صفحه دوم پزشک دوازده')).toBeDefined();
 
     mockedApiRequest.mockClear();

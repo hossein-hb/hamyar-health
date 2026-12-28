@@ -329,7 +329,7 @@ describe('TicketNewPage', () => {
     await screen.findByText('صفحه ۱ از ۸');
 
     for (let next = 2; next <= 6; next += 1) {
-      const nextButton = screen.getByRole('button', { name: 'صفحه بعدی' });
+      const nextButton = screen.getByRole('button', { name: 'صفحه بعد' });
       await waitFor(() => expect(nextButton.hasAttribute('disabled')).toBe(false));
       fireEvent.click(nextButton);
       await screen.findByText(`صفحه ${next.toLocaleString('fa-IR')} از ۸`);
@@ -379,7 +379,7 @@ describe('TicketNewPage', () => {
     await screen.findByText('صفحه ۱ از ۸');
 
     for (let next = 2; next <= 7; next += 1) {
-      const nextButton = screen.getByRole('button', { name: 'صفحه بعدی' });
+      const nextButton = screen.getByRole('button', { name: 'صفحه بعد' });
       await waitFor(() => expect(nextButton.hasAttribute('disabled')).toBe(false));
       fireEvent.click(nextButton);
       await screen.findByText(`صفحه ${next.toLocaleString('fa-IR')} از ۸`);
@@ -437,7 +437,7 @@ describe('TicketNewPage', () => {
     await screen.findByText('صفحه ۱ از ۲');
     expect(screen.getByText('نوبت انتخاب‌شده #۹۹۹')).toBeDefined();
 
-    const nextButton = screen.getByRole('button', { name: 'صفحه بعدی' });
+    const nextButton = screen.getByRole('button', { name: 'صفحه بعد' });
     await waitFor(() => expect(nextButton.hasAttribute('disabled')).toBe(false));
     fireEvent.click(nextButton);
     await screen.findByText('صفحه ۲ از ۲');

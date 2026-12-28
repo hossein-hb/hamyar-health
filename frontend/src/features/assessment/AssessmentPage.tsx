@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { MedicalServices as AssessmentIcon } from '@mui/icons-material';
 import { assessmentService, AssessmentResponse } from '../../services/assessmentService';
+import SimplePagination from '../../components/common/SimplePagination';
 import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
@@ -21,6 +22,8 @@ import { formatPersianPlainNumber } from '../../utils/text';
 interface AssessmentPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
 }
+
+const HISTORY_PAGE_SIZE = 10;
 
 const NO_SPECIALTY_MESSAGE =
   'تخصص مشخصی از علائم شما تشخیص داده نشد. لطفاً علائم را کامل‌تر توضیح دهید یا با پزشک عمومی مشورت کنید.';
@@ -35,6 +38,8 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
   const [symptomsText, setSymptomsText] = useState('');
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyTotalPages, setHistoryTotalPages] = useState(0);
   const [error, setError] = useState('');
   const [history, setHistory] = useState<AssessmentResponse[]>([]);
   const [selected, setSelected] = useState<AssessmentResponse | null>(null);
@@ -44,19 +49,34 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
   const [feedbackSuccess, setFeedbackSuccess] = useState('');
   const [feedbackError, setFeedbackError] = useState('');
 
-  useEffect(() => {
-    void loadHistory();
-  }, []);
-
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async (targetPage = historyPage) => {
     setHistoryLoading(true);
     try {
-      const page = await assessmentService.getHistory(0, 20);
-      setHistory(page?.content || []);
+      const page = await assessmentService.getHistory(targetPage, HISTORY_PAGE_SIZE);
+      const content = page?.content || [];
+      const totalPages = typeof page?.totalPages === 'number' ? page.totalPages : 0;
+      setHistoryTotalPages(totalPages);
+      if (targetPage > 0 && (content.length === 0 || targetPage >= totalPages)) {
+        setHistoryPage(Math.max(0, Math.min(targetPage - 1, Math.max(0, totalPages - 1))));
+        return;
+      }
+      setHistory(content);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری تاریخچه.'));
     } finally {
       setHistoryLoading(false);
+    }
+  }, [historyPage]);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
+  const refreshHistoryAfterCreate = async () => {
+    if (historyPage === 0) {
+      await loadHistory(0);
+    } else {
+      setHistoryPage(0);
     }
   };
 
@@ -101,7 +121,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       );
       setFeedbackRating(0);
       setFeedbackSuccess('بازخورد شما با موفقیت ثبت شد. از اینکه به بهبود همیار کمک کردید سپاسگزاریم.');
-      await loadHistory();
+      await loadHistory(historyPage);
     } catch (err: unknown) {
       setFeedbackSuccess('');
       setFeedbackError(
@@ -121,7 +141,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
         setFeedbackSuccess('');
         setFeedbackError('');
       }
-      await loadHistory();
+      await loadHistory(historyPage);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در حذف ارزیابی.'));
     }
@@ -134,7 +154,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       const res = await assessmentService.createFromAudio(file);
       setSymptomsText(res.assessment.text);
       setResult(res.assessment);
-      await loadHistory();
+      await refreshHistoryAfterCreate();
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در ارزیابی صوتی. سرویس تبدیل گفتار به نوشتار ممکن است در دسترس نباشد.'));
     } finally {
@@ -160,7 +180,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
     try {
       const res = await assessmentService.createAssessment({ text: symptomsText.trim() });
       setResult(res);
-      await loadHistory();
+      await refreshHistoryAfterCreate();
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در تحلیل علائم.'));
     } finally {
@@ -392,6 +412,13 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
                   </Stack>
                 </Box>
               ))}
+              <SimplePagination
+                page={historyPage}
+                totalPages={historyTotalPages}
+                onChange={setHistoryPage}
+                disabled={historyLoading}
+                ariaLabel="صفحه‌بندی تاریخچه ارزیابی‌ها"
+              />
             </Stack>
           )}
         </CardContent>

@@ -10,7 +10,6 @@ import {
   FormControl,
   FormControlLabel,
   FormLabel,
-  Pagination,
   Radio,
   RadioGroup,
   Rating,
@@ -25,6 +24,7 @@ import {
   type DoctorReview
 } from '../../services/appointmentService';
 import type { UserRole } from '../../types/auth';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import ReviewForm from '../reviews/ReviewForm';
 import { extractErrorMessage } from '../../utils/errorUtils';
@@ -575,15 +575,15 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
                     </Card>
                   ))}
                 </Stack>
-                {reviewTotalPages > 1 && (
-                  <Stack sx={{ alignItems: 'center' }} data-testid="reviews-pagination">
-                    <Pagination
-                      count={reviewTotalPages}
-                      page={reviewPage + 1}
-                      onChange={(_, value) => handleReviewPageChange(value - 1)}
-                    />
-                  </Stack>
-                )}
+                <Box data-testid="reviews-pagination">
+                  <SimplePagination
+                    page={reviewPage}
+                    totalPages={reviewTotalPages}
+                    onChange={handleReviewPageChange}
+                    disabled={reviewsLoading}
+                    ariaLabel="صفحه‌بندی نظرات پزشک"
+                  />
+                </Box>
               </>
             )}
           </Stack>
