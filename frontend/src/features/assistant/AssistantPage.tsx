@@ -3,6 +3,7 @@ import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Stack, T
 import { assistantService, AssistantOption, AssistantReply, AssistantTurn } from '../../services/assistantService';
 import { appointmentProposalService } from '../../services/draftService';
 import { extractErrorMessage } from '../../utils/errorUtils';
+import { formatDateTime } from '../tickets/ticketLabels';
 
 interface AssistantPageProps {
   onNavigate?: (screenId: string) => void;
@@ -585,7 +586,7 @@ export default function AssistantPage({ onNavigate }: AssistantPageProps) {
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
                           <Chip size="small" label={SESSION_TYPE_LABEL[option.sessionType] || option.sessionType} />
                           <Typography variant="caption" color="text.secondary">
-                            {option.whenText || new Date(option.startAt).toLocaleString('fa-IR')}
+                            {option.whenText || formatDateTime(option.startAt)}
                           </Typography>
                         </Stack>
                       </Box>

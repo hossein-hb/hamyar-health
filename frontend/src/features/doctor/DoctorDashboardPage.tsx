@@ -31,17 +31,32 @@ import {
   AppointmentSummary,
   AvailabilitySlot
 } from '../../services/appointmentService';
+import JalaliDateTimePicker from '../../components/common/JalaliDateTimePicker';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
+import { formatDateTime } from '../tickets/ticketLabels';
+import {
+  appointmentStatusColor,
+  appointmentStatusLabel
+} from '../appointments/appointmentLabels';
+import { formatPersianPlainNumber } from '../../utils/text';
 
 interface DoctorDashboardPageProps {
   initialSection?: 'overview' | 'availability';
   onNavigate?: (screenId: string, params?: Record<string, unknown>) => void;
 }
 
+const APPOINTMENTS_PAGE_SIZE = 10;
+
+const byStartAtAscending = (a: AppointmentSummary, b: AppointmentSummary): number =>
+  new Date(a.startAt).getTime() - new Date(b.startAt).getTime();
+
 export default function DoctorDashboardPage({ initialSection = 'overview', onNavigate }: DoctorDashboardPageProps) {
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
+  const [appointmentsPage, setAppointmentsPage] = useState(0);
+  const [appointmentsTotalPages, setAppointmentsTotalPages] = useState(0);
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -61,17 +76,22 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
     setError('');
     try {
       const [apptsRes, slotsRes] = await Promise.all([
-        appointmentService.getDoctorOwnAppointments({ size: 20 }),
+        appointmentService.getDoctorOwnAppointments({
+          page: appointmentsPage,
+          size: APPOINTMENTS_PAGE_SIZE
+        }),
         appointmentService.getDoctorOwnSlots(false)
       ]);
-      setAppointments(apptsRes?.content || []);
+      const content = [...(apptsRes?.content || [])].sort(byStartAtAscending);
+      setAppointments(content);
+      setAppointmentsTotalPages(apptsRes?.totalPages ?? 0);
       setSlots(Array.isArray(slotsRes) ? slotsRes : []);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری میز کار پزشک.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [appointmentsPage]);
 
   useEffect(() => {
     loadDoctorData();
@@ -88,8 +108,8 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
     if (saving) return;
 
     const nextFieldErrors: Record<string, string> = {};
-    if (!startAt) nextFieldErrors.startAt = 'زمان شروع الزامی است.';
-    if (!endAt) nextFieldErrors.endAt = 'زمان پایان الزامی است.';
+    if (!startAt) nextFieldErrors.startAt = 'تاریخ و ساعت شروع را انتخاب کنید.';
+    if (!endAt) nextFieldErrors.endAt = 'تاریخ و ساعت پایان را انتخاب کنید.';
     if (startAt && endAt && new Date(endAt) <= new Date(startAt)) {
       nextFieldErrors.endAt = 'زمان پایان باید بعد از زمان شروع باشد.';
     }
@@ -168,16 +188,18 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 1.5
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                  transition: 'border-color .2s ease, box-shadow .2s ease',
+                  '&:hover': { borderColor: 'primary.light', boxShadow: '0 4px 14px rgba(15,118,110,.08)' }
                 }}
               >
-                <Box>
+                <Box sx={{ minWidth: 0 }}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    {a.patient?.name || a.patientName || `بیمار #${a.patientId || a.id}`}
+                    {a.patient?.name || a.patientName || `بیمار #${formatPersianPlainNumber(a.patientId || a.id)}`}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {new Date(a.startAt).toLocaleString('fa-IR')} —{' '}
-                    {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
+                    {formatDateTime(a.startAt)} — {a.sessionType === 'VIRTUAL' ? 'مجازی' : 'حضوری'}
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -205,12 +227,19 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                   )}
                   <Chip
                     size="small"
-                    label={a.status}
-                    color={a.status === 'COMPLETED' ? 'success' : a.status === 'CANCELLED' ? 'default' : 'primary'}
+                    label={appointmentStatusLabel(a.status)}
+                    color={appointmentStatusColor(a.status)}
                   />
                 </Stack>
               </Box>
             ))}
+            <SimplePagination
+              page={appointmentsPage}
+              totalPages={appointmentsTotalPages}
+              onChange={(nextPage) => setAppointmentsPage(nextPage)}
+              disabled={loading}
+              ariaLabel="صفحه‌بندی نوبت‌های پزشک"
+            />
           </Stack>
         )}
       </CardContent>
@@ -218,7 +247,7 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   );
 
   const slotsCard = (
-    <Card>
+    <Card sx={{ height: '100%' }}>
       <CardContent>
         <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
           ساعات حضور تعریف‌شده
@@ -242,12 +271,13 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
                   gap: 1.5
                 }}
               >
-                <Box>
+                <Box sx={{ minWidth: 0 }}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    {new Date(s.startAt).toLocaleString('fa-IR')}
+                    {formatDateTime(s.startAt)}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {s.sessionType === 'VIRTUAL'
@@ -271,7 +301,16 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
 
   return (
     <Stack spacing={3}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: { xs: 'stretch', sm: 'center' },
+          flexDirection: { xs: 'column', sm: 'row' },
+          flexWrap: 'wrap',
+          gap: 2
+        }}
+      >
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 800 }}>
             {initialSection === 'availability' ? 'مدیریت ساعات حضور پزشک' : 'میز کار پزشک'}
@@ -292,13 +331,13 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
       ) : initialSection === 'availability' ? (
         slotsCard
       ) : (
-        <Grid container spacing={3}>
+        <Grid container spacing={3} sx={{ alignItems: 'stretch' }}>
           <Grid size={{ xs: 12, md: 6 }}>{appointmentsCard}</Grid>
           <Grid size={{ xs: 12, md: 6 }}>{slotsCard}</Grid>
         </Grid>
       )}
 
-      <Dialog open={slotDialogOpen} onClose={() => !saving && setSlotDialogOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={slotDialogOpen} onClose={() => !saving && setSlotDialogOpen(false)} maxWidth="sm" fullWidth>
         <Box component="form" onSubmit={handleCreateSlot} noValidate>
           <DialogTitle>افزودن ساعت حضور جدید</DialogTitle>
           <DialogContent>
@@ -308,33 +347,29 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                   {dialogError}
                 </Alert>
               )}
-              <TextField
+              <JalaliDateTimePicker
                 label="زمان شروع"
-                type="datetime-local"
                 value={startAt}
-                onChange={(e) => {
-                  setStartAt(e.target.value);
+                onChange={(next) => {
+                  setStartAt(next);
                   if (fieldErrors.startAt) setFieldErrors((p) => ({ ...p, startAt: '' }));
                 }}
                 required
                 disabled={saving}
                 error={Boolean(fieldErrors.startAt)}
                 helperText={fieldErrors.startAt}
-                slotProps={{ inputLabel: { shrink: true } }}
               />
-              <TextField
+              <JalaliDateTimePicker
                 label="زمان پایان"
-                type="datetime-local"
                 value={endAt}
-                onChange={(e) => {
-                  setEndAt(e.target.value);
+                onChange={(next) => {
+                  setEndAt(next);
                   if (fieldErrors.endAt) setFieldErrors((p) => ({ ...p, endAt: '' }));
                 }}
                 required
                 disabled={saving}
                 error={Boolean(fieldErrors.endAt)}
                 helperText={fieldErrors.endAt}
-                slotProps={{ inputLabel: { shrink: true } }}
               />
               <FormControl fullWidth size="small">
                 <InputLabel>نوع ویزیت</InputLabel>

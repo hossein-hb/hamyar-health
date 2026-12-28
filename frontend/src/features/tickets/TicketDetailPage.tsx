@@ -16,6 +16,7 @@ import {
 } from '@mui/icons-material';
 import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { TicketStatusChip } from '../../components/tickets/TicketStatusChip';
+import { formatPersianPlainNumber } from '../../utils/text';
 import {
   ticketService,
   toTicketError,
@@ -39,9 +40,11 @@ interface TicketDetailPageProps {
 
 const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
   PENDING: 'در انتظار',
+  PENDING_PAYMENT: 'در انتظار پرداخت',
   CONFIRMED: 'تأییدشده',
   CANCELLED: 'لغوشده',
-  COMPLETED: 'انجام‌شده',
+  COMPLETED: 'تکمیل‌شده',
+  EXPIRED: 'منقضی‌شده',
   NO_SHOW: 'عدم حضور'
 };
 
@@ -193,7 +196,10 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
                 تراکنش کیف پول مرتبط
               </Typography>
               <Divider />
-              <InfoRow label="شناسه تراکنش" value={`#${ticket.walletTransaction.id}`} />
+              <InfoRow
+                label="شناسه تراکنش"
+                value={`#${formatPersianPlainNumber(ticket.walletTransaction.id)}`}
+              />
               <InfoRow
                 label="نوع تراکنش"
                 value={walletTransactionTypeLabel(ticket.walletTransaction.type)}
@@ -209,11 +215,14 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
               {ticket.walletTransaction.referenceType && (
                 <InfoRow
                   label="مرجع"
-                  value={`${ticket.walletTransaction.referenceType}${
-                    ticket.walletTransaction.referenceId
-                      ? ` — #${ticket.walletTransaction.referenceId}`
-                      : ''
-                  }`}
+                  value={
+                    <span dir="ltr">
+                      {ticket.walletTransaction.referenceType}
+                      {ticket.walletTransaction.referenceId
+                        ? ` — #${formatPersianPlainNumber(ticket.walletTransaction.referenceId)}`
+                        : ''}
+                    </span>
+                  }
                 />
               )}
               <InfoRow
@@ -233,7 +242,10 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
                 تراکنش مالی پزشک مرتبط
               </Typography>
               <Divider />
-              <InfoRow label="شناسه تراکنش" value={`#${ticket.doctorFinancialTransaction.id}`} />
+              <InfoRow
+                label="شناسه تراکنش"
+                value={`#${formatPersianPlainNumber(ticket.doctorFinancialTransaction.id)}`}
+              />
               <InfoRow
                 label="نوع تراکنش"
                 value={doctorTransactionTypeLabel(ticket.doctorFinancialTransaction.transactionType)}
@@ -250,23 +262,26 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
               {ticket.doctorFinancialTransaction.referenceType && (
                 <InfoRow
                   label="مرجع"
-                  value={`${ticket.doctorFinancialTransaction.referenceType}${
-                    ticket.doctorFinancialTransaction.referenceId
-                      ? ` — #${ticket.doctorFinancialTransaction.referenceId}`
-                      : ''
-                  }`}
+                  value={
+                    <span dir="ltr">
+                      {ticket.doctorFinancialTransaction.referenceType}
+                      {ticket.doctorFinancialTransaction.referenceId
+                        ? ` — #${formatPersianPlainNumber(ticket.doctorFinancialTransaction.referenceId)}`
+                        : ''}
+                    </span>
+                  }
                 />
               )}
               {ticket.doctorFinancialTransaction.appointmentId && (
                 <InfoRow
                   label="شناسه نوبت"
-                  value={`#${ticket.doctorFinancialTransaction.appointmentId}`}
+                  value={`#${formatPersianPlainNumber(ticket.doctorFinancialTransaction.appointmentId)}`}
                 />
               )}
               {ticket.doctorFinancialTransaction.paymentId && (
                 <InfoRow
                   label="شناسه پرداخت"
-                  value={`#${ticket.doctorFinancialTransaction.paymentId}`}
+                  value={`#${formatPersianPlainNumber(ticket.doctorFinancialTransaction.paymentId)}`}
                 />
               )}
               <InfoRow
@@ -286,7 +301,7 @@ export default function TicketDetailPage({ ticketId, onNavigate }: TicketDetailP
                 نوبت مرتبط
               </Typography>
               <Divider />
-              <InfoRow label="شماره نوبت" value={`#${ticket.appointment.id}`} />
+              <InfoRow label="شماره نوبت" value={`#${formatPersianPlainNumber(ticket.appointment.id)}`} />
               <InfoRow
                 label="زمان شروع"
                 value={formatDateTime(ticket.appointment.startAt)}

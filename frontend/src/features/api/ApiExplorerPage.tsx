@@ -16,6 +16,8 @@ import {
 import { ExpandMore as ExpandMoreIcon, PlayArrow as RunIcon } from '@mui/icons-material';
 import { ApiError, API_BASE_URL, apiRequest } from '../../services/apiClient';
 import { ErrorState } from '../../components/common/StateFeedback';
+import JalaliDatePicker from '../../components/common/JalaliDatePicker';
+import { formatPersianPlainNumber } from '../../utils/text';
 
 type JsonSchema = {
   $ref?: string;
@@ -229,7 +231,7 @@ export default function ApiExplorerPage() {
         </Typography>
       </Box>
       <TextField label="جستجو در عملیات" value={search} onChange={(event) => setSearch(event.target.value)} fullWidth />
-      <Typography variant="caption" color="text.secondary">{visibleOperations.length} عملیات در Swagger</Typography>
+      <Typography variant="caption" color="text.secondary">{formatPersianPlainNumber(visibleOperations.length)} عملیات در Swagger</Typography>
 
       {groupedOperations.map(([tag, rows]) => (
         <Box key={tag}>
@@ -258,11 +260,27 @@ export default function ApiExplorerPage() {
                       ))}</Stack>}
                       {!!queryParams.length && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ flexWrap: 'wrap' }}>{queryParams.map((param) => {
                         const options = param.schema?.enum || param.schema?.items?.enum || (param.schema?.type === 'boolean' ? [true, false] : []);
-                        const inputType = param.schema?.type === 'integer' || param.schema?.type === 'number' ? 'number' : param.schema?.format === 'date' ? 'date' : 'text';
+                        const queryKey = `${row.key}:${param.name}`;
+                        const currentValue = parameters[row.key]?.[`query:${param.name}`] || '';
+                        const setValue = (value: string) =>
+                          setParameters((current) => ({ ...current, [row.key]: { ...current[row.key], [`query:${param.name}`]: value } }));
+                        if (param.schema?.format === 'date' && !options.length) {
+                          // The picker selects a Jalali day and emits the Gregorian YYYY-MM-DD expected by the API.
+                          return (
+                            <JalaliDatePicker
+                              key={queryKey}
+                              label={`پارامتر: ${param.name}`}
+                              helperText={param.description || 'تاریخ را از تقویم شمسی انتخاب کنید.'}
+                              value={currentValue}
+                              onChange={setValue}
+                            />
+                          );
+                        }
+                        const inputType = param.schema?.type === 'integer' || param.schema?.type === 'number' ? 'number' : 'text';
                         return (
-                          <TextField key={param.name} label={`پارامتر: ${param.name}`} helperText={param.description} value={parameters[row.key]?.[`query:${param.name}`] || ''}
+                          <TextField key={param.name} label={`پارامتر: ${param.name}`} helperText={param.description} value={currentValue}
                             type={inputType} select={Boolean(options.length)}
-                            onChange={(event) => setParameters((current) => ({ ...current, [row.key]: { ...current[row.key], [`query:${param.name}`]: event.target.value } }))}>
+                            onChange={(event) => setValue(event.target.value)}>
                             {options.map((value) => <MenuItem key={String(value)} value={String(value)}>{String(value)}</MenuItem>)}
                           </TextField>
                         );

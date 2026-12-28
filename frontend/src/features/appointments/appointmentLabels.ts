@@ -42,6 +42,26 @@ export function appointmentSessionTypeLabel(sessionType?: string | null): string
   return sessionType || '—';
 }
 
+const SESSION_STATUS_LABELS: Record<string, string> = {
+  PENDING: 'در انتظار',
+  CONFIRMED: 'تأییدشده',
+  CANCELLED: 'لغوشده',
+  COMPLETED: 'تکمیل‌شده',
+  SCHEDULED: 'زمان‌بندی‌شده',
+  IN_PROGRESS: 'در حال انجام',
+  STARTED: 'شروع‌شده',
+  ENDED: 'پایان‌یافته',
+  ACTIVE: 'فعال',
+  EXPIRED: 'منقضی‌شده',
+  NO_SHOW: 'عدم حضور'
+};
+
+/** Persian label of a virtual session state; unknown values are shown as they are. */
+export function sessionStatusLabel(status?: string | null): string {
+  if (!status) return '—';
+  return SESSION_STATUS_LABELS[status] ?? String(status);
+}
+
 export function currencyLabel(currency?: string | null): string {
   if (!currency) return 'تومان';
   return currency === 'IRT' ? 'تومان (IRT)' : currency;
@@ -69,7 +89,7 @@ export function formatAppointmentDate(iso?: string | null): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('fa-IR', {
+  return date.toLocaleDateString('fa-IR-u-ca-persian', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -82,7 +102,7 @@ export function formatAppointmentTime(iso?: string | null): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleTimeString('fa-IR', {
+  return date.toLocaleTimeString('fa-IR-u-ca-persian', {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: APPOINTMENT_TIME_ZONE
@@ -107,7 +127,7 @@ export function appointmentDateKey(value?: string | Date | null): string {
 export function appointmentDayLabel(key: string): string {
   const date = new Date(`${key}T12:00:00Z`);
   if (Number.isNaN(date.getTime())) return key;
-  return date.toLocaleDateString('fa-IR', {
+  return date.toLocaleDateString('fa-IR-u-ca-persian', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

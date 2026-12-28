@@ -683,7 +683,7 @@ describe('AppointmentDetailPage', () => {
       <AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={onNavigate} />
     );
 
-    expect((await screen.findByTestId('appointment-id')).textContent).toContain('#501');
+    expect((await screen.findByTestId('appointment-id')).textContent).toContain('#۵۰۱');
     expect(screen.getByTestId('appointment-duration').textContent).toContain('۳۰ دقیقه');
     expect(screen.getByTestId('appointment-start-time').textContent).toContain('ساعت شروع:');
     expect(screen.getByTestId('appointment-end-time').textContent).toContain('ساعت پایان:');
@@ -728,7 +728,7 @@ describe('AppointmentDetailPage', () => {
     expect(
       mockedApiRequest.mock.calls.filter(([url]) => String(url).endsWith('/session'))
     ).toHaveLength(1);
-    expect(screen.getByTestId('session-details').textContent).toContain('IN_PROGRESS');
+    expect(screen.getByTestId('session-details').textContent).toContain('در حال انجام');
     expect(screen.queryByText(/8x8\.vc/)).toBeNull();
   });
 
@@ -749,7 +749,7 @@ describe('AppointmentDetailPage', () => {
     expect((await screen.findByTestId('session-unavailable')).textContent).toContain(
       'در دسترس نیست'
     );
-    expect(screen.getByTestId('session-details').textContent).toContain('IN_PROGRESS');
+    expect(screen.getByTestId('session-details').textContent).toContain('در حال انجام');
     expect(screen.queryByTestId('join-meeting-button')).toBeNull();
     expect(screen.queryByText(/meet\.example\.test/)).toBeNull();
     expect(screen.queryByTestId('session-join-url')).toBeNull();
@@ -1558,7 +1558,7 @@ describe('AppointmentDetailPage', () => {
       render(<AppointmentDetailPage appointmentId={501} role="PATIENT" onNavigate={vi.fn()} />);
 
       expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
-      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect((await screen.findByTestId('session-details')).textContent).toContain('تأییدشده');
       expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
       expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
       expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
@@ -1589,7 +1589,7 @@ describe('AppointmentDetailPage', () => {
         'خطای سرور در دریافت لینک جایگزین'
       );
       expect(screen.getByTestId('appointment-id')).toBeDefined();
-      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect((await screen.findByTestId('session-details')).textContent).toContain('تأییدشده');
       expect(screen.getByTestId('join-meeting-button')).toBeDefined();
       expect(screen.queryByText('خطا در دریافت جزئیات نوبت.')).toBeNull();
       expect(screen.queryByTestId('fallback-link-form')).toBeNull();
@@ -1691,7 +1691,7 @@ describe('AppointmentDetailPage', () => {
       render(<AppointmentDetailPage appointmentId={501} role="DOCTOR" onNavigate={vi.fn()} />);
 
       expect(await screen.findByTestId('join-meeting-button')).toBeDefined();
-      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect((await screen.findByTestId('session-details')).textContent).toContain('تأییدشده');
       expect(await screen.findByTestId('fallback-link-empty')).toBeDefined();
       expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session');
       expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/session/fallback-link');
@@ -1759,7 +1759,7 @@ describe('AppointmentDetailPage', () => {
         'خطای سرور در دریافت لینک جایگزین'
       );
       expect(screen.getByTestId('appointment-id')).toBeDefined();
-      expect((await screen.findByTestId('session-details')).textContent).toContain('CONFIRMED');
+      expect((await screen.findByTestId('session-details')).textContent).toContain('تأییدشده');
       expect(screen.queryByText('خطا در دریافت جزئیات نوبت.')).toBeNull();
     });
 
