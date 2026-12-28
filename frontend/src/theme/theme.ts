@@ -212,58 +212,14 @@ export function createHamyarTheme({
       MuiPopover: {
         styleOverrides: {
           paper: {
-            animation: 'hamyar-menu-pop 180ms cubic-bezier(0.22, 0.61, 0.36, 1)',
-            direction: 'rtl',
-            textAlign: 'start'
+            animation: 'hamyar-menu-pop 180ms cubic-bezier(0.22, 0.61, 0.36, 1)'
           }
         }
       },
       MuiMenu: {
         styleOverrides: {
           paper: {
-            animation: 'hamyar-menu-pop 180ms cubic-bezier(0.22, 0.61, 0.36, 1)',
-            direction: 'rtl',
-            textAlign: 'start'
-          },
-          list: {
-            direction: 'rtl',
-            textAlign: 'start'
-          }
-        }
-      },
-      MuiSelect: {
-        styleOverrides: {
-          select: {
-            direction: 'rtl',
-            textAlign: 'start'
-          },
-          icon: {
-            insetInlineEnd: 7,
-            insetInlineStart: 'auto'
-          }
-        }
-      },
-      MuiNativeSelect: {
-        styleOverrides: {
-          root: {
-            direction: 'rtl',
-            textAlign: 'start'
-          }
-        }
-      },
-      MuiAutocomplete: {
-        styleOverrides: {
-          paper: {
-            direction: 'rtl',
-            textAlign: 'start'
-          },
-          listbox: {
-            direction: 'rtl',
-            textAlign: 'start'
-          },
-          option: {
-            direction: 'rtl',
-            textAlign: 'start'
+            animation: 'hamyar-menu-pop 180ms cubic-bezier(0.22, 0.61, 0.36, 1)'
           }
         }
       },
@@ -308,10 +264,7 @@ export function createHamyarTheme({
       MuiMenuItem: {
         styleOverrides: {
           root: {
-            fontSize: scalePx(14.5, scale),
-            direction: 'rtl',
-            textAlign: 'start',
-            justifyContent: 'flex-start'
+            fontSize: scalePx(14.5, scale)
           }
         }
       },

@@ -36,7 +36,6 @@ import {
   SlotStatus,
   Specialty
 } from '../../services/appointmentService';
-import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime, formatToman } from '../tickets/ticketLabels';
@@ -116,8 +115,6 @@ export default function DoctorBookingPage({
 }: DoctorBookingPageProps = {}) {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
-  const [doctorsPage, setDoctorsPage] = useState(0);
-  const [doctorsTotalPages, setDoctorsTotalPages] = useState(0);
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>(
     initialSpecialtyId ? String(initialSpecialtyId) : ''
   );
@@ -150,26 +147,17 @@ export default function DoctorBookingPage({
         appointmentService.getSpecialties(),
         appointmentService.searchDoctors({
           specialtyId: selectedSpecialty ? Number(selectedSpecialty) : undefined,
-          q: searchQuery.trim() || undefined,
-          page: doctorsPage,
-          size: 9
+          q: searchQuery.trim() || undefined
         })
       ]);
       setSpecialties(Array.isArray(specs) ? specs : []);
-      const content = docs?.content || [];
-      const totalPages = typeof docs?.totalPages === 'number' ? docs.totalPages : 0;
-      setDoctorsTotalPages(totalPages);
-      if (doctorsPage > 0 && (content.length === 0 || doctorsPage >= totalPages)) {
-        setDoctorsPage(Math.max(0, Math.min(doctorsPage - 1, Math.max(0, totalPages - 1))));
-        return;
-      }
-      setDoctors(content);
+      setDoctors(docs?.content || []);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در دریافت لیست پزشکان.'));
     } finally {
       setLoading(false);
     }
-  }, [selectedSpecialty, searchQuery, doctorsPage]);
+  }, [selectedSpecialty, searchQuery]);
 
   useEffect(() => {
     loadDoctors();
@@ -367,20 +355,14 @@ export default function DoctorBookingPage({
             <TextField
               label="جستجوی نام پزشک یا تخصص"
               value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setDoctorsPage(0);
-              }}
+              onChange={(e) => setSearchQuery(e.target.value)}
             />
             <FormControl sx={{ minWidth: 220 }} size="small">
               <InputLabel>تخصص</InputLabel>
               <Select
                 value={selectedSpecialty}
                 label="تخصص"
-                onChange={(e) => {
-                  setSelectedSpecialty(e.target.value);
-                  setDoctorsPage(0);
-                }}
+                onChange={(e) => setSelectedSpecialty(e.target.value)}
               >
                 <MenuItem value="">همه تخصص‌ها</MenuItem>
                 {specialties.map((s) => (
@@ -407,7 +389,6 @@ export default function DoctorBookingPage({
           description="با فیلترهای انتخاب‌شده پزشکی پیدا نشد. فیلترها را تغییر دهید."
         />
       ) : (
-        <>
         <Grid container spacing={2.5}>
           {doctors.map((doc) => (
             <Grid key={doc.id} size={{ xs: 12, md: 6, lg: 4 }}>
@@ -501,14 +482,6 @@ export default function DoctorBookingPage({
             </Grid>
           ))}
         </Grid>
-        <SimplePagination
-          page={doctorsPage}
-          totalPages={doctorsTotalPages}
-          onChange={setDoctorsPage}
-          disabled={loading}
-          ariaLabel="صفحه‌بندی پزشکان"
-        />
-        </>
       )}
 
       <Dialog open={Boolean(activeDoctor)} onClose={() => !booking && setActiveDoctor(null)} maxWidth="sm" fullWidth>

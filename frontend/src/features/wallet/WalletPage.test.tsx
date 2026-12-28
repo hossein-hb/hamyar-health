@@ -230,39 +230,4 @@ describe('WalletPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /بازگشت به نوبت/ }));
     expect(onNavigate).toHaveBeenCalledWith('appointment-detail', { id: 501 });
   });
-
-
-  it('paginates wallet transactions with the shared Persian pager', async () => {
-    mockedApiRequest.mockImplementation(async (url: string) => {
-      if (url === '/wallet') return wallet as never;
-      if (url === '/wallet/transactions?page=0&size=10') {
-        return {
-          content: [transaction],
-          page: 0,
-          size: 10,
-          totalElements: 12,
-          totalPages: 2
-        } as never;
-      }
-      if (url === '/wallet/transactions?page=1&size=10') {
-        return {
-          content: [{ ...transaction, id: 91, description: 'تراکنش صفحه دوم' }],
-          page: 1,
-          size: 10,
-          totalElements: 12,
-          totalPages: 2
-        } as never;
-      }
-      return {} as never;
-    });
-
-    render(<WalletPage />);
-    expect(await screen.findByText('صفحه ۱ از ۲')).toBeDefined();
-
-    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-
-    expect(await screen.findByText('تراکنش صفحه دوم')).toBeDefined();
-    expect(mockedApiRequest).toHaveBeenCalledWith('/wallet/transactions?page=1&size=10');
-  });
-
 });

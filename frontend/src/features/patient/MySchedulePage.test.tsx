@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import MySchedulePage from './MySchedulePage';
 import { apiRequest } from '../../services/apiClient';
 import { formatJalaliDateKey, todayDateKey } from '../../utils/jalali';
@@ -45,38 +45,4 @@ describe('MySchedulePage', () => {
     expect(screen.queryByText('در حال بارگذاری اطلاعات...')).toBeNull();
     expect(mockedApiRequest).toHaveBeenCalledWith(expect.stringContaining('/appointments?'));
   });
-
-
-  it('paginates the day list with the shared pager', async () => {
-    mockedApiRequest.mockImplementation(async (url: string) => {
-      const query = new URLSearchParams(url.split('?')[1] ?? '');
-      const page = Number(query.get('page') ?? '0');
-      const now = new Date().toISOString();
-      return {
-        content: [
-          {
-            id: 600 + page,
-            status: 'CONFIRMED',
-            sessionType: 'VIRTUAL',
-            startAt: now,
-            endAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-            doctor: { id: 12, name: page === 0 ? 'دکتر صفحه اول' : 'دکتر صفحه دوم' }
-          }
-        ],
-        page,
-        size: 10,
-        totalElements: 12,
-        totalPages: 2
-      } as never;
-    });
-
-    render(<MySchedulePage onNavigate={vi.fn()} />);
-    expect(await screen.findByText('صفحه ۱ از ۲')).toBeDefined();
-
-    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-
-    expect(await screen.findByText(/دکتر صفحه دوم/)).toBeDefined();
-    expect(mockedApiRequest).toHaveBeenLastCalledWith(expect.stringContaining('page=1&size=10'));
-  });
-
 });

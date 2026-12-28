@@ -29,7 +29,6 @@ import {
   Event as EventIcon
 } from '@mui/icons-material';
 import { apiRequest } from '../../services/apiClient';
-import SimplePagination from '../../components/common/SimplePagination';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
@@ -59,7 +58,6 @@ const MIN_LEAD_TIME_MINUTES = 5;
 const MAX_LEAD_TIME_MINUTES = 1440;
 const MAX_REMIND_BEFORE_HOURS = 24;
 const MAX_REMIND_BEFORE_MINUTES = 59;
-const REMINDERS_PAGE_SIZE = 6;
 
 interface RemindersPageProps {
   role?: string;
@@ -70,7 +68,6 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
-  const [page, setPage] = useState(0);
 
   // A reminder is created and re-timed by the booking flow; the only user edit is its settings
   // (PATCH /reminders/{id}/lead-time): the on/off switch and the offset as hours + minutes.
@@ -248,18 +245,6 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
       });
   }, [reminders, tab]);
 
-  const remindersTotalPages = Math.ceil(filteredReminders.length / REMINDERS_PAGE_SIZE);
-  const pagedReminders = filteredReminders.slice(
-    page * REMINDERS_PAGE_SIZE,
-    page * REMINDERS_PAGE_SIZE + REMINDERS_PAGE_SIZE
-  );
-
-  useEffect(() => {
-    if (page > 0 && page >= remindersTotalPages) {
-      setPage(Math.max(0, remindersTotalPages - 1));
-    }
-  }, [page, remindersTotalPages]);
-
   // Preview of the occurrence the backend will store for the entered offset.
   const appointmentStart = editing?.appointmentStartAt ? new Date(editing.appointmentStartAt) : null;
   const previewMinutes = Number(hours) * 60 + Number(minutes);
@@ -292,13 +277,7 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
 
       {error && <ErrorState message={error} onRetry={() => void fetchReminders()} />}
 
-      <Tabs
-        value={tab}
-        onChange={(_, v) => {
-          setTab(v);
-          setPage(0);
-        }}
-      >
+      <Tabs value={tab} onChange={(_, v) => setTab(v)}>
         <Tab label={`همه (${formatPersianPlainNumber(reminders.length)})`} value="ALL" />
         <Tab label="فعال" value="ACTIVE" />
         <Tab label="تکمیل‌شده" value="COMPLETED" />
@@ -312,9 +291,8 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
           description="هنوز یادآوری در این بخش ثبت نشده است. یادآورهای مربوط به نوبت‌های پزشکی نیز اینجا نمایش داده می‌شوند."
         />
       ) : (
-        <>
         <Grid container spacing={2}>
-          {pagedReminders.map((r) => {
+          {filteredReminders.map((r) => {
             const completed = r.isCompleted || r.status === 'COMPLETED';
             const switchedOff = !completed && r.active === false;
             return (
@@ -399,14 +377,6 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
             );
           })}
         </Grid>
-        <SimplePagination
-          page={page}
-          totalPages={remindersTotalPages}
-          onChange={setPage}
-          disabled={loading}
-          ariaLabel="صفحه‌بندی یادآورها"
-        />
-        </>
       )}
 
       {/* Edit Dialog: the switch and the hours+minutes offset are the only fields the API accepts. */}

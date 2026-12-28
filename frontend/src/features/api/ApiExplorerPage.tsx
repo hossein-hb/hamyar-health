@@ -281,13 +281,13 @@ export default function ApiExplorerPage() {
                           <TextField key={param.name} label={`پارامتر: ${param.name}`} helperText={param.description} value={currentValue}
                             type={inputType} select={Boolean(options.length)}
                             onChange={(event) => setValue(event.target.value)}>
-                            {options.map((value) => <MenuItem key={String(value)} value={String(value)}><span dir="ltr">{String(value)}</span></MenuItem>)}
+                            {options.map((value) => <MenuItem key={String(value)} value={String(value)}>{String(value)}</MenuItem>)}
                           </TextField>
                         );
                       })}</Stack>}
                       {row.operation.requestBody && contentTypes(row).length > 1 && <TextField select label="قالب بدنه" value={bodyModeFor(row)}
                         onChange={(event) => setBodyModes((current) => ({ ...current, [row.key]: event.target.value }))}>
-                        {contentTypes(row).map((type) => <MenuItem key={type} value={type}><span dir="ltr">{type}</span></MenuItem>)}
+                        {contentTypes(row).map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
                       </TextField>}
                       {row.operation.requestBody && bodyModeFor(row) === 'multipart/form-data' && Object.entries(requestSchema(row.operation, 'multipart/form-data')?.properties || {}).map(([name, schema]) => (
                         <TextField key={name} type="file" label={name} required={requestSchema(row.operation, 'multipart/form-data')?.required?.includes(name)} helperText={schema.description || 'انتخاب فایل'}

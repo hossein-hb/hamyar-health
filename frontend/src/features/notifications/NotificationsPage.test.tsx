@@ -109,29 +109,4 @@ describe('NotificationsPage', () => {
 
     expect(await screen.findByText('اعلانی وجود ندارد')).toBeDefined();
   });
-
-
-  it('uses the shared Persian pager to move between notification pages', async () => {
-    mockedService.list.mockResolvedValue({
-      content: [ticketNotification],
-      page: 0,
-      size: 20,
-      totalElements: 25,
-      totalPages: 2
-    });
-
-    render(<NotificationsPage onNavigate={vi.fn()} />);
-    expect(await screen.findByText('صفحه ۱ از ۲')).toBeDefined();
-
-    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-
-    await waitFor(() => {
-      expect(mockedService.list).toHaveBeenLastCalledWith({
-        unreadOnly: false,
-        page: 1,
-        size: 20
-      });
-    });
-  });
-
 });

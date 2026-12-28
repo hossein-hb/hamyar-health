@@ -171,7 +171,7 @@ describe('AdminTicketListPage', () => {
   });
 
   it('handles pagination, empty state and error retry', async () => {
-    mockedService.list.mockResolvedValue({
+    mockedService.list.mockResolvedValueOnce({
       content: [ticket],
       page: 0,
       size: 10,
@@ -181,7 +181,7 @@ describe('AdminTicketListPage', () => {
     render(<AdminTicketListPage onNavigate={vi.fn()} />);
     await screen.findByText('برداشت ناموفق');
 
-    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
+    fireEvent.click(screen.getByRole('button', { name: /page 2|صفحه ۲/ }));
     await waitFor(() => {
       expect(mockedService.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ page: 1 })

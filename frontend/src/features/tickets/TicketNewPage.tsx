@@ -22,7 +22,6 @@ import {
   HelpOutlined as OtherIcon,
   ArrowForward as BackIcon
 } from '@mui/icons-material';
-import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import {
   ticketService,
@@ -66,6 +65,44 @@ const CATEGORY_ORDER: TicketCategory[] = [
 ];
 
 const REFS_PAGE_SIZE = 20;
+
+interface ReferencePagerProps {
+  page: number;
+  totalPages: number;
+  disabled: boolean;
+  onChange: (nextPage: number) => void;
+}
+
+function ReferencePager({ page, totalPages, disabled, onChange }: ReferencePagerProps) {
+  if (totalPages <= 1) return null;
+  return (
+    <Stack
+      direction="row"
+      spacing={1}
+      sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
+    >
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={disabled || page === 0}
+        onClick={() => onChange(Math.max(0, page - 1))}
+      >
+        صفحه قبلی
+      </Button>
+      <Typography variant="caption" color="text.secondary">
+        صفحه {(page + 1).toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
+      </Typography>
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={disabled || page >= totalPages - 1}
+        onClick={() => onChange(page + 1)}
+      >
+        صفحه بعدی
+      </Button>
+    </Stack>
+  );
+}
 
 const isCategory = (value: unknown): value is TicketCategory =>
   value === 'WALLET_TRANSACTION' || value === 'APPOINTMENT_SESSION' || value === 'OTHER';
@@ -593,7 +630,7 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                               ? 'تراکنشی برای انتخاب وجود ندارد؛ می‌توانید بدون ارجاع تیکت را ثبت کنید.'
                               : 'انتخاب تراکنش اختیاری است.')}
                         </FormHelperText>
-                        <SimplePagination
+                        <ReferencePager
                           page={refsPage}
                           totalPages={refsTotalPages}
                           disabled={refsLoading}
@@ -643,7 +680,7 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                               ? 'تراکنش مالی برای انتخاب وجود ندارد؛ می‌توانید بدون ارجاع تیکت را ثبت کنید.'
                               : 'انتخاب تراکنش اختیاری است.')}
                         </FormHelperText>
-                        <SimplePagination
+                        <ReferencePager
                           page={refsPage}
                           totalPages={refsTotalPages}
                           disabled={refsLoading}
@@ -717,7 +754,7 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                             ? 'نوبتی برای انتخاب وجود ندارد.'
                             : 'انتخاب نوبت برای این دسته الزامی است.')}
                       </FormHelperText>
-                      <SimplePagination
+                      <ReferencePager
                         page={refsPage}
                         totalPages={refsTotalPages}
                         disabled={refsLoading}

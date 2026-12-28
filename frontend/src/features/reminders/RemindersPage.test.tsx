@@ -114,28 +114,4 @@ describe('RemindersPage reminder settings', () => {
     expect(screen.queryByLabelText('تعویق')).toBeNull();
     expect(screen.queryByLabelText('تکمیل')).toBeNull();
   });
-
-
-  it('paginates reminders and resets to the first page when the tab changes', async () => {
-    const many = Array.from({ length: 7 }, (_, index) => ({
-      ...reminder,
-      id: 100 + index,
-      title: `یادآور ${index + 1}`,
-      remindAt: `2027-01-${String(index + 1).padStart(2, '0')}T07:00:00Z`,
-      appointmentStartAt: `2027-01-${String(index + 1).padStart(2, '0')}T09:00:00Z`
-    }));
-    mockedApiRequest.mockResolvedValue({ content: many } as never);
-
-    render(<RemindersPage />);
-    expect(await screen.findByText('صفحه ۱ از ۲')).toBeDefined();
-
-    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-    expect(await screen.findByText('صفحه ۲ از ۲')).toBeDefined();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'فعال' }));
-    await waitFor(() => {
-      expect(screen.getByText('صفحه ۱ از ۲')).toBeDefined();
-    });
-  });
-
 });

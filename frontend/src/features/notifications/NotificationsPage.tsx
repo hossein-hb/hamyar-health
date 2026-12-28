@@ -12,6 +12,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Pagination,
   Stack,
   Tab,
   Tabs,
@@ -29,7 +30,6 @@ import {
   DoneAll as DoneAllIcon,
   ErrorOutlined as ExpiredIcon
 } from '@mui/icons-material';
-import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import {
   notificationService,
@@ -81,14 +81,8 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
         page,
         size: PAGE_SIZE
       });
-      const content = res?.content || [];
-      const nextTotalPages = res?.totalPages || 0;
-      setTotalPages(nextTotalPages);
-      if (page > 0 && (content.length === 0 || page >= nextTotalPages)) {
-        setPage(Math.max(0, Math.min(page - 1, Math.max(0, nextTotalPages - 1))));
-        return;
-      }
-      setItems(content);
+      setItems(res?.content || []);
+      setTotalPages(res?.totalPages || 0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در دریافت اعلان‌ها.'));
     } finally {
@@ -132,11 +126,7 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
     try {
       await notificationService.markAllRead();
       window.dispatchEvent(new Event('hamyar:notifications-changed'));
-      if (page === 0) {
-        await loadNotifications();
-      } else {
-        setPage(0);
-      }
+      await loadNotifications();
     } catch (err: unknown) {
       setActionError(extractErrorMessage(err, 'خطا در خواندن همه اعلان‌ها.'));
     } finally {
@@ -276,13 +266,18 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
             </List>
           </Card>
 
-          <SimplePagination
-            page={page}
-            totalPages={totalPages}
-            onChange={setPage}
-            disabled={loading}
-            ariaLabel="صفحه‌بندی اعلان‌ها"
-          />
+          {totalPages > 1 && (
+            <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+              <Pagination
+                count={totalPages}
+                page={page + 1}
+                onChange={(_, nextPage) => setPage(nextPage - 1)}
+                color="primary"
+                showFirstButton
+                showLastButton
+              />
+            </Box>
+          )}
         </>
       )}
     </Stack>

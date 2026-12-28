@@ -29,16 +29,12 @@ import {
   ReviewModerationStatus
 } from '../../services/adminService';
 import { appointmentService, DoctorProfile, Specialty } from '../../services/appointmentService';
-import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { formatPersianPlainNumber } from '../../utils/text';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
 
 type ReviewStatusFilter = 'ALL' | ReviewModerationStatus;
-
-const PAGE_SIZE = 10;
-const SPECIALTIES_PAGE_SIZE = 8;
 
 const REVIEW_STATUS_LABELS: Record<ReviewModerationStatus, string> = {
   PENDING: 'در انتظار بررسی',
@@ -78,14 +74,9 @@ export default function AdminDashboardPage() {
   const [doctorStatus, setDoctorStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
   const [reviewStatus, setReviewStatus] = useState<ReviewStatusFilter>('PENDING');
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
-  const [doctorsPage, setDoctorsPage] = useState(0);
-  const [doctorsTotalPages, setDoctorsTotalPages] = useState(0);
   const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
-  const [reviewsPage, setReviewsPage] = useState(0);
-  const [reviewsTotalPages, setReviewsTotalPages] = useState(0);
   const [selectedReview, setSelectedReview] = useState<AdminReviewItem | null>(null);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
-  const [specialtiesPage, setSpecialtiesPage] = useState(0);
   const [commissionPolicy, setCommissionPolicy] = useState<CommissionPolicy | null>(null);
   const [commissionRate, setCommissionRate] = useState('');
   const [loading, setLoading] = useState(true);
@@ -106,33 +97,14 @@ export default function AdminDashboardPage() {
     setError('');
     try {
       if (tab === 'DOCTORS') {
-        const res = await adminService.listDoctors({
-          status: doctorStatus,
-          page: doctorsPage,
-          size: PAGE_SIZE
-        });
-        const content = res?.content || [];
-        const totalPages = typeof res?.totalPages === 'number' ? res.totalPages : 0;
-        setDoctorsTotalPages(totalPages);
-        if (doctorsPage > 0 && (content.length === 0 || doctorsPage >= totalPages)) {
-          setDoctorsPage(Math.max(0, Math.min(doctorsPage - 1, Math.max(0, totalPages - 1))));
-          return;
-        }
-        setDoctors(content);
+        const res = await adminService.listDoctors({ status: doctorStatus, size: 50 });
+        setDoctors(res?.content || []);
       } else if (tab === 'REVIEWS') {
         const res = await adminService.listReviews({
           status: reviewStatus === 'ALL' ? undefined : reviewStatus,
-          page: reviewsPage,
-          size: PAGE_SIZE
+          size: 50
         });
-        const content = res?.content || [];
-        const totalPages = typeof res?.totalPages === 'number' ? res.totalPages : 0;
-        setReviewsTotalPages(totalPages);
-        if (reviewsPage > 0 && (content.length === 0 || reviewsPage >= totalPages)) {
-          setReviewsPage(Math.max(0, Math.min(reviewsPage - 1, Math.max(0, totalPages - 1))));
-          return;
-        }
-        setReviews(content);
+        setReviews(res?.content || []);
       } else if (tab === 'COMMISSION') {
         try {
           const res = await adminService.getCommissionPolicy();
@@ -153,7 +125,7 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, doctorStatus, reviewStatus, doctorsPage, reviewsPage]);
+  }, [tab, doctorStatus, reviewStatus]);
 
   useEffect(() => {
     loadData();
@@ -274,7 +246,6 @@ export default function AdminDashboardPage() {
       await adminService.createSpecialty({ name: specName.trim(), slug: specSlug.trim() });
       setSpecName('');
       setSpecSlug('');
-      setSpecialtiesPage(0);
       setSuccessMsg('تخصص جدید با موفقیت اضافه شد.');
       loadData();
     } catch (err: unknown) {
@@ -283,12 +254,6 @@ export default function AdminDashboardPage() {
       setSubmitting(false);
     }
   };
-
-  const specialtiesTotalPages = Math.ceil(specialties.length / SPECIALTIES_PAGE_SIZE);
-  const pagedSpecialties = specialties.slice(
-    specialtiesPage * SPECIALTIES_PAGE_SIZE,
-    specialtiesPage * SPECIALTIES_PAGE_SIZE + SPECIALTIES_PAGE_SIZE
-  );
 
   return (
     <Stack spacing={3}>
@@ -301,15 +266,7 @@ export default function AdminDashboardPage() {
         </Typography>
       </Box>
 
-      <Tabs
-        value={tab}
-        onChange={(_, v) => {
-          setTab(v);
-          setDoctorsPage(0);
-          setReviewsPage(0);
-          setSpecialtiesPage(0);
-        }}
-      >
+      <Tabs value={tab} onChange={(_, v) => setTab(v)}>
         <Tab value="DOCTORS" label="مدیریت پزشکان" />
         <Tab value="REVIEWS" label="تأیید نظرات" />
         <Tab value="SPECIALTIES" label="تخصص‌های پزشکی" />
@@ -336,10 +293,7 @@ export default function AdminDashboardPage() {
                   : 'ردشده'
               }
               color={doctorStatus === status ? 'primary' : 'default'}
-              onClick={() => {
-                setDoctorStatus(status);
-                setDoctorsPage(0);
-              }}
+              onClick={() => setDoctorStatus(status)}
             />
           ))}
         </Stack>
@@ -352,10 +306,7 @@ export default function AdminDashboardPage() {
               key={filter.value}
               label={filter.label}
               color={reviewStatus === filter.value ? 'primary' : 'default'}
-              onClick={() => {
-                setReviewStatus(filter.value);
-                setReviewsPage(0);
-              }}
+              onClick={() => setReviewStatus(filter.value)}
             />
           ))}
         </Stack>
@@ -407,13 +358,6 @@ export default function AdminDashboardPage() {
                 </CardContent>
               </Card>
             ))}
-            <SimplePagination
-              page={doctorsPage}
-              totalPages={doctorsTotalPages}
-              onChange={setDoctorsPage}
-              disabled={loading}
-              ariaLabel="صفحه‌بندی پزشکان"
-            />
           </Stack>
         )
       ) : tab === 'REVIEWS' ? (
@@ -487,13 +431,6 @@ export default function AdminDashboardPage() {
                 </CardContent>
               </Card>
             ))}
-            <SimplePagination
-              page={reviewsPage}
-              totalPages={reviewsTotalPages}
-              onChange={setReviewsPage}
-              disabled={loading}
-              ariaLabel="صفحه‌بندی نظرات"
-            />
           </Stack>
         )
       ) : tab === 'SPECIALTIES' ? (
@@ -528,7 +465,7 @@ export default function AdminDashboardPage() {
             <EmptyState title="تخصصی ثبت نشده است" />
           ) : (
             <Stack spacing={1.5}>
-              {pagedSpecialties.map((s) => (
+              {specialties.map((s) => (
                 <Card key={s.id}>
                   <CardContent sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
@@ -538,12 +475,6 @@ export default function AdminDashboardPage() {
                   </CardContent>
                 </Card>
               ))}
-              <SimplePagination
-                page={specialtiesPage}
-                totalPages={specialtiesTotalPages}
-                onChange={setSpecialtiesPage}
-                ariaLabel="صفحه‌بندی تخصص‌ها"
-              />
             </Stack>
           )}
         </Stack>

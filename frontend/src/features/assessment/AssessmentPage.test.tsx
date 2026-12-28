@@ -211,38 +211,4 @@ describe('AssessmentPage', () => {
     expect(await screen.findByTestId('feedback-recorded')).toBeTruthy();
     expect(screen.queryByTestId('feedback-error')).toBeNull();
   });
-
-
-  it('paginates the assessment history with the shared Persian pager', async () => {
-    mockedApiRequest.mockImplementation(async (url: string) => {
-      if (url === '/assessments?page=0&size=10') {
-        return {
-          content: [assessment()],
-          page: 0,
-          size: 10,
-          totalElements: 12,
-          totalPages: 2
-        } as never;
-      }
-      if (url === '/assessments?page=1&size=10') {
-        return {
-          content: [assessment({ id: 78, text: 'ارزیابی صفحه دوم' })],
-          page: 1,
-          size: 10,
-          totalElements: 12,
-          totalPages: 2
-        } as never;
-      }
-      return {} as never;
-    });
-
-    render(<AssessmentPage onNavigate={vi.fn()} />);
-    expect(await screen.findByText('صفحه ۱ از ۲')).toBeDefined();
-
-    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-
-    expect(await screen.findByText('ارزیابی صفحه دوم')).toBeDefined();
-    expect(mockedApiRequest).toHaveBeenCalledWith('/assessments?page=1&size=10');
-  });
-
 });

@@ -10,6 +10,7 @@ import {
   Grid,
   InputLabel,
   MenuItem,
+  Pagination,
   Select,
   Stack,
   Table,
@@ -28,7 +29,6 @@ import {
   FilterAltOff as ClearFilterIcon,
   Search as SearchIcon
 } from '@mui/icons-material';
-import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { TicketStatusChip } from '../../components/tickets/TicketStatusChip';
 import {
@@ -242,17 +242,9 @@ export default function AdminTicketListPage({
       .list(filtersToQueryParams(filters))
       .then((res) => {
         if (!alive) return;
-        const content = res?.content || [];
-        const nextTotalPages = res?.totalPages || 0;
-        setTotalPages(nextTotalPages);
+        setTickets(res?.content || []);
+        setTotalPages(res?.totalPages || 0);
         setTotalElements(res?.totalElements || 0);
-        if (filters.page > 0 && (content.length === 0 || filters.page >= nextTotalPages)) {
-          updateFilters({
-            page: Math.max(0, Math.min(filters.page - 1, Math.max(0, nextTotalPages - 1)))
-          });
-          return;
-        }
-        setTickets(content);
       })
       .catch((err: unknown) => {
         if (!alive) return;
@@ -700,13 +692,18 @@ export default function AdminTicketListPage({
             </Stack>
           )}
 
-          <SimplePagination
-            page={filters.page}
-            totalPages={totalPages}
-            onChange={(nextPage) => updateFilters({ page: nextPage })}
-            disabled={loading}
-            ariaLabel="صفحه‌بندی تیکت‌های پشتیبانی"
-          />
+          {totalPages > 1 && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', pt: 1 }}>
+              <Pagination
+                count={totalPages}
+                page={filters.page + 1}
+                onChange={(_, nextPage) => updateFilters({ page: nextPage - 1 })}
+                color="primary"
+                showFirstButton
+                showLastButton
+              />
+            </Box>
+          )}
 
           <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button variant="text" onClick={retire}>
