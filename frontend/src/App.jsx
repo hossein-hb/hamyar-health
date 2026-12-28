@@ -403,7 +403,10 @@ export default function App() {
     if (`${window.location.pathname}${window.location.search}` !== path) {
       window.history.pushState({ ...params, screenId }, '', path);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
   }, []);
 
   const defaultHomeForUser = useMemo(() => {
@@ -537,7 +540,7 @@ export default function App() {
       case 'my-schedule':
         return <MySchedulePage onNavigate={navigate} />;
       case 'reminders-list':
-        return <RemindersPage />;
+        return <RemindersPage role={currentUser?.role} />;
       case 'notifications':
         return <NotificationsPage onNavigate={navigate} />;
       case 'tickets-list':
@@ -642,7 +645,7 @@ export default function App() {
           <CircularProgress aria-label="در حال بررسی نشست" />
         </Box>
       ) : publicScreen ? (
-        <Box component="main" sx={{ minHeight: '100vh', display: 'grid', alignItems: 'center', p: { xs: 2, sm: 4 } }}>
+        <Box key={activeScreen} className="page-transition" component="main" sx={{ minHeight: '100vh', width: '100%', display: 'grid', alignItems: 'center', p: { xs: 2, sm: 4 } }}>
           {renderScreen()}
         </Box>
       ) : (

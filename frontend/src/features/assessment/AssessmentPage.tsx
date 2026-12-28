@@ -13,8 +13,10 @@ import {
 } from '@mui/material';
 import { MedicalServices as AssessmentIcon } from '@mui/icons-material';
 import { assessmentService, AssessmentResponse } from '../../services/assessmentService';
-import { ErrorState } from '../../components/common/StateFeedback';
+import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
+import { formatDateTime } from '../tickets/ticketLabels';
+import { formatPersianPlainNumber } from '../../utils/text';
 
 interface AssessmentPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
@@ -32,43 +34,93 @@ const NEXT_STEP_LABEL: Record<string, string> = {
 export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
   const [symptomsText, setSymptomsText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [error, setError] = useState('');
   const [history, setHistory] = useState<AssessmentResponse[]>([]);
   const [selected, setSelected] = useState<AssessmentResponse | null>(null);
   const [result, setResult] = useState<AssessmentResponse | null>(null);
   const [feedbackRating, setFeedbackRating] = useState(0);
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
+  const [feedbackSuccess, setFeedbackSuccess] = useState('');
+  const [feedbackError, setFeedbackError] = useState('');
 
   useEffect(() => {
-    loadHistory();
+    void loadHistory();
   }, []);
 
   const loadHistory = async () => {
+    setHistoryLoading(true);
     try {
       const page = await assessmentService.getHistory(0, 20);
-      setHistory(page.content);
+      setHistory(page?.content || []);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری تاریخچه.'));
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleSelect = async (id: number) => {
+    setError('');
+    setFeedbackSuccess('');
+    setFeedbackError('');
+    setFeedbackRating(0);
+    try {
+      const res = await assessmentService.getById(id);
+      setSelected(res);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'خطا در بارگذاری جزئیات.'));
     }
   };
 
   const handleFeedback = async (id: number) => {
+    if (feedbackSaving) return;
+    setFeedbackSuccess('');
+    setFeedbackError('');
     if (!feedbackRating) {
-      setError('برای ثبت بازخورد، یک امتیاز ۱ تا ۵ انتخاب کنید.');
+      setFeedbackError('برای ثبت بازخورد، یک امتیاز ۱ تا ۵ انتخاب کنید.');
       return;
     }
+    setFeedbackSaving(true);
     try {
-      await assessmentService.submitFeedback(id, feedbackRating);
+      // Only a resolved response counts as success; a failed request shows an error instead.
+      const updated = await assessmentService.submitFeedback(id, feedbackRating);
+      const nextRating =
+        typeof updated?.usefulnessRating === 'number' && updated.usefulnessRating > 0
+          ? updated.usefulnessRating
+          : feedbackRating;
+      setSelected((current) =>
+        current && current.id === id
+          ? { ...current, ...(updated ?? {}), usefulnessRating: nextRating }
+          : current
+      );
+      setHistory((current) =>
+        current.map((item) =>
+          item.id === id ? { ...item, usefulnessRating: nextRating } : item
+        )
+      );
       setFeedbackRating(0);
+      setFeedbackSuccess('بازخورد شما با موفقیت ثبت شد. از اینکه به بهبود همیار کمک کردید سپاسگزاریم.');
       await loadHistory();
     } catch (err: unknown) {
-      setError(extractErrorMessage(err, 'خطا در ثبت بازخورد. ممکن است ارزیابی قبلاً امتیازدهی شده باشد.'));
+      setFeedbackSuccess('');
+      setFeedbackError(
+        extractErrorMessage(err, 'ثبت بازخورد انجام نشد. ممکن است برای این ارزیابی قبلاً بازخورد ثبت شده باشد.')
+      );
+    } finally {
+      setFeedbackSaving(false);
     }
   };
 
   const handleDelete = async (id: number) => {
+    setError('');
     try {
       await assessmentService.deleteAssessment(id);
-      if (selected?.id === id) setSelected(null);
+      if (selected?.id === id) {
+        setSelected(null);
+        setFeedbackSuccess('');
+        setFeedbackError('');
+      }
       await loadHistory();
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در حذف ارزیابی.'));
@@ -87,15 +139,6 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       setError(extractErrorMessage(err, 'خطا در ارزیابی صوتی. سرویس تبدیل گفتار به نوشتار ممکن است در دسترس نباشد.'));
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSelect = async (id: number) => {
-    try {
-      const res = await assessmentService.getById(id);
-      setSelected(res);
-    } catch (err: unknown) {
-      setError(extractErrorMessage(err, 'خطا در بارگذاری جزئیات.'));
     }
   };
 
@@ -188,6 +231,9 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
     </Card>
   );
 
+  const selectedAlreadyRated =
+    selected?.usefulnessRating !== null && selected?.usefulnessRating !== undefined;
+
   return (
     <Stack spacing={3}>
       <Box>
@@ -237,10 +283,18 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
                 />
               </Button>
               {selected && (
-                <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+                <Box
+                  data-testid="assessment-details"
+                  sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2 }}
+                >
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    جزئیات ارزیابی {selected.id}
+                    جزئیات ارزیابی شماره {formatPersianPlainNumber(selected.id)}
                   </Typography>
+                  {selected.createdAt && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                      تاریخ ثبت: {formatDateTime(selected.createdAt)}
+                    </Typography>
+                  )}
                   <Typography variant="body2" sx={{ my: 0.5 }}>{selected.text}</Typography>
                   {selected.suggestedSpecialty?.name ? (
                     <Typography variant="body2" color="primary.main" data-testid="selected-specialty">
@@ -251,17 +305,47 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
                       تخصص مشخص نشد.
                     </Typography>
                   )}
-                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mt: 1 }}>
-                    <Rating
-                      value={feedbackRating}
-                      onChange={(_, value) => setFeedbackRating(value ?? 0)}
-                      size="small"
-                      aria-label="امتیاز مفید بودن ارزیابی"
-                    />
-                    <Button size="small" variant="outlined" onClick={() => handleFeedback(selected.id)}>
-                      ثبت بازخورد
-                    </Button>
-                  </Stack>
+
+                  {selectedAlreadyRated ? (
+                    <Alert severity="success" sx={{ mt: 1.5 }} data-testid="feedback-recorded">
+                      بازخورد شما برای این ارزیابی ثبت شده است (امتیاز{' '}
+                      {formatPersianPlainNumber(selected.usefulnessRating ?? 0)} از ۵).
+                    </Alert>
+                  ) : (
+                    <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+                      {feedbackError && (
+                        <Alert severity="error" role="alert" data-testid="feedback-error">
+                          {feedbackError}
+                        </Alert>
+                      )}
+                      {feedbackSuccess && (
+                        <Alert severity="success" role="status" data-testid="feedback-success">
+                          {feedbackSuccess}
+                        </Alert>
+                      )}
+                      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <Rating
+                          value={feedbackRating}
+                          onChange={(_, value) => {
+                            setFeedbackRating(value ?? 0);
+                            setFeedbackError('');
+                          }}
+                          size="small"
+                          disabled={feedbackSaving}
+                          getLabelText={(value) => `امتیاز ${formatPersianPlainNumber(value)}`}
+                          aria-label="امتیاز مفید بودن ارزیابی"
+                        />
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => void handleFeedback(selected.id)}
+                          disabled={feedbackSaving}
+                        >
+                          {feedbackSaving ? 'در حال ثبت...' : 'ثبت بازخورد'}
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  )}
                 </Box>
               )}
             </Stack>
@@ -274,21 +358,37 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       <Card>
         <CardContent>
           <Typography variant="h6" gutterBottom>تاریخچه ارزیابی‌ها</Typography>
-          {history.length === 0 ? (
+          {historyLoading ? (
+            <LoadingState message="در حال دریافت تاریخچه ارزیابی‌ها..." />
+          ) : history.length === 0 ? (
             <Typography variant="body2" color="text.secondary">موردی یافت نشد.</Typography>
           ) : (
-            <Stack spacing={1}>
+            <Stack spacing={1.5}>
               {history.map((a) => (
-                <Box key={a.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+                <Box
+                  key={a.id}
+                  sx={{
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: 2,
+                    p: 1.5,
+                    transition: 'border-color .2s ease'
+                  }}
+                >
                   <Typography variant="subtitle2">
                     {a.suggestedSpecialty?.name || 'تخصص مشخص نشد'}
                     {a.isEmergency ? ' — احتمالا اورژانسی' : ''}
                   </Typography>
+                  {a.createdAt && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {formatDateTime(a.createdAt)}
+                    </Typography>
+                  )}
                   <Typography variant="body2">{a.text}</Typography>
-                  <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                    <Button size="small" onClick={() => handleSelect(a.id)}>جزئیات</Button>
-                    <Button size="small" onClick={() => handleBook(a.id)}>رزرو</Button>
-                    <Button size="small" color="error" onClick={() => handleDelete(a.id)}>حذف</Button>
+                  <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap' }}>
+                    <Button size="small" onClick={() => void handleSelect(a.id)}>جزئیات</Button>
+                    <Button size="small" onClick={() => void handleBook(a.id)}>رزرو</Button>
+                    <Button size="small" color="error" onClick={() => void handleDelete(a.id)}>حذف</Button>
                   </Stack>
                 </Box>
               ))}
