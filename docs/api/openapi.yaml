@@ -12186,7 +12186,8 @@ paths:
       - Appointments
       summary: List the own appointments
       description: |
-        The caller's appointments, newest slot first by default. `status` may be
+        The caller's appointments, newest reservation first by default (`createdAt`
+        descending, then `id` descending). `status` may be
         repeated to filter on several states at once. `?status=PENDING_PAYMENT` lists
         bookings that are still waiting for payment. Before the page is read, due
         `PENDING_PAYMENT` appointments of the caller are lazily expired to `EXPIRED`, so a
@@ -18733,7 +18734,8 @@ paths:
       - Doctors
       summary: List the doctor's own appointments
       description: |
-        The appointments this doctor holds, newest slot first by default, with the
+        The appointments this doctor holds, newest reservation first by default
+        (`createdAt` descending, then `id` descending), with the
         optional `status`, `sessionType` and `date` filters. The patient identity is
         part of each row; contact and medical details are not. When `status` is omitted
         the list also includes `PENDING_PAYMENT` bookings that are not yet paid; due
