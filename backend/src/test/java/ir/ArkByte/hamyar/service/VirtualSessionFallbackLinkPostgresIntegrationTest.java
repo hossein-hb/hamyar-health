@@ -70,7 +70,8 @@ import ir.ArkByte.hamyar.video.service.GoogleMeetUrlValidator;
  */
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.flyway.target=45"
 })
 @Import({FallbackLinkService.class, GoogleMeetUrlValidator.class, FallbackLinkConfig.class,
         VirtualSessionFallbackLinkPostgresIntegrationTest.FixedClockConfig.class})

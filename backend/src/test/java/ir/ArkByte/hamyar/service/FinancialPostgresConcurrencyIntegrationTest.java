@@ -1505,7 +1505,15 @@ class FinancialPostgresConcurrencyIntegrationTest {
         var session = sessionService.session(fixture.patient().getId(), appointment.getId());
         assertEquals(AppointmentStatus.CONFIRMED, session.status());
         assertEquals(ConsultationType.VIRTUAL, session.sessionType());
-        assertEquals("https://meet.example.test/hamyar-virtual", session.joinUrl());
+        assertEquals("https://meet.example.test/hamyar-virtual", jdbc.queryForObject(
+                "select meeting_url from availability_slots where id=?", String.class, slot.getId()),
+                "reading the session must not change the stored slot link");
+        // JaaS is disabled in this test profile. The accepted session contract returns the
+        // persisted session data with no join URL and no meeting token while JaaS is disabled.
+        assertNull(session.joinUrl(),
+                "JaaS is disabled, so the session must not expose a join URL");
+        assertNull(session.meeting(),
+                "JaaS is disabled, so the session must not expose meeting data");
     }
 
     @Test

@@ -86,7 +86,9 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
     @Test
     @DisplayName("V41 adds the column, partial index and notification type CHECK")
     void migrationAddsColumnIndexAndCheck() {
-        assertEquals("41", flyway.info().current().getVersion().getVersion());
+        assertEquals(0, flyway.info().pending().length,
+                "all PostgreSQL migrations must be applied before checking the V41 schema objects");
+        assertNotNull(flyway.info().current(), "Flyway must report an applied schema version");
         flyway.validate();
 
         assertEquals("timestamp with time zone", jdbc.queryForObject(

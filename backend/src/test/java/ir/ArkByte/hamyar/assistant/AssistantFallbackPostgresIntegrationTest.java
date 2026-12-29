@@ -14,6 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -24,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,7 +76,9 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
  * <p>Flyway applies every migration, Hibernate validates the real schema, the HTTP stack uses the
  * real security chain and CSRF protection, and the assistant creates and confirms proposals through
  * the existing appointments module. Only the external Gemini client, the token registry and the
- * clock are replaced.</p>
+ * clock are replaced. The class runs in its own randomly named schema on the disposable
+ * PostgreSQL database, so other test classes cannot affect its repository counts. The schema
+ * is dropped after the class.</p>
  */
 @SpringBootTest(properties = {
         "spring.flyway.enabled=true",
@@ -93,6 +99,9 @@ class AssistantFallbackPostgresIntegrationTest {
     private static final String TOKEN_PATIENT2 = "integration-patient2-token";
     private static final String TOKEN_DOCTOR = "integration-doctor-token";
     private static final AtomicLong FIXTURE_SEQUENCE = new AtomicLong(1_000_000_000L);
+    private static final String SCHEMA =
+            "assistant_fallback_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    private static boolean schemaPrepared;
 
     @Autowired private MockMvc mockMvc;
     @Autowired private RoleRepository roleRepository;
@@ -118,12 +127,59 @@ class AssistantFallbackPostgresIntegrationTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
+        prepareSchema();
+        registry.add("spring.datasource.url",
+                () -> withCurrentSchema(requiredEnvironment("HAMYAR_PG_TEST_URL"), SCHEMA));
         registry.add("spring.datasource.username",
                 () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
         registry.add("spring.datasource.password",
                 () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registry.add("spring.flyway.schemas", () -> SCHEMA);
+        registry.add("spring.flyway.default-schema", () -> SCHEMA);
+        registry.add("spring.flyway.create-schemas", () -> "false");
+        registry.add("spring.jpa.properties.hibernate.default_schema", () -> SCHEMA);
+    }
+
+    @AfterAll
+    static void dropIsolatedSchema() throws Exception {
+        if (!schemaPrepared) {
+            return;
+        }
+        try (Connection connection = DriverManager.getConnection(requiredEnvironment("HAMYAR_PG_TEST_URL"),
+                envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"),
+                envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+             Statement statement = connection.createStatement()) {
+            statement.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
+        }
+        schemaPrepared = false;
+    }
+
+    private static synchronized void prepareSchema() {
+        if (schemaPrepared) {
+            return;
+        }
+        try (Connection connection = DriverManager.getConnection(requiredEnvironment("HAMYAR_PG_TEST_URL"),
+                envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"),
+                envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA " + SCHEMA);
+            schemaPrepared = true;
+        } catch (Exception exception) {
+            throw new IllegalStateException("Unable to prepare the isolated assistant test schema", exception);
+        }
+    }
+
+    private static String withCurrentSchema(String url, String schema) {
+        return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema;
+    }
+
+    private static String requiredEnvironment(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(name + " must be configured for PostgreSQL tests");
+        }
+        return value;
     }
 
     @BeforeEach
@@ -417,6 +473,6 @@ class AssistantFallbackPostgresIntegrationTest {
 
     private static String envOrDefault(String name, String fallback) {
         String value = System.getenv(name);
-        return value == null ? fallback : value;
+        return value == null || value.isBlank() ? fallback : value;
     }
 }

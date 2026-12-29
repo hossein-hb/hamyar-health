@@ -161,6 +161,7 @@ class BookingProposalServiceTest {
         assertEquals(BookingProposalStatus.CONFIRMED, proposal.getStatus());
         assertSame(appointment, proposal.getAppointment());
         verify(proposalRepository).save(proposal);
+        verify(slotRepository, never()).save(any());
     }
 
     @Test
@@ -176,6 +177,26 @@ class BookingProposalServiceTest {
         assertEquals(BookingProposalStatus.DRAFT, proposal.getStatus());
         assertNull(proposal.getAppointment());
         verify(appointmentService, never()).book(any(), any());
+        verify(proposalRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("confirmation does not settle a room itself and propagates booking settlement failure")
+    void confirmationUsesOnlyBookingServiceForRoomSettlement() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
+        when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
+                .thenThrow(ConflictException.invalidState("managed room URL conflict"));
+
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        assertEquals("BIZ-004", failure.getCode());
+        assertEquals(BookingProposalStatus.DRAFT, proposal.getStatus());
+        assertNull(proposal.getAppointment());
+        verify(appointmentService, times(1)).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
+        verify(slotRepository, never()).save(any());
         verify(proposalRepository, never()).save(any());
     }
 
