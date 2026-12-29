@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -31,12 +33,16 @@ import org.springframework.data.jpa.domain.Specification;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotStatus;
 import ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest;
+import ir.ArkByte.hamyar.doctor.api.dto.WeekDay;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
+import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
@@ -216,6 +222,24 @@ class AvailabilitySlotServiceTest {
 
         verify(appointmentRepository, never()).deleteExpiredForSlot(5L);
         verify(slotRepository, never()).delete(mine);
+    }
+
+    @Test
+    @DisplayName("weekly bulk creation matches the abbreviated WeekDay value")
+    void weeklyBulkCreationMatchesAbbreviatedWeekday() {
+        LocalDate from = LocalDate.ofInstant(TestFixtures.NOW, ZoneOffset.UTC).plusWeeks(1);
+        LocalDate to = from.plusWeeks(1);
+        WeekDay day = WeekDay.valueOf(from.getDayOfWeek().name().substring(0, 3));
+        when(doctorRepository.findByUserId(DOCTOR_USER_ID)).thenReturn(Optional.of(doctor));
+        when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of());
+
+        BulkCreateSlotsResponse response = slotService.bulkCreate(DOCTOR_USER_ID,
+                new BulkCreateSlotsRequest(day, LocalTime.of(10, 0), LocalTime.of(11, 0),
+                        SlotSessionType.IN_PERSON, "Clinic address", null, from, to));
+
+        assertEquals(2, response.createdCount());
+        verify(slotRepository).saveAll(anyList());
     }
 
     private AvailabilitySlot slotAt(long id, Instant startAt, boolean open) {

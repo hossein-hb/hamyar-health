@@ -382,7 +382,8 @@ public class AvailabilitySlotService {
     private List<Instant> weeklyStarts(BulkCreateSlotsRequest request, LocalDate from, LocalDate to) {
         List<Instant> starts = new ArrayList<>();
         for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
-            if (date.getDayOfWeek().name().equals(request.dayOfWeek().name())) {
+            if (date.getDayOfWeek().name().substring(0, 3)
+                    .equals(request.dayOfWeek().name())) {
                 starts.add(date.atTime(request.startTime()).atZone(zone).toInstant());
             }
         }
