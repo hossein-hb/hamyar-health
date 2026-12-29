@@ -64,6 +64,8 @@ import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
+import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 
 /**
  * Appointment lifecycle (Sprint 3: 3.4.14-3.4.15, 3.5.1-3.5.8; FR-06).
@@ -98,6 +100,8 @@ public class AppointmentService {
     private final AiAssessmentRepository assessmentRepository;
     private final AppointmentMapper appointmentMapper;
     private final MeetingUrlGenerator meetingUrlGenerator;
+    private final SelfHostedJitsiProperties selfHostedJitsiProperties;
+    private final SelfHostedJitsiRoomService selfHostedJitsiRoomService;
     private final NotificationService notificationService;
     private final ReminderService reminderService;
     private final SessionService sessionService;
@@ -115,6 +119,8 @@ public class AppointmentService {
                               AiAssessmentRepository assessmentRepository,
                               AppointmentMapper appointmentMapper,
                               MeetingUrlGenerator meetingUrlGenerator,
+                              SelfHostedJitsiProperties selfHostedJitsiProperties,
+                              SelfHostedJitsiRoomService selfHostedJitsiRoomService,
                               NotificationService notificationService,
                               ReminderService reminderService,
                               SessionService sessionService,
@@ -130,6 +136,8 @@ public class AppointmentService {
         this.assessmentRepository = assessmentRepository;
         this.appointmentMapper = appointmentMapper;
         this.meetingUrlGenerator = meetingUrlGenerator;
+        this.selfHostedJitsiProperties = selfHostedJitsiProperties;
+        this.selfHostedJitsiRoomService = selfHostedJitsiRoomService;
         this.notificationService = notificationService;
         this.reminderService = reminderService;
         this.sessionService = sessionService;
@@ -202,6 +210,10 @@ public class AppointmentService {
         appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
         appointment.snapshotPrice(price);
         appointment.setPaymentExpiresAt(now.plus(paymentProperties.paymentTimeout()));
+        if (selfHostedJitsiProperties.isEnabled()
+                && sessionType == ConsultationType.VIRTUAL) {
+            selfHostedJitsiRoomService.roomFor(appointment);
+        }
         Appointment saved = appointmentRepository.save(appointment);
         auditService.recordActor(userId);
 

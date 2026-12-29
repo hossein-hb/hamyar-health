@@ -1,9 +1,11 @@
 package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,6 +16,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -75,6 +79,8 @@ import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.video.config.JaasProperties;
+import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 
@@ -85,6 +91,11 @@ class AppointmentServiceTest {
     private static final long PATIENT_ID = 10L;
     private static final long DOCTOR_USER_ID = 20L;
     private static final long SLOT_ID = 5L;
+    private static final String SELF_HOSTED_DOMAIN = "meet.example.test";
+    private static final String SELF_HOSTED_SECRET =
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static final String SELF_HOSTED_URL = "https://" + SELF_HOSTED_DOMAIN
+            + "/jitsi-4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
 
     @Mock private AppointmentRepository appointmentRepository;
     @Mock private AvailabilitySlotRepository slotRepository;
@@ -100,6 +111,9 @@ class AppointmentServiceTest {
 
     private AppointmentService appointmentService;
     private AppointmentPaymentProperties paymentProperties;
+    private JaasProperties jaasProperties;
+    private SelfHostedJitsiProperties selfHostedProperties;
+    private SelfHostedJitsiRoomService selfHostedRoomService;
     private MeetingUrlGenerator meetingUrlGenerator;
     private User patient;
     private Doctor doctor;
@@ -108,13 +122,17 @@ class AppointmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        JaasProperties jaasProperties = new JaasProperties();
+        jaasProperties = new JaasProperties();
         jaasProperties.setAppId("test-app");
         meetingUrlGenerator = new MeetingUrlGenerator(jaasProperties);
+        selfHostedProperties = new SelfHostedJitsiProperties();
+        selfHostedRoomService = spy(new SelfHostedJitsiRoomService(
+                selfHostedProperties, slotRepository, meetingUrlGenerator));
         paymentProperties = new AppointmentPaymentProperties();
         appointmentService = new AppointmentService(appointmentRepository, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
                 new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
+                selfHostedProperties, selfHostedRoomService,
                 notificationService, reminderService, sessionService, auditService,
                 cancellationFinancialService, paymentRepository, paymentProperties,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
@@ -161,7 +179,8 @@ class AppointmentServiceTest {
         assertEquals(0, new BigDecimal("400000.00").compareTo(saved.getValue().getPriceAmount()));
         assertEquals("IRT", saved.getValue().getPriceCurrency());
         verify(auditService).recordActor(PATIENT_ID);
-        verifyNoInteractions(sessionService, reminderService, notificationService);
+        verifyNoInteractions(sessionService, reminderService, notificationService,
+                selfHostedRoomService);
     }
 
     @Test
@@ -1041,6 +1060,202 @@ class AppointmentServiceTest {
 
         assertEquals("BIZ-004", exception.getCode());
         assertEquals(AppointmentStatus.EXPIRED, appointment.getStatus());
+    }
+
+    // ------------------------------------------------------------------ booking-time Self-hosted room settlement
+
+    @Test
+    @DisplayName("Self-hosted VIRTUAL booking settles the room once on the persisted slot")
+    void selfHostedVirtualBookingSettlesRoomOnce() {
+        enableSelfHosted();
+        slot.setMeetingUrl(null);
+        stubBookableSlot();
+
+        BookAppointmentResponse response = appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, response.status());
+        assertEquals(TestFixtures.NOW.plusSeconds(900), response.paymentExpiresAt());
+        assertEquals(List.of(), response.reminderIds());
+        verify(selfHostedRoomService, times(1)).roomFor(any(Appointment.class));
+        assertTrue(slot.getMeetingUrl().matches(
+                "^https://" + SELF_HOSTED_DOMAIN.replace(".", "\\.") + "/jitsi-[0-9a-f]{32}$"),
+                slot.getMeetingUrl());
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+        assertSame(slot, saved.getValue().getSlot());
+        assertEquals(slot.getMeetingUrl(), saved.getValue().getSlot().getMeetingUrl());
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, saved.getValue().getStatus());
+        assertEquals(TestFixtures.NOW.plusSeconds(900), saved.getValue().getPaymentExpiresAt());
+        verifyNoInteractions(sessionService, reminderService, notificationService);
+    }
+
+    @Test
+    @DisplayName("BOTH booking resolved as VIRTUAL settles a Self-hosted room")
+    void selfHostedBothBookingResolvedVirtualSettlesRoom() {
+        enableSelfHosted();
+        slot.setSessionType(SlotSessionType.BOTH);
+        slot.setLocationAddress("Clinic address");
+        slot.setMeetingUrl(null);
+        stubBookableSlot();
+
+        BookAppointmentResponse response = appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+
+        assertEquals(ConsultationType.VIRTUAL, response.sessionType());
+        verify(selfHostedRoomService, times(1)).roomFor(any(Appointment.class));
+        assertNotNull(slot.getMeetingUrl());
+        assertTrue(slot.getMeetingUrl().startsWith("https://" + SELF_HOSTED_DOMAIN + "/jitsi-"));
+    }
+
+    @Test
+    @DisplayName("BOTH booking resolved as IN_PERSON skips Self-hosted room settlement")
+    void selfHostedBothBookingResolvedInPersonSkipsRoomSettlement() {
+        enableSelfHosted();
+        slot.setSessionType(SlotSessionType.BOTH);
+        slot.setLocationAddress("Clinic address");
+        slot.setMeetingUrl(null);
+        stubBookableSlot();
+
+        BookAppointmentResponse response = appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.IN_PERSON, null, null));
+
+        assertEquals(ConsultationType.IN_PERSON, response.sessionType());
+        assertNull(slot.getMeetingUrl());
+        verifyNoInteractions(selfHostedRoomService);
+    }
+
+    @Test
+    @DisplayName("JaaS-mode booking does not invoke Self-hosted room settlement")
+    void jaasBookingDoesNotInvokeSelfHostedSettlement() {
+        jaasProperties.setEnabled(true);
+        String storedUrl = slot.getMeetingUrl();
+        stubBookableSlot();
+
+        appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+
+        verifyNoInteractions(selfHostedRoomService);
+        assertEquals(storedUrl, slot.getMeetingUrl());
+    }
+
+    @Test
+    @DisplayName("both-disabled booking does not invoke room settlement")
+    void bothDisabledBookingDoesNotInvokeRoomSettlement() {
+        stubBookableSlot();
+
+        BookAppointmentResponse response = appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+
+        assertEquals(AppointmentStatus.PENDING_PAYMENT, response.status());
+        verifyNoInteractions(selfHostedRoomService);
+    }
+
+    @Test
+    @DisplayName("an existing managed Self-hosted room is reused without another write")
+    void existingManagedSelfHostedUrlIsReused() {
+        enableSelfHosted();
+        slot.setMeetingUrl(SELF_HOSTED_URL);
+        stubBookableSlot();
+
+        appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+
+        verify(selfHostedRoomService, times(1)).roomFor(any(Appointment.class));
+        assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+    }
+
+    @Test
+    @DisplayName("Self-hosted booking rejects manual, JaaS and unknown URLs without overwriting them")
+    void selfHostedBookingRejectsProtectedUrlsWithoutOverwrite() {
+        enableSelfHosted();
+        stubBookableSlot();
+        String[] storedUrls = {
+                "https://clinic.example.test/room/7",
+                "https://8x8.vc/test-app/hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60",
+                "https://other.example.test/jitsi-4f4910c3a94b4f6e8d1f0b2c3d4e5f60"
+        };
+        for (String stored : storedUrls) {
+            slot.setMeetingUrl(stored);
+
+            ConflictException failure = assertThrows(ConflictException.class,
+                    () -> appointmentService.book(PATIENT_ID, new BookAppointmentRequest(
+                            20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)), stored);
+
+            assertEquals("BIZ-004", failure.getCode(), stored);
+            assertEquals(409, failure.getStatus().value(), stored);
+            assertFalse(failure.getMessage().contains(stored), stored);
+            assertEquals(stored, slot.getMeetingUrl(), stored);
+        }
+        verify(selfHostedRoomService, times(3)).roomFor(any(Appointment.class));
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+        verifyNoInteractions(auditService);
+    }
+
+    @Test
+    @DisplayName("room settlement failure prevents appointment persistence and audit")
+    void roomSettlementFailurePreventsAppointmentPersistence() {
+        enableSelfHosted();
+        slot.setMeetingUrl("https://clinic.example.test/room/7");
+        stubBookableSlot();
+
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> appointmentService.book(PATIENT_ID, new BookAppointmentRequest(
+                        20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)));
+
+        assertEquals("BIZ-004", failure.getCode());
+        verify(selfHostedRoomService, times(1)).roomFor(any(Appointment.class));
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+        verifyNoInteractions(auditService, sessionService, reminderService, notificationService);
+        assertEquals("https://clinic.example.test/room/7", slot.getMeetingUrl());
+    }
+
+    @Test
+    @DisplayName("a duplicate booking does not create a second Self-hosted room")
+    void duplicateBookingDoesNotCreateMultipleRooms() {
+        enableSelfHosted();
+        slot.setMeetingUrl(null);
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false, true);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+        String settledUrl = slot.getMeetingUrl();
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> appointmentService.book(PATIENT_ID, new BookAppointmentRequest(
+                        20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)));
+
+        assertEquals("BIZ-002", failure.getCode());
+        verify(selfHostedRoomService, times(1)).roomFor(any(Appointment.class));
+        verify(appointmentRepository, times(1)).save(any(Appointment.class));
+        assertEquals(settledUrl, slot.getMeetingUrl());
+    }
+
+    private void enableSelfHosted() {
+        selfHostedProperties.setEnabled(true);
+        selfHostedProperties.setDomain(SELF_HOSTED_DOMAIN);
+        selfHostedProperties.setAppId("hamyar");
+        selfHostedProperties.setAppSecret(SELF_HOSTED_SECRET);
+    }
+
+    private void stubBookableSlot() {
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
     }
 
     private Appointment pendingPayment(Instant expiresAt) {

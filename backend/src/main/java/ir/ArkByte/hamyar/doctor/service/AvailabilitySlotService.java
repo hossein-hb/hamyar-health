@@ -37,6 +37,9 @@ import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
+import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 
 /**
  * Availability slots published by doctors (Sprint 3: 3.4.4, 3.4.5, 3.4.9-3.4.13; FR-04).
@@ -72,6 +75,9 @@ public class AvailabilitySlotService {
     private final AppointmentRepository appointmentRepository;
     private final DoctorMapper doctorMapper;
     private final MeetingUrlGenerator meetingUrlGenerator;
+    private final JaasProperties jaasProperties;
+    private final SelfHostedJitsiProperties selfHostedJitsiProperties;
+    private final SelfHostedJitsiRoomService selfHostedJitsiRoomService;
     private final Clock clock;
     private final ZoneId zone;
 
@@ -80,12 +86,18 @@ public class AvailabilitySlotService {
                                    AppointmentRepository appointmentRepository,
                                    DoctorMapper doctorMapper,
                                    MeetingUrlGenerator meetingUrlGenerator,
+                                   JaasProperties jaasProperties,
+                                   SelfHostedJitsiProperties selfHostedJitsiProperties,
+                                   SelfHostedJitsiRoomService selfHostedJitsiRoomService,
                                    Clock clock, ZoneId zone) {
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.appointmentRepository = appointmentRepository;
         this.doctorMapper = doctorMapper;
         this.meetingUrlGenerator = meetingUrlGenerator;
+        this.jaasProperties = jaasProperties;
+        this.selfHostedJitsiProperties = selfHostedJitsiProperties;
+        this.selfHostedJitsiRoomService = selfHostedJitsiRoomService;
         this.clock = clock;
         this.zone = zone;
     }
@@ -273,6 +285,17 @@ public class AvailabilitySlotService {
             throw ConflictException.overlap("این بازه با یکی از بازه‌های باز شما هم‌پوشانی دارد");
         }
 
+        String managedRoom = selfHostedJitsiProperties.isEnabled()
+                ? selfHostedJitsiRoomService.roomOf(slot.getMeetingUrl()) : null;
+        boolean changesManagedRoom = managedRoom != null
+                && (sessionType == SlotSessionType.IN_PERSON
+                    || (request.meetingUrl() != null
+                        && !request.meetingUrl().equals(slot.getMeetingUrl())));
+        if (changesManagedRoom) {
+            throw new BusinessRuleViolationException(
+                    "لینک اتاق Jitsi خودمیزبان قابل حذف یا جایگزینی نیست");
+        }
+
         doctorMapper.applySlotUpdate(slot, request);
         normalizeDeliveryDetails(slot);
         return doctorMapper.toDoctorSlotResponse(slotRepository.save(slot), !active, null);
@@ -341,25 +364,32 @@ public class AvailabilitySlotService {
     }
 
     /**
-     * The final meeting URL of a slot: none for {@code IN_PERSON}, otherwise the requested link or
-     * a freshly generated room ({@code VIRTUAL} and {@code BOTH}, ERD D5).
+     * The final meeting URL of a slot: none for {@code IN_PERSON}, the requested manual link when
+     * present, a freshly generated JaaS room while only JaaS is enabled, and no link while the
+     * Self-hosted provider or no provider is enabled so booking can settle the room.
      */
     private String resolveMeetingUrl(SlotSessionType sessionType, String requestedUrl) {
         if (sessionType == SlotSessionType.IN_PERSON) {
             return null;
         }
-        return requestedUrl == null || requestedUrl.isBlank()
-                ? meetingUrlGenerator.generate() : requestedUrl;
+        if (requestedUrl != null && !requestedUrl.isBlank()) {
+            return requestedUrl;
+        }
+        if (!selfHostedJitsiProperties.isEnabled() && jaasProperties.isEnabled()) {
+            return meetingUrlGenerator.generate();
+        }
+        return null;
     }
 
     /**
      * Re-validates the merged delivery data after a partial edit: in-person visits need a physical
-     * address and carry no room, virtual ones always have a room.
+     * address and carry no room; unsettled virtual slots stay empty outside JaaS mode.
      */
     private void normalizeDeliveryDetails(AvailabilitySlot slot) {
         if (slot.getSessionType() == SlotSessionType.IN_PERSON) {
             slot.setMeetingUrl(null);
-        } else if (slot.getMeetingUrl() == null || slot.getMeetingUrl().isBlank()) {
+        } else if ((slot.getMeetingUrl() == null || slot.getMeetingUrl().isBlank())
+                && !selfHostedJitsiProperties.isEnabled() && jaasProperties.isEnabled()) {
             slot.setMeetingUrl(meetingUrlGenerator.generate());
         }
         if (slot.getSessionType() != SlotSessionType.VIRTUAL
