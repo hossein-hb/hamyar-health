@@ -64,14 +64,13 @@ import ir.ArkByte.hamyar.video.service.GoogleMeetUrlValidator;
  * therefore builds an isolated temporary migration directory: every PostgreSQL migration on disk
  * except {@code V43__jaas_doctor_call_start.sql}, plus V45. The intended baseline (V1 to V44
  * without V43) is applied first to a fresh schema in the disposable test database, one existing
- * {@code virtual_sessions} row is seeded, and then the Spring context migrates to V45 with Hibernate
- * schema validation. The class runs only when {@code HAMYAR_PG_TEST_URL} names a disposable
- * PostgreSQL database.</p>
+ * {@code virtual_sessions} row is seeded, and then the Spring context migrates from that baseline
+ * through the current migration chain (including V45) with Hibernate schema validation. The class
+ * runs only when {@code HAMYAR_PG_TEST_URL} names a disposable PostgreSQL database.</p>
  */
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=validate",
-        "spring.flyway.target=45"
+        "spring.jpa.hibernate.ddl-auto=validate"
 })
 @Import({FallbackLinkService.class, GoogleMeetUrlValidator.class, FallbackLinkConfig.class,
         VirtualSessionFallbackLinkPostgresIntegrationTest.FixedClockConfig.class})
@@ -136,8 +135,12 @@ class VirtualSessionFallbackLinkPostgresIntegrationTest {
         List<Boolean> successes = jdbcTemplate.queryForList(
                 "select success from flyway_schema_history order by installed_rank", Boolean.class);
 
-        assertEquals("45", versions.get(versions.size() - 1),
-                "V45 must be the last applied migration: " + versions);
+        assertTrue(versions.contains("44"),
+                "the V44 baseline must be applied before V45: " + versions);
+        assertTrue(versions.contains("45"),
+                "V45 must be applied as part of the migration chain: " + versions);
+        assertEquals(versions.indexOf("44") + 1, versions.indexOf("45"),
+                "V45 must be applied immediately after the V44 baseline: " + versions);
         assertFalse(versions.contains("43"),
                 "the untracked V43 must stay outside the isolated migration input: " + versions);
         assertTrue(successes.stream().allMatch(Boolean::booleanValue),

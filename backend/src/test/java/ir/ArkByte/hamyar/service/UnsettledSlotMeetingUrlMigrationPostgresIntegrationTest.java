@@ -119,7 +119,10 @@ class UnsettledSlotMeetingUrlMigrationPostgresIntegrationTest {
         List<Boolean> successes = jdbc.queryForList(
                 "select success from flyway_schema_history order by installed_rank", Boolean.class);
 
-        assertEquals("46", versions.getLast(), "V46 must be the last applied migration: " + versions);
+        assertTrue(versions.contains("45"), "V45 must be applied before V46: " + versions);
+        assertTrue(versions.contains("46"), "V46 must be applied as part of the migration chain: " + versions);
+        assertEquals(versions.indexOf("45") + 1, versions.indexOf("46"),
+                "V46 must be applied immediately after V45: " + versions);
         assertFalse(versions.contains("43"), "V43 must stay outside the isolated migration input");
         assertTrue(successes.stream().allMatch(Boolean::booleanValue));
 

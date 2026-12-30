@@ -24,6 +24,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -106,6 +107,21 @@ class BookingProposalConfirmPostgresIntegrationTest {
     @MockitoBean private PaymentGateway paymentGateway;
     @MockitoBean private OtpService otpService;
     @MockitoBean private AccessTokenStore accessTokenStore;
+
+    @BeforeEach
+    void ensureZeroCommissionPolicy() {
+        var admins = jdbc.queryForList(
+                "select id from users where role_id = (select id from roles where name='ADMIN') limit 1",
+                Long.class);
+        long adminId = admins.isEmpty() ? createAdmin() : admins.get(0);
+        if (count("select count(*) from commission_policies where active = true and rate = 0.00") > 0L) {
+            return;
+        }
+        jdbc.update("update commission_policies set active = false where active = true");
+        long version = count("select coalesce(max(version), 0) + 1 from commission_policies");
+        jdbc.update("insert into commission_policies(version, rate, active, created_by) "
+                + "values (?, 0.00, true, ?)", version, adminId);
+    }
 
     @Test
     @Timeout(60)
@@ -338,6 +354,15 @@ class BookingProposalConfirmPostgresIntegrationTest {
 
     private long count(String sql, Object... args) {
         return jdbc.queryForObject(sql, Long.class, args);
+    }
+
+    private long createAdmin() {
+        String suffix = suffix();
+        return jdbc.queryForObject(
+                "insert into users(email, password_hash, full_name, national_id, role_id) "
+                        + "values (?, 'test-hash', 'M3B3B Admin', ?, "
+                        + "(select id from roles where name='ADMIN')) returning id",
+                Long.class, "m3b3b-admin-" + suffix + "@example.test", nationalId(suffix));
     }
 
     private long createPatient() {
