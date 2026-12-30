@@ -31,6 +31,7 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.BookingProposalService;
 import ir.ArkByte.hamyar.appointment.service.BookingProposalService.Candidate;
@@ -68,6 +69,7 @@ class BookingProposalServiceCandidateTest {
 
     @Mock private BookingProposalRepository proposalRepository;
     @Mock private AppointmentRepository appointmentRepository;
+    @Mock private AppointmentExpiryLockService appointmentExpiryLockService;
     @Mock private AvailabilitySlotRepository slotRepository;
     @Mock private DoctorRepository doctorRepository;
     @Mock private SpecialtyRepository specialtyRepository;
@@ -83,7 +85,7 @@ class BookingProposalServiceCandidateTest {
     @BeforeEach
     void setUp() {
         service = new BookingProposalService(proposalRepository, appointmentRepository,
-                slotRepository, doctorRepository, specialtyRepository,
+                appointmentExpiryLockService, slotRepository, doctorRepository, specialtyRepository,
                 new SpecialtyResolver(specialtyRepository), userRepository,
                 appointmentMapper, appointmentService, intentParser,
                 speechToTextClient, CLOCK, ZONE);

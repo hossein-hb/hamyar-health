@@ -51,9 +51,9 @@ async function renderLoaded() {
 }
 
 const inPersonInput = () =>
-  screen.getByLabelText('تعرفه ویزیت حضوری (تومان)') as HTMLInputElement;
+  screen.getByLabelText('تعرفه خالص ویزیت حضوری (تومان)') as HTMLInputElement;
 const virtualInput = () =>
-  screen.getByLabelText('تعرفه ویزیت مجازی (تومان)') as HTMLInputElement;
+  screen.getByLabelText('تعرفه خالص ویزیت مجازی (تومان)') as HTMLInputElement;
 const inPersonSwitch = () => screen.getByRole('switch', { name: 'امکان رزرو ویزیت حضوری' });
 const virtualSwitch = () => screen.getByRole('switch', { name: 'امکان رزرو ویزیت مجازی' });
 const saveButton = () => screen.getByRole('button', { name: /ذخیره تعرفه‌ها|در حال ذخیره/ });

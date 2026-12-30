@@ -69,6 +69,7 @@ public class BookingProposalService {
 
     private final BookingProposalRepository proposalRepository;
     private final AppointmentRepository appointmentRepository;
+    private final AppointmentExpiryLockService appointmentExpiryLockService;
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
     private final SpecialtyRepository specialtyRepository;
@@ -83,6 +84,7 @@ public class BookingProposalService {
 
     public BookingProposalService(BookingProposalRepository proposalRepository,
                                   AppointmentRepository appointmentRepository,
+                                  AppointmentExpiryLockService appointmentExpiryLockService,
                                   AvailabilitySlotRepository slotRepository,
                                   DoctorRepository doctorRepository,
                                   SpecialtyRepository specialtyRepository,
@@ -95,6 +97,7 @@ public class BookingProposalService {
                                   Clock clock, ZoneId zone) {
         this.proposalRepository = proposalRepository;
         this.appointmentRepository = appointmentRepository;
+        this.appointmentExpiryLockService = appointmentExpiryLockService;
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.specialtyRepository = specialtyRepository;
@@ -160,8 +163,7 @@ public class BookingProposalService {
             if (!slot.getDoctor().getId().equals(doctor.getId())) {
                 throw new BusinessRuleViolationException("این بازه متعلق به پزشک انتخاب‌شده نیست");
             }
-            appointmentRepository.expireDueForSlot(slot.getId(), now);
-            appointmentRepository.expireDueForPatient(userId, now);
+            appointmentExpiryLockService.expireDue(slot.getId(), userId, null, now);
             if (!slot.isOpen() || !slot.getStartAt().isAfter(now)) {
                 throw new BusinessRuleViolationException("این بازه قابل رزرو نیست");
             }
@@ -191,17 +193,21 @@ public class BookingProposalService {
     public BookAppointmentResponse confirm(Long userId, Long proposalId,
                                            ConfirmBookingProposalRequest request) {
         BookingProposal proposal = requireDraft(userId, proposalId);
-        AvailabilitySlot slot = proposal.getSlot();
+        AvailabilitySlot proposedSlot = proposal.getSlot();
         Doctor doctor = proposal.getDoctor();
-        if (slot == null || doctor == null) {
+        if (proposedSlot == null || doctor == null) {
             throw new BusinessRuleViolationException(
                     "برای تایید پیشنهاد، پزشک و بازه زمانی لازم است");
         }
+        // Take the target slot row lock before any lazy expiry UPDATE, matching the book/update/
+        // delete lock order (slot, then appointment rows) so concurrent confirmation cannot deadlock
+        // with those paths. The locked row is the authoritative slot for all later checks.
+        AvailabilitySlot slot = slotRepository.findByIdForUpdate(proposedSlot.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
         ConsultationType sessionType = proposal.getSessionType() != null
                 ? proposal.getSessionType() : concreteTypeOf(slot);
         Instant now = clock.instant();
-        appointmentRepository.expireDueForSlot(slot.getId(), now);
-        appointmentRepository.expireDueForPatient(userId, now);
+        appointmentExpiryLockService.expireDue(slot.getId(), userId, null, now);
         if (appointmentRepository.existsActiveBySlotIdAt(slot.getId(), ACTIVE_STATUSES, now)) {
             throw ConflictException.slotTaken();
         }

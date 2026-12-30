@@ -23,6 +23,10 @@ public interface RefundTransactionRepository extends JpaRepository<RefundTransac
 
     Page<RefundTransaction> findByPaymentUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
 
+    Page<RefundTransaction> findByPaymentUserIdOrderByCreatedAtDescIdDesc(Long userId, Pageable pageable);
+
+    long countByPaymentUserId(Long userId);
+
     @Query(value = """
             select id from refund_transactions
              where execution_mode = 'SIMULATED'

@@ -74,7 +74,13 @@ class RefundMigrationUpgradePostgresIntegrationTest {
 
     @Test
     void upgradesV32LegacyRefundsAndClaimsOnlyEligibleSimulatedRows() {
-        assertEquals("41", flyway.info().current().getVersion().getVersion());
+        assertEquals(0, flyway.info().pending().length,
+                "the disposable V32 database must migrate to the latest migration");
+        assertNotNull(flyway.info().current(), "Flyway must report an applied schema version");
+        String latestVersion = flyway.info().current().getVersion().getVersion();
+        assertTrue(MigrationVersion.fromVersion(latestVersion)
+                        .compareTo(MigrationVersion.fromVersion("34")) >= 0,
+                "the upgrade must pass the V34 refund migration, but was " + latestVersion);
         flyway.validate();
 
         assertRefund("sim-pending", "PENDING", 0, "SIMULATED");
@@ -136,7 +142,9 @@ class RefundMigrationUpgradePostgresIntegrationTest {
         // Flyway's normal versioned migrate is a no-op after V34; it does not rerun V34 manually.
         flyway.migrate();
         flyway.validate();
-        assertEquals("41", flyway.info().current().getVersion().getVersion());
+        assertEquals(latestVersion, flyway.info().current().getVersion().getVersion(),
+                "a repeated migrate must keep the latest applied version");
+        assertEquals(0, flyway.info().pending().length);
         assertEquals("EXHAUSTED", status("sim-pending-exhausted"));
         assertEquals("PENDING", status("wallet-pending"));
     }

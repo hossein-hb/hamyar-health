@@ -1,7 +1,9 @@
 package ir.ArkByte.hamyar.controller;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,6 +41,7 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
@@ -152,7 +157,9 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 "IRT",
                 null,
                 new AppointmentPaymentSummaryResponse(PaymentStatus.APPROVED,
-                        new BigDecimal("400000.00"), "IRT", paidAt));
+                        new BigDecimal("400000.00"), "IRT", paidAt,
+                        new BigDecimal("380000.00"), new BigDecimal("20000.00"),
+                        new BigDecimal("5.26")));
         when(appointmentService.get(eq(USER_ID), eq(501L))).thenReturn(response);
 
         mockMvc.perform(get("/appointments/501").with(as(RoleName.PATIENT)))
@@ -162,6 +169,9 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.updatedAt").value("2026-11-10T12:20:00Z"))
                 .andExpect(jsonPath("$.payment.status").value("APPROVED"))
                 .andExpect(jsonPath("$.payment.amount").value(400000.00))
+                .andExpect(jsonPath("$.payment.doctorAllocationAmount").value(380000.00))
+                .andExpect(jsonPath("$.payment.hamyarCommissionAmount").value(20000.00))
+                .andExpect(jsonPath("$.payment.commissionRate").value(5.26))
                 .andExpect(jsonPath("$.payment.currency").value("IRT"))
                 .andExpect(jsonPath("$.payment.paidAt").value("2026-11-12T08:05:00Z"))
                 .andExpect(jsonPath("$.payment.gateway").doesNotExist())
@@ -298,5 +308,79 @@ class AppointmentControllerTest extends WebMvcTestSupport {
         mockMvc.perform(get("/appointments"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH-002"));
+    }
+
+    @Test
+    @DisplayName("3.5.3 the default list page is newest reservation first: createdAt DESC, id DESC")
+    void listDefaultsToNewestReservationFirst() throws Exception {
+        when(appointmentService.listOwn(eq(USER_ID), isNull(), isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+
+        mockMvc.perform(get("/appointments").with(as(RoleName.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(appointmentService).listOwn(eq(USER_ID), isNull(), isNull(), isNull(), captor.capture());
+        Pageable pageable = captor.getValue();
+        assertEquals(0, pageable.getPageNumber());
+        assertEquals(20, pageable.getPageSize());
+        assertEquals(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")), pageable.getSort());
+    }
+
+    @Test
+    @DisplayName("3.5.3 list keeps pagination and forwards the filters")
+    void listForwardsFiltersAndPage() throws Exception {
+        Instant from = Instant.parse("2026-11-01T00:00:00Z");
+        Instant to = Instant.parse("2026-12-01T00:00:00Z");
+        when(appointmentService.listOwn(eq(USER_ID), eq(List.of(AppointmentStatus.CONFIRMED)),
+                eq(from), eq(to), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(), 1, 5, 0, 0));
+
+        mockMvc.perform(get("/appointments").with(as(RoleName.PATIENT))
+                        .param("status", "CONFIRMED")
+                        .param("from", from.toString())
+                        .param("to", to.toString())
+                        .param("page", "1")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(5));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(appointmentService).listOwn(eq(USER_ID), eq(List.of(AppointmentStatus.CONFIRMED)),
+                eq(from), eq(to), captor.capture());
+        assertEquals(1, captor.getValue().getPageNumber());
+        assertEquals(5, captor.getValue().getPageSize());
+        assertEquals(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")),
+                captor.getValue().getSort());
+    }
+
+    @Test
+    @DisplayName("3.5.3 an explicit sort still overrides the default")
+    void explicitSortOverridesDefault() throws Exception {
+        when(appointmentService.listOwn(eq(USER_ID), isNull(), isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+
+        mockMvc.perform(get("/appointments").with(as(RoleName.PATIENT))
+                        .param("sort", "startAt,desc"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(appointmentService).listOwn(eq(USER_ID), isNull(), isNull(), isNull(), captor.capture());
+        assertEquals(Sort.by(Sort.Order.desc("startAt")), captor.getValue().getSort());
+    }
+
+    @Test
+    @DisplayName("3.5.3 a sort field outside the whitelist is 400 VAL-001")
+    void invalidSortFieldIsRejected() throws Exception {
+        mockMvc.perform(get("/appointments").with(as(RoleName.PATIENT))
+                        .param("sort", "nonsense"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VAL-001"));
     }
 }

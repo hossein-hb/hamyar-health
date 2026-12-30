@@ -86,7 +86,9 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
     @Test
     @DisplayName("V41 adds the column, partial index and notification type CHECK")
     void migrationAddsColumnIndexAndCheck() {
-        assertEquals("41", flyway.info().current().getVersion().getVersion());
+        assertEquals(0, flyway.info().pending().length,
+                "all PostgreSQL migrations must be applied before checking the V41 schema objects");
+        assertNotNull(flyway.info().current(), "Flyway must report an applied schema version");
         flyway.validate();
 
         assertEquals("timestamp with time zone", jdbc.queryForObject(
@@ -113,6 +115,7 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
     @Test
     @DisplayName("two concurrent scheduler runs expire and notify each appointment exactly once")
     void concurrentSchedulerRunsExpireAndNotifyOnce() throws Exception {
+        ensureCommissionPolicy();
         long doctor = createDoctor();
         long doctorUserId = doctorUserId(doctor);
         long firstPatient = createPatient();
@@ -422,7 +425,7 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
         if (scalar("select count(*) from commission_policies where active") == 0L) {
             long version = scalar("select coalesce(max(version), 0) + 1 from commission_policies");
             jdbc.update("insert into commission_policies(version, rate, active, created_by) "
-                    + "values (?, 10.00, true, ?)", version, adminId);
+                    + "values (?, 0.00, true, ?)", version, adminId);
         }
     }
 

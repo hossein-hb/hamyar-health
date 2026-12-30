@@ -55,7 +55,9 @@ class AppointmentPaymentHoldPostgresIntegrationTest {
 
     @Test
     void pendingPaymentHoldsSlotAndDatabaseConstraintsStayCompatibleWithLegacyRows() {
-        assertEquals("44", flyway.info().current().getVersion().getVersion());
+        assertEquals(0, flyway.info().pending().length,
+                "all PostgreSQL migrations must be applied before checking the constraints");
+        assertNotNull(flyway.info().current(), "Flyway must report an applied schema version");
         flyway.validate();
 
         assertConstraintDefinitions();

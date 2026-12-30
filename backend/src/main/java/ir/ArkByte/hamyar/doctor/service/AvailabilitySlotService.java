@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
@@ -37,6 +38,9 @@ import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
+import ir.ArkByte.hamyar.video.config.JaasProperties;
+import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 
 /**
  * Availability slots published by doctors (Sprint 3: 3.4.4, 3.4.5, 3.4.9-3.4.13; FR-04).
@@ -70,22 +74,34 @@ public class AvailabilitySlotService {
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
     private final AppointmentRepository appointmentRepository;
+    private final AppointmentExpiryLockService appointmentExpiryLockService;
     private final DoctorMapper doctorMapper;
     private final MeetingUrlGenerator meetingUrlGenerator;
+    private final JaasProperties jaasProperties;
+    private final SelfHostedJitsiProperties selfHostedJitsiProperties;
+    private final SelfHostedJitsiRoomService selfHostedJitsiRoomService;
     private final Clock clock;
     private final ZoneId zone;
 
     public AvailabilitySlotService(AvailabilitySlotRepository slotRepository,
                                    DoctorRepository doctorRepository,
                                    AppointmentRepository appointmentRepository,
+                                   AppointmentExpiryLockService appointmentExpiryLockService,
                                    DoctorMapper doctorMapper,
                                    MeetingUrlGenerator meetingUrlGenerator,
+                                   JaasProperties jaasProperties,
+                                   SelfHostedJitsiProperties selfHostedJitsiProperties,
+                                   SelfHostedJitsiRoomService selfHostedJitsiRoomService,
                                    Clock clock, ZoneId zone) {
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.appointmentRepository = appointmentRepository;
+        this.appointmentExpiryLockService = appointmentExpiryLockService;
         this.doctorMapper = doctorMapper;
         this.meetingUrlGenerator = meetingUrlGenerator;
+        this.jaasProperties = jaasProperties;
+        this.selfHostedJitsiProperties = selfHostedJitsiProperties;
+        this.selfHostedJitsiRoomService = selfHostedJitsiRoomService;
         this.clock = clock;
         this.zone = zone;
     }
@@ -243,10 +259,12 @@ public class AvailabilitySlotService {
     @Transactional
     public DoctorSlotResponse update(Long userId, Long slotId, UpdateSlotRequest request) {
         Instant now = clock.instant();
-        // Release a due unpaid hold first so an expired deadline never locks the slot forever.
-        appointmentRepository.expireDueForSlot(slotId, now);
-        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
+        // Lock the owned slot row before touching its holds; the booking path takes the same slot
+        // lock before the ordered expiry lock, so a concurrent edit and booking are serialised.
+        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserIdForUpdate(slotId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
+        // Release a due unpaid hold so an expired deadline never locks the slot forever.
+        appointmentExpiryLockService.expireDue(slotId, null, null, now);
 
         Instant startAt = request.startAt() == null ? slot.getStartAt() : request.startAt();
         Instant endAt = request.endAt() == null ? slot.getEndAt() : request.endAt();
@@ -273,6 +291,17 @@ public class AvailabilitySlotService {
             throw ConflictException.overlap("این بازه با یکی از بازه‌های باز شما هم‌پوشانی دارد");
         }
 
+        String managedRoom = selfHostedJitsiProperties.isEnabled()
+                ? selfHostedJitsiRoomService.roomOf(slot.getMeetingUrl()) : null;
+        boolean changesManagedRoom = managedRoom != null
+                && (sessionType == SlotSessionType.IN_PERSON
+                    || (request.meetingUrl() != null
+                        && !request.meetingUrl().equals(slot.getMeetingUrl())));
+        if (changesManagedRoom) {
+            throw new BusinessRuleViolationException(
+                    "لینک اتاق Jitsi خودمیزبان قابل حذف یا جایگزینی نیست");
+        }
+
         doctorMapper.applySlotUpdate(slot, request);
         normalizeDeliveryDetails(slot);
         return doctorMapper.toDoctorSlotResponse(slotRepository.save(slot), !active, null);
@@ -287,7 +316,7 @@ public class AvailabilitySlotService {
                         && candidate.getDoctor().getUser() != null
                         && candidate.getDoctor().getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
-        appointmentRepository.expireDueForSlot(slotId, now);
+        appointmentExpiryLockService.expireDue(slotId, null, null, now);
         if (isActive(slotId, now)) {
             throw ConflictException.invalidState("این بازه دارای نوبت است و قابل حذف نیست");
         }
@@ -341,25 +370,32 @@ public class AvailabilitySlotService {
     }
 
     /**
-     * The final meeting URL of a slot: none for {@code IN_PERSON}, otherwise the requested link or
-     * a freshly generated room ({@code VIRTUAL} and {@code BOTH}, ERD D5).
+     * The final meeting URL of a slot: none for {@code IN_PERSON}, the requested manual link when
+     * present, a freshly generated JaaS room while only JaaS is enabled, and no link while the
+     * Self-hosted provider or no provider is enabled so booking can settle the room.
      */
     private String resolveMeetingUrl(SlotSessionType sessionType, String requestedUrl) {
         if (sessionType == SlotSessionType.IN_PERSON) {
             return null;
         }
-        return requestedUrl == null || requestedUrl.isBlank()
-                ? meetingUrlGenerator.generate() : requestedUrl;
+        if (requestedUrl != null && !requestedUrl.isBlank()) {
+            return requestedUrl;
+        }
+        if (!selfHostedJitsiProperties.isEnabled() && jaasProperties.isEnabled()) {
+            return meetingUrlGenerator.generate();
+        }
+        return null;
     }
 
     /**
      * Re-validates the merged delivery data after a partial edit: in-person visits need a physical
-     * address and carry no room, virtual ones always have a room.
+     * address and carry no room; unsettled virtual slots stay empty outside JaaS mode.
      */
     private void normalizeDeliveryDetails(AvailabilitySlot slot) {
         if (slot.getSessionType() == SlotSessionType.IN_PERSON) {
             slot.setMeetingUrl(null);
-        } else if (slot.getMeetingUrl() == null || slot.getMeetingUrl().isBlank()) {
+        } else if ((slot.getMeetingUrl() == null || slot.getMeetingUrl().isBlank())
+                && !selfHostedJitsiProperties.isEnabled() && jaasProperties.isEnabled()) {
             slot.setMeetingUrl(meetingUrlGenerator.generate());
         }
         if (slot.getSessionType() != SlotSessionType.VIRTUAL
@@ -382,7 +418,8 @@ public class AvailabilitySlotService {
     private List<Instant> weeklyStarts(BulkCreateSlotsRequest request, LocalDate from, LocalDate to) {
         List<Instant> starts = new ArrayList<>();
         for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
-            if (date.getDayOfWeek().name().equals(request.dayOfWeek().name())) {
+            if (date.getDayOfWeek().name().substring(0, 3)
+                    .equals(request.dayOfWeek().name())) {
                 starts.add(date.atTime(request.startTime()).atZone(zone).toInstant());
             }
         }

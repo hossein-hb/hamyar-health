@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -192,7 +193,8 @@ public class DoctorController {
     @Operation(operationId = "listOwnDoctorAppointments",
             summary = "List the doctor's own appointments",
             description = """
-                    The appointments this doctor holds, newest slot first by default, with the
+                    The appointments this doctor holds, newest reservation first by default
+                    (`createdAt` descending, then `id` descending), with the
                     optional `status`, `sessionType` and `date` filters. The patient identity is
                     part of each row; contact and medical details are not.
 
@@ -213,7 +215,8 @@ public class DoctorController {
             @Parameter(description = "Only appointments starting on this local day.",
                     example = "2026-11-09")
             @RequestParam(required = false) LocalDate date,
-            @PageableDefault(size = 20, sort = "startAt") Pageable pageable) {
+            @PageableDefault(size = 20, sort = {"createdAt", "id"},
+                    direction = Sort.Direction.DESC) Pageable pageable) {
         return appointmentService.listForDoctor(principal.id(), status, sessionType, date, pageable);
     }
 

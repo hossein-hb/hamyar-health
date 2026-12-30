@@ -2,6 +2,7 @@ package ir.ArkByte.hamyar.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,7 +40,6 @@ import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.payment.service.AppointmentAllocationService;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
-import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.payment.gateway.PaymentGateway;
 import ir.ArkByte.hamyar.payment.gateway.PaymentInitResult;
 import ir.ArkByte.hamyar.payment.gateway.PaymentVerifyResult;
@@ -71,7 +71,6 @@ class PaymentServiceTest {
     @Mock private WalletService walletService;
     @Mock private PaymentGateway gateway;
     @Mock private AppointmentRepository appointmentRepository;
-    @Mock private CommissionPolicyService commissionPolicyService;
     @Mock private AppointmentAllocationService appointmentAllocationService;
     @Mock private CancellationFinancialService cancellationFinancialService;
     @Mock private AppointmentService appointmentService;
@@ -86,7 +85,7 @@ class PaymentServiceTest {
         paymentService = new PaymentService(paymentRepository, logRepository, userRepository,
                 walletService, new PaymentMapper(), gateway,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), appointmentRepository,
-                commissionPolicyService, appointmentAllocationService, cancellationFinancialService,
+                appointmentAllocationService, cancellationFinancialService,
                 appointmentService, entityManager);
         user = TestFixtures.user(USER_ID, RoleName.PATIENT);
         payment = new Payment(user, new BigDecimal("50000.00"), "Wallet top-up", "MOCK");
@@ -111,6 +110,12 @@ class PaymentServiceTest {
                 });
     }
 
+    private static CommissionPolicy policy(String rate) {
+        return new CommissionPolicy(1L, new BigDecimal(rate),
+                TestFixtures.user(99L, RoleName.ADMIN));
+    }
+
+    /** Full appointment snapshot: NET 500000 + 10% commission 50000 = GROSS 550000. */
     private Appointment appointmentPaymentFixture(
             ir.ArkByte.hamyar.appointment.domain.AppointmentStatus status, Instant expiresAt) {
         Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
@@ -119,32 +124,23 @@ class PaymentServiceTest {
                 TestFixtures.slot(40L, doctor), null);
         appointment.setStatus(status);
         appointment.setPaymentExpiresAt(expiresAt);
-        appointment.snapshotPrice(new BigDecimal("500000.00"));
+        appointment.snapshotFinancials(new BigDecimal("550000.00"), new BigDecimal("500000.00"),
+                new BigDecimal("50000.00"), new BigDecimal("10.00"), policy("10.00"));
         return appointment;
     }
 
-    private CommissionPolicy stubWalletPayment(Appointment appointment, Payment existingPayment) {
-        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
-                TestFixtures.user(99L, RoleName.ADMIN));
+    private void stubWalletPayment(Appointment appointment, Payment existingPayment) {
         lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         lenient().when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
                 .thenReturn(Optional.of(appointment));
         lenient().when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any()))
                 .thenReturn(existingPayment == null ? List.of() : List.of(existingPayment));
-        lenient().when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
-        lenient().when(commissionPolicyService.calculateCommission(any(), eq(policy)))
-                .thenAnswer(invocation -> {
-                    BigDecimal amount = invocation.getArgument(0);
-                    return amount.multiply(policy.getRate())
-                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-                });
         lenient().when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             TestFixtures.setField(created, "id", PAYMENT_ID);
             return created;
         });
-        return policy;
     }
 
     private Payment appointmentGatewayPayment(Appointment appointment, CommissionPolicy policy) {
@@ -231,28 +227,28 @@ class PaymentServiceTest {
         verify(logRepository, org.mockito.Mockito.times(3)).save(any(PaymentLog.class));
     }
 
-    @Test
-    @DisplayName("appointment initiation uses the immutable appointment price and configured commission")
-    void appointmentInitiationSnapshotsPriceAndAllocation() {
+    private Appointment snapshotAppointment(String gross, String net, String commission,
+                                            String rate, CommissionPolicy policy) {
         Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
                 TestFixtures.specialty(1, "Cardiology"));
-        var slot = TestFixtures.slot(40L, doctor);
-        Appointment appointment = TestFixtures.appointment(50L, user, doctor, slot, null);
-        appointment.snapshotPrice(new BigDecimal("500000.00"));
-        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
-                TestFixtures.user(99L, RoleName.ADMIN));
+        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
+                TestFixtures.slot(40L, doctor), null);
+        appointment.snapshotFinancials(new BigDecimal(gross), new BigDecimal(net),
+                new BigDecimal(commission), new BigDecimal(rate), policy);
+        return appointment;
+    }
+
+    @Test
+    @DisplayName("appointment gateway initiation adds commission on top of the doctor NET fee")
+    void appointmentInitiationSnapshotsPriceAndAllocation() {
+        CommissionPolicy policy = policy("12.00");
+        Appointment appointment = snapshotAppointment("28000.00", "25000.00", "3000.00",
+                "12.00", policy);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(false);
-        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
-        when(commissionPolicyService.calculateCommission(any(), eq(policy)))
-                .thenAnswer(invocation -> {
-                    BigDecimal amount = invocation.getArgument(0);
-                    return amount.multiply(policy.getRate())
-                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-                });
         when(gateway.gatewayName()).thenReturn("MOCK");
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
@@ -268,34 +264,25 @@ class PaymentServiceTest {
         verify(paymentRepository).saveAndFlush(captor.capture());
         Payment created = captor.getValue();
         assertEquals(PaymentPurpose.APPOINTMENT, created.getPurpose());
-        assertEquals(0, created.getAmount().compareTo(new BigDecimal("500000.00")));
-        assertEquals(0, created.getDoctorAllocationAmount().compareTo(new BigDecimal("450000.00")));
-        assertEquals(0, created.getHamyarCommissionAmount().compareTo(new BigDecimal("50000.00")));
+        assertEquals(0, created.getAmount().compareTo(new BigDecimal("28000.00")));
+        assertEquals(0, created.getDoctorAllocationAmount().compareTo(new BigDecimal("25000.00")));
+        assertEquals(0, created.getHamyarCommissionAmount().compareTo(new BigDecimal("3000.00")));
+        assertEquals(0, created.getCommissionRate().compareTo(new BigDecimal("12.00")));
+        assertSame(policy, created.getCommissionPolicy());
         assertEquals(50L, created.getAppointment().getId());
     }
 
     @Test
-    @DisplayName("wallet appointment payment debits the snapshot price and allocates the configured split")
+    @DisplayName("wallet appointment payment debits the GROSS price and keeps doctor NET plus commission")
     void walletAppointmentPaymentUsesTheInternalWalletAndExistingAllocationFlow() {
-        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
-                TestFixtures.specialty(1, "Cardiology"));
-        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
-                TestFixtures.slot(40L, doctor), null);
-        appointment.snapshotPrice(new BigDecimal("500000.00"));
-        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
-                TestFixtures.user(99L, RoleName.ADMIN));
+        CommissionPolicy policy = policy("12.00");
+        Appointment appointment = snapshotAppointment("28000.00", "25000.00", "3000.00",
+                "12.00", policy);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
-        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
-        when(commissionPolicyService.calculateCommission(any(), eq(policy)))
-                .thenAnswer(invocation -> {
-                    BigDecimal amount = invocation.getArgument(0);
-                    return amount.multiply(policy.getRate())
-                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-                });
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             TestFixtures.setField(created, "id", PAYMENT_ID);
@@ -311,10 +298,12 @@ class PaymentServiceTest {
         var captor = forClass(Payment.class);
         verify(paymentRepository).saveAndFlush(captor.capture());
         Payment created = captor.getValue();
-        assertEquals(new BigDecimal("500000.00"), created.getCapturedAmount());
-        assertEquals(new BigDecimal("450000.00"), created.getDoctorAllocationAmount());
-        assertEquals(new BigDecimal("50000.00"), created.getHamyarCommissionAmount());
-        verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
+        assertEquals(new BigDecimal("28000.00"), created.getCapturedAmount());
+        assertEquals(new BigDecimal("25000.00"), created.getDoctorAllocationAmount());
+        assertEquals(new BigDecimal("3000.00"), created.getHamyarCommissionAmount());
+        assertEquals(new BigDecimal("12.00"), created.getCommissionRate());
+        assertSame(policy, created.getCommissionPolicy());
+        verify(walletService).debit(USER_ID, new BigDecimal("28000.00"),
                 "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
         verify(appointmentAllocationService).allocate(created);
         verify(appointmentService, never()).finalizeConfirmation(appointment);
@@ -340,7 +329,7 @@ class PaymentServiceTest {
         assertEquals(ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.CONFIRMED,
                 appointment.getStatus());
         assertEquals(null, appointment.getPaymentExpiresAt());
-        verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
+        verify(walletService).debit(USER_ID, new BigDecimal("550000.00"),
                 "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
         verify(appointmentAllocationService).allocate(any(Payment.class));
         verify(appointmentService).finalizeConfirmation(appointment);
@@ -400,7 +389,7 @@ class PaymentServiceTest {
                 TestFixtures.NOW.plusSeconds(900));
         stubWalletPayment(appointment, null);
         doThrow(new BusinessRuleViolationException("موجودی کیف پول برای این برداشت کافی نیست"))
-                .when(walletService).debit(eq(USER_ID), eq(new BigDecimal("500000.00")),
+                .when(walletService).debit(eq(USER_ID), eq(new BigDecimal("550000.00")),
                         eq("APPOINTMENT_PAYMENT"), eq(PAYMENT_ID), any());
 
         BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
@@ -450,7 +439,7 @@ class PaymentServiceTest {
         assertThrows(IllegalStateException.class,
                 () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
 
-        verify(walletService).debit(USER_ID, new BigDecimal("500000.00"),
+        verify(walletService).debit(USER_ID, new BigDecimal("550000.00"),
                 "APPOINTMENT_PAYMENT", PAYMENT_ID, "Wallet payment for appointment 50");
         verify(appointmentAllocationService).allocate(any(Payment.class));
         verify(appointmentService).finalizeConfirmation(appointment);
@@ -590,32 +579,21 @@ class PaymentServiceTest {
     @Test
     @DisplayName("wallet appointment payment fails before allocation when the wallet lacks funds")
     void walletAppointmentPaymentRollsBackOnInsufficientBalance() {
-        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
-                TestFixtures.specialty(1, "Cardiology"));
-        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
-                TestFixtures.slot(40L, doctor), null);
-        appointment.snapshotPrice(new BigDecimal("500000.00"));
-        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"),
-                TestFixtures.user(99L, RoleName.ADMIN));
+        CommissionPolicy policy = policy("12.00");
+        Appointment appointment = snapshotAppointment("28000.00", "25000.00", "3000.00",
+                "12.00", policy);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
-        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
-        when(commissionPolicyService.calculateCommission(any(), eq(policy)))
-                .thenAnswer(invocation -> {
-                    BigDecimal amount = invocation.getArgument(0);
-                    return amount.multiply(policy.getRate())
-                            .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-                });
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             TestFixtures.setField(created, "id", PAYMENT_ID);
             return created;
         });
         doThrow(new BusinessRuleViolationException("insufficient wallet balance"))
-                .when(walletService).debit(eq(USER_ID), eq(new BigDecimal("500000.00")),
+                .when(walletService).debit(eq(USER_ID), eq(new BigDecimal("28000.00")),
                         eq("APPOINTMENT_PAYMENT"), eq(PAYMENT_ID), any());
 
         assertThrows(BusinessRuleViolationException.class,
@@ -660,8 +638,8 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("appointment payment remains disabled without an active commission policy")
-    void appointmentInitiationRequiresConfiguredPolicy() {
+    @DisplayName("legacy appointment without a financial snapshot is rejected instead of being repriced")
+    void appointmentInitiationRejectsLegacyAppointment() {
         Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
                 TestFixtures.specialty(1, "Cardiology"));
         Appointment appointment = TestFixtures.appointment(50L, user, doctor,
@@ -670,21 +648,19 @@ class PaymentServiceTest {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
                 .thenReturn(Optional.of(appointment));
-        when(paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(eq(50L),
-                eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(false);
-        when(commissionPolicyService.requireActivePolicy())
-                .thenThrow(new BusinessRuleViolationException(
-                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
 
-        assertThrows(BusinessRuleViolationException.class,
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
                 () -> paymentService.initiateAppointment(USER_ID, 50L));
+
+        assertEquals("BIZ-010", exception.getCode());
+        assertTrue(exception.getMessage().contains("مدل مالی قدیمی"));
         verify(gateway, never()).initiate(any());
         verify(paymentRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("wallet appointment payment fails with a domain error when no active policy exists")
-    void walletAppointmentPaymentRequiresConfiguredPolicy() {
+    @DisplayName("legacy appointment cannot be paid from wallet without a financial snapshot")
+    void walletAppointmentPaymentRejectsLegacyAppointment() {
         Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
                 TestFixtures.specialty(1, "Cardiology"));
         Appointment appointment = TestFixtures.appointment(50L, user, doctor,
@@ -695,43 +671,32 @@ class PaymentServiceTest {
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
-        when(commissionPolicyService.requireActivePolicy())
-                .thenThrow(new BusinessRuleViolationException(
-                        "سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است"));
 
         BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
                 () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
 
         assertEquals("BIZ-010", exception.getCode());
-        assertEquals("سیاست کارمزد نوبت هنوز توسط مدیر پیکربندی نشده است", exception.getMessage());
+        assertTrue(exception.getMessage().contains("مدل مالی قدیمی"));
         verify(walletService, never()).debit(any(), any(), any(), any(), any());
         verify(paymentRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("wallet appointment payment rejects a commission that leaves the doctor no share")
-    void walletAppointmentPaymentRejectsFullCommissionRounding() {
-        Doctor doctor = TestFixtures.doctor(30L, TestFixtures.user(20L, RoleName.DOCTOR),
-                TestFixtures.specialty(1, "Cardiology"));
-        Appointment appointment = TestFixtures.appointment(50L, user, doctor,
-                TestFixtures.slot(40L, doctor), null);
-        appointment.snapshotPrice(new BigDecimal("1.00"));
-        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("99.99"),
-                TestFixtures.user(99L, RoleName.ADMIN));
+    @DisplayName("inconsistent appointment snapshot is rejected and never charged")
+    void walletAppointmentPaymentRejectsInconsistentSnapshot() {
+        CommissionPolicy policy = policy("12.00");
+        Appointment appointment = snapshotAppointment("28000.00", "25000.00", "2000.00",
+                "12.00", policy);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(appointmentRepository.findByIdAndPatientIdForUpdate(50L, USER_ID))
                 .thenReturn(Optional.of(appointment));
         when(paymentRepository.findAppointmentPaymentsForUpdate(eq(50L),
                 eq(PaymentPurpose.APPOINTMENT), any())).thenReturn(java.util.List.of());
-        when(commissionPolicyService.requireActivePolicy()).thenReturn(policy);
-        when(commissionPolicyService.calculateCommission(new BigDecimal("1.00"), policy))
-                .thenReturn(new BigDecimal("1.00"));
 
         BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
                 () -> paymentService.payAppointmentFromWallet(USER_ID, 50L));
 
         assertEquals("BIZ-010", exception.getCode());
-        assertEquals("مبلغ نوبت برای این درصد کارمزد کافی نیست", exception.getMessage());
         verify(walletService, never()).debit(any(), any(), any(), any(), any());
         verify(paymentRepository, never()).saveAndFlush(any());
     }

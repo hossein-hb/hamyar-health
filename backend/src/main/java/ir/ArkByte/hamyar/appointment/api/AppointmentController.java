@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -130,7 +131,8 @@ public class AppointmentController {
     /** 3.5.3 (S3) - own appointments with the documented filter recipes. */
     @Operation(operationId = "listOwnAppointments", summary = "List the own appointments",
             description = """
-                    The caller's appointments, newest slot first by default. `status` may be
+                    The caller's appointments, newest reservation first by default
+                    (`createdAt` descending, then `id` descending). `status` may be
                     repeated to filter on several states at once. Due `PENDING_PAYMENT` holds of
                     the caller are lazily expired to `EXPIRED` before the page is read. The
                     documented recipes are `?status=CONFIRMED&from=<now>` for upcoming visits
@@ -153,7 +155,8 @@ public class AppointmentController {
                     example = "2026-12-09T00:00:00Z")
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
-            @PageableDefault(size = 20, sort = "startAt") Pageable pageable) {
+            @PageableDefault(size = 20, sort = {"createdAt", "id"},
+                    direction = Sort.Direction.DESC) Pageable pageable) {
         return appointmentService.listOwn(principal.id(), status, from, to, pageable);
     }
 

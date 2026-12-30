@@ -56,7 +56,7 @@ public class RefundQueryService {
                 refund.getCreatedAt(), refund.getUpdatedAt(), refund.getCompletedAt()));
     }
 
-    private static String publicFailureCode(RefundStatus status) {
+    public static String publicFailureCode(RefundStatus status) {
         return switch (status) {
             case FAILED -> "REFUND_RETRY_PENDING";
             case EXHAUSTED -> "REFUND_RETRY_EXHAUSTED";
@@ -64,7 +64,7 @@ public class RefundQueryService {
         };
     }
 
-    private static String statusMessage(RefundTransaction refund) {
+    public static String statusMessage(RefundTransaction refund) {
         if (refund.getStatus() == RefundStatus.SUCCEEDED
                 && "WALLET".equals(refund.getExecutionMode())) {
             return "مبلغ قابل‌استرداد به کیف پول داخلی شما بازگردانده شد.";

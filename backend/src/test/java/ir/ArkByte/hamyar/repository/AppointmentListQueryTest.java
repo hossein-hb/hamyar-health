@@ -1,9 +1,12 @@
 package ir.ArkByte.hamyar.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +56,7 @@ class AppointmentListQueryTest {
 
     private User patient;
     private User otherPatient;
+    private Doctor doctor;
     private Appointment first;
     private Appointment second;
     private Appointment third;
@@ -69,7 +73,7 @@ class AppointmentListQueryTest {
         otherPatient = user("list-query-other@example.com", "0000000002", "بیمار دو", role);
         Specialty specialty = new Specialty("قلب");
         entityManager.persist(specialty);
-        Doctor doctor = new Doctor(user("list-query-doctor@example.com", "0000000003",
+        doctor = new Doctor(user("list-query-doctor@example.com", "0000000003",
                 "دکتر مریم احمدی", role), specialty, "LIC-LIST-1");
         entityManager.persist(doctor);
 
@@ -145,6 +149,81 @@ class AppointmentListQueryTest {
         assertEquals(List.of(foreign.getId()), starts(foreignPage));
         assertTrue(foreignPage.getContent().stream()
                 .allMatch(appointment -> appointment.getPatient().getId().equals(otherPatient.getId())));
+    }
+
+    @Test
+    @DisplayName("default order is createdAt DESC, id DESC across pages, not startAt")
+    void newestReservationsFirstWithDeterministicTieBreakAndPagination() {
+        Role role = entityManager.find(Role.class, (short) 1);
+        User orderingPatient = user("list-order-patient@example.com", "0000000099",
+                "بیمار مرتب‌سازی", role);
+        Long patientId = orderingPatient.getId();
+
+        // startAt deliberately runs opposite to createdAt so the test proves createdAt is used.
+        Appointment oldest = appointment(orderingPatient, doctor,
+                DAY.plusSeconds(5 * 86400), AppointmentStatus.CONFIRMED);
+        Appointment middle = appointment(orderingPatient, doctor,
+                DAY.plusSeconds(4 * 86400), AppointmentStatus.CONFIRMED);
+        Appointment newestLowId = appointment(orderingPatient, doctor,
+                DAY.plusSeconds(3600), AppointmentStatus.CONFIRMED);
+        Appointment newestMiddleId = appointment(orderingPatient, doctor,
+                DAY.plusSeconds(2 * 86400), AppointmentStatus.CONFIRMED);
+        Appointment newestHighId = appointment(orderingPatient, doctor,
+                DAY.plusSeconds(3 * 86400), AppointmentStatus.CONFIRMED);
+        entityManager.flush();
+
+        Instant dec10 = Instant.parse("2026-12-10T10:00:00Z");
+        Instant dec12 = Instant.parse("2026-12-12T10:00:00Z");
+        Instant dec15 = Instant.parse("2026-12-15T10:00:00Z");
+        setCreatedAt(oldest, dec10);
+        setCreatedAt(middle, dec12);
+        // Three reservations share the same creation instant; id DESC must order them.
+        setCreatedAt(newestLowId, dec15);
+        setCreatedAt(newestMiddleId, dec15);
+        setCreatedAt(newestHighId, dec15);
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Long> expected = List.of(newestHighId.getId(), newestMiddleId.getId(),
+                newestLowId.getId(), middle.getId(), oldest.getId());
+
+        Page<Appointment> first = appointmentRepository.findAll(
+                AppointmentSpecifications.ownedBy(patientId, null, null, null), defaultPage(0, 2));
+        Page<Appointment> second = appointmentRepository.findAll(
+                AppointmentSpecifications.ownedBy(patientId, null, null, null), defaultPage(1, 2));
+        Page<Appointment> third = appointmentRepository.findAll(
+                AppointmentSpecifications.ownedBy(patientId, null, null, null), defaultPage(2, 2));
+
+        assertEquals(5, first.getTotalElements());
+        assertEquals(3, first.getTotalPages());
+        assertEquals(List.of(newestHighId.getId(), newestMiddleId.getId()), ids(first));
+        assertEquals(List.of(newestLowId.getId(), middle.getId()), ids(second));
+        assertEquals(List.of(oldest.getId()), ids(third));
+
+        List<Long> concatenated = new ArrayList<>();
+        concatenated.addAll(ids(first));
+        concatenated.addAll(ids(second));
+        concatenated.addAll(ids(third));
+        assertEquals(expected, concatenated);
+        assertEquals(expected.size(), concatenated.stream().distinct().count());
+        first.getContent().forEach(appointment -> assertNotNull(appointment.getCreatedAt()));
+        assertEquals(dec15, first.getContent().get(0).getCreatedAt());
+    }
+
+    private static PageRequest defaultPage(int page, int size) {
+        return PageRequest.of(page, size,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+    }
+
+    private void setCreatedAt(Appointment appointment, Instant createdAt) {
+        entityManager.createNativeQuery("update appointments set created_at = ?1 where id = ?2")
+                .setParameter(1, Timestamp.from(createdAt))
+                .setParameter(2, appointment.getId())
+                .executeUpdate();
+    }
+
+    private static List<Long> ids(Page<Appointment> page) {
+        return page.getContent().stream().map(Appointment::getId).toList();
     }
 
     private Page<Appointment> list(AppointmentStatus status, Instant from, Instant to) {

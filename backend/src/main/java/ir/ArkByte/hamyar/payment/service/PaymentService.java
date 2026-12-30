@@ -68,7 +68,6 @@ public class PaymentService {
     private final PaymentGateway gateway;
     private final Clock clock;
     private final AppointmentRepository appointmentRepository;
-    private final CommissionPolicyService commissionPolicyService;
     private final AppointmentAllocationService appointmentAllocationService;
     private final CancellationFinancialService cancellationFinancialService;
     private final AppointmentService appointmentService;
@@ -79,7 +78,6 @@ public class PaymentService {
                           UserRepository userRepository, WalletService walletService,
                           PaymentMapper paymentMapper, PaymentGateway gateway, Clock clock,
                           AppointmentRepository appointmentRepository,
-                          CommissionPolicyService commissionPolicyService,
                           AppointmentAllocationService appointmentAllocationService,
                           CancellationFinancialService cancellationFinancialService,
                           AppointmentService appointmentService,
@@ -92,7 +90,6 @@ public class PaymentService {
         this.gateway = gateway;
         this.clock = clock;
         this.appointmentRepository = appointmentRepository;
-        this.commissionPolicyService = commissionPolicyService;
         this.appointmentAllocationService = appointmentAllocationService;
         this.cancellationFinancialService = cancellationFinancialService;
         this.appointmentService = appointmentService;
@@ -143,22 +140,17 @@ public class PaymentService {
         } else if (appointment.getStatus() == AppointmentStatus.COMPLETED) {
             throw ConflictException.invalidState("این نوبت تکمیل شده است و امکان پرداخت وجود ندارد");
         }
-        BigDecimal amount = appointment.getPriceAmount();
-        if (amount == null || amount.signum() <= 0 || !"IRT".equals(appointment.getPriceCurrency())) {
-            throw new BusinessRuleViolationException("قیمت معتبر برای این نوبت در زمان رزرو ثبت نشده است");
-        }
+        AppointmentFinancials financials = requireAppointmentFinancials(appointment);
         if (paymentRepository.existsByAppointmentIdAndPurposeAndStatusIn(appointmentId,
                 PaymentPurpose.APPOINTMENT, List.of(PaymentStatus.PENDING, PaymentStatus.APPROVED))) {
             throw ConflictException.invalidState("برای این نوبت پرداخت در حال انجام یا تأییدشده وجود دارد");
         }
-        CommissionPolicy policy = commissionPolicyService.requireActivePolicy();
-        BigDecimal normalizedAmount = requirePositiveToman(amount);
-        BigDecimal commission = commissionPolicyService.calculateCommission(normalizedAmount, policy);
-        BigDecimal doctorShare = requirePositiveDoctorShare(normalizedAmount, commission);
+        BigDecimal normalizedAmount = requirePositiveToman(financials.gross());
         Doctor doctor = appointment.getDoctor();
         Payment payment = paymentRepository.saveAndFlush(new Payment(patient, normalizedAmount,
                 "پرداخت شبیه‌سازی‌شده نوبت " + appointmentId, gateway.gatewayName(),
-                appointment, doctor, policy, policy.getRate(), doctorShare, commission));
+                appointment, doctor, financials.policy(), financials.rate(),
+                financials.doctorNet(), financials.commission()));
         writeLog(payment, PaymentLogEvent.INITIATED, actor(userId, RoleName.PATIENT),
                 "Simulated appointment payment initiated in Toman (IRT).", "{}");
         PaymentInitResult init = gateway.initiate(payment);
@@ -202,18 +194,13 @@ public class PaymentService {
             throw ConflictException.invalidState("برای این نوبت قبلاً تلاش پرداخت ثبت شده است");
         }
 
-        BigDecimal amount = appointment.getPriceAmount();
-        if (amount == null || amount.signum() <= 0 || !"IRT".equals(appointment.getPriceCurrency())) {
-            throw new BusinessRuleViolationException("قیمت معتبر برای این نوبت در زمان رزرو ثبت نشده است");
-        }
-        CommissionPolicy policy = commissionPolicyService.requireActivePolicy();
-        BigDecimal normalizedAmount = requirePositiveToman(amount);
-        BigDecimal commission = commissionPolicyService.calculateCommission(normalizedAmount, policy);
-        BigDecimal doctorShare = requirePositiveDoctorShare(normalizedAmount, commission);
+        AppointmentFinancials financials = requireAppointmentFinancials(appointment);
+        BigDecimal normalizedAmount = requirePositiveToman(financials.gross());
         Doctor doctor = appointment.getDoctor();
         Payment payment = paymentRepository.saveAndFlush(new Payment(patient, normalizedAmount,
                 "پرداخت نوبت از کیف پول " + appointmentId, "INTERNAL_WALLET", appointment,
-                doctor, policy, policy.getRate(), doctorShare, commission, PaymentFundingSource.WALLET));
+                doctor, financials.policy(), financials.rate(), financials.doctorNet(),
+                financials.commission(), PaymentFundingSource.WALLET));
         writeLog(payment, PaymentLogEvent.INITIATED, actor(userId, RoleName.PATIENT),
                 "Appointment payment funded from the patient's internal wallet.", "{}");
 
@@ -504,12 +491,36 @@ public class PaymentService {
         }
     }
 
-    private static BigDecimal requirePositiveDoctorShare(BigDecimal amount, BigDecimal commission) {
-        BigDecimal doctorShare = amount.subtract(commission);
-        if (doctorShare.signum() <= 0) {
-            throw new BusinessRuleViolationException("مبلغ نوبت برای این درصد کارمزد کافی نیست");
+    /**
+     * Reads the immutable booking-time appointment financial snapshot. Appointments booked before
+     * the add-on commission model have no snapshot; they are never repriced retroactively and
+     * cannot be paid under the new rules. The patient must cancel/rebook the appointment.
+     */
+    private static AppointmentFinancials requireAppointmentFinancials(Appointment appointment) {
+        if (!appointment.hasFinancialSnapshot()
+                || !"IRT".equals(appointment.getPriceCurrency())) {
+            throw new BusinessRuleViolationException(
+                    "این نوبت با مدل مالی قدیمی ثبت شده است و امکان پرداخت آن وجود ندارد؛ لطفاً نوبت را لغو و دوباره رزرو کنید");
         }
-        return doctorShare;
+        BigDecimal gross = appointment.getPriceAmount();
+        BigDecimal doctorNet = appointment.getDoctorNetAmount();
+        BigDecimal commission = appointment.getCommissionAmount();
+        BigDecimal rate = appointment.getCommissionRate();
+        if (gross == null || gross.signum() <= 0 || doctorNet == null || doctorNet.signum() <= 0
+                || commission == null || commission.signum() < 0
+                || rate == null || rate.signum() < 0 || rate.compareTo(new BigDecimal("100")) >= 0
+                || gross.compareTo(doctorNet.add(commission)) != 0
+                || doctorNet.scale() > 2 || commission.scale() > 2) {
+            throw new BusinessRuleViolationException(
+                    "قیمت معتبر برای این نوبت در زمان رزرو ثبت نشده است");
+        }
+        return new AppointmentFinancials(gross, doctorNet, commission, rate,
+                appointment.getCommissionPolicy());
+    }
+
+    /** Immutable appointment financial terms copied into a payment record. */
+    private record AppointmentFinancials(BigDecimal gross, BigDecimal doctorNet, BigDecimal commission,
+                                          BigDecimal rate, CommissionPolicy policy) {
     }
 
     private static BigDecimal requirePositiveToman(BigDecimal amount) {

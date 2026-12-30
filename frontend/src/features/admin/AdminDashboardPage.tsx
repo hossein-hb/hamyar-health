@@ -847,7 +847,7 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
                     onChange={(e) => setCommissionRate(e.target.value)}
                     required
                     type="number"
-                    helperText="درصدی از مبلغ نوبت؛ از ۰ تا کمتر از ۱۰۰ با حداکثر دو رقم اعشار"
+                    helperText="درصدی از تعرفه خالص پزشک که به آن اضافه می‌شود؛ از ۰ تا کمتر از ۱۰۰ با حداکثر دو رقم اعشار"
                     slotProps={{
                       htmlInput: { dir: 'ltr', min: 0, max: 99.99, step: 0.01 },
                       formHelperText: { sx: { mx: 0 } }
@@ -864,7 +864,7 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
                 </Stack>
               </Box>
               <Typography variant="caption" color="text.secondary">
-                تغییر نرخ، نسخه جدید می‌سازد؛ پرداخت‌های قبلی نرخ ثبت‌شده خود را نگه می‌دارند.
+                تغییر نرخ، نسخه جدید می‌سازد؛ نوبت‌ها و پرداخت‌های قبلی نرخ و مبلغ ثبت‌شده خود را نگه می‌دارند.
               </Typography>
             </CardContent>
           </Card>

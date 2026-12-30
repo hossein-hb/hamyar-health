@@ -1,6 +1,7 @@
 package ir.ArkByte.hamyar.appointment.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -50,20 +51,24 @@ import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
-import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
 import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
+import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
+import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.JaasRoomService;
+import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 
 /**
  * Appointment lifecycle (Sprint 3: 3.4.14-3.4.15, 3.5.1-3.5.8; FR-06).
@@ -92,49 +97,61 @@ public class AppointmentService {
     private static final String PAYMENT_EXPIRED_MESSAGE = "مهلت پرداخت این نوبت تمام شده است";
 
     private final AppointmentRepository appointmentRepository;
+    private final AppointmentExpiryLockService appointmentExpiryLockService;
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
     private final UserRepository userRepository;
     private final AiAssessmentRepository assessmentRepository;
     private final AppointmentMapper appointmentMapper;
-    private final MeetingUrlGenerator meetingUrlGenerator;
+    private final JaasRoomService jaasRoomService;
+    private final SelfHostedJitsiProperties selfHostedJitsiProperties;
+    private final SelfHostedJitsiRoomService selfHostedJitsiRoomService;
     private final NotificationService notificationService;
     private final ReminderService reminderService;
     private final SessionService sessionService;
     private final AuditService auditService;
     private final CancellationFinancialService cancellationFinancialService;
+    private final CommissionPolicyService commissionPolicyService;
     private final PaymentRepository paymentRepository;
     private final AppointmentPaymentProperties paymentProperties;
     private final Clock clock;
     private final ZoneId zone;
 
     public AppointmentService(AppointmentRepository appointmentRepository,
+                              AppointmentExpiryLockService appointmentExpiryLockService,
                               AvailabilitySlotRepository slotRepository,
                               DoctorRepository doctorRepository,
                               UserRepository userRepository,
                               AiAssessmentRepository assessmentRepository,
                               AppointmentMapper appointmentMapper,
-                              MeetingUrlGenerator meetingUrlGenerator,
+                              JaasRoomService jaasRoomService,
+                              SelfHostedJitsiProperties selfHostedJitsiProperties,
+                              SelfHostedJitsiRoomService selfHostedJitsiRoomService,
                               NotificationService notificationService,
                               ReminderService reminderService,
                               SessionService sessionService,
                               AuditService auditService,
                               CancellationFinancialService cancellationFinancialService,
+                              CommissionPolicyService commissionPolicyService,
                               PaymentRepository paymentRepository,
                               AppointmentPaymentProperties paymentProperties,
                               Clock clock, ZoneId zone) {
         this.appointmentRepository = appointmentRepository;
+        this.appointmentExpiryLockService = appointmentExpiryLockService;
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.userRepository = userRepository;
         this.assessmentRepository = assessmentRepository;
         this.appointmentMapper = appointmentMapper;
-        this.meetingUrlGenerator = meetingUrlGenerator;
+        this.jaasRoomService = jaasRoomService;
+        this.selfHostedJitsiProperties = selfHostedJitsiProperties;
+        this.selfHostedJitsiRoomService = selfHostedJitsiRoomService;
         this.notificationService = notificationService;
         this.reminderService = reminderService;
         this.sessionService = sessionService;
         this.auditService = auditService;
         this.cancellationFinancialService = cancellationFinancialService;
+        this.commissionPolicyService = commissionPolicyService;
         this.paymentRepository = paymentRepository;
         this.paymentProperties = paymentProperties;
         this.clock = clock;
@@ -147,10 +164,10 @@ public class AppointmentService {
         Doctor doctor = requireSlotDoctor(slot, request.doctorId());
         ConsultationType sessionType = resolveType(slot, request.sessionType());
         requireBookable(slot, clock.instant());
-        BigDecimal price = requireFee(doctor, sessionType);
+        PriceSnapshot price = priceSnapshot(doctor, sessionType);
         return appointmentMapper.toPreview(doctor, slot, sessionType,
                 attendanceOf(slot, sessionType), false,
-                reminderService.leadTimeMinutes(userId), price, "IRT",
+                reminderService.leadTimeMinutes(userId), price.gross(), "IRT",
                 paymentProperties.getPaymentTimeoutMinutes());
     }
 
@@ -186,10 +203,9 @@ public class AppointmentService {
         Instant now = clock.instant();
         // Expire due holds before the slot and patient checks; the slot row lock keeps this order
         // compatible with concurrent bookings of the same slot.
-        appointmentRepository.expireDueForSlot(slot.getId(), now);
-        appointmentRepository.expireDueForPatient(patient.getId(), now);
+        appointmentExpiryLockService.expireDue(slot.getId(), patient.getId(), null, now);
         requireBookable(slot, now);
-        BigDecimal price = requireFee(doctor, sessionType);
+        PriceSnapshot price = priceSnapshot(doctor, sessionType);
         if (appointmentRepository.existsPatientOverlap(patient.getId(), ACTIVE_STATUSES,
                 slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
@@ -200,8 +216,13 @@ public class AppointmentService {
                 assessment, Boolean.TRUE.equals(request.shareSummaryWithDoctor()));
         appointment.setReason(normalizeReason(request.reason()));
         appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
-        appointment.snapshotPrice(price);
+        appointment.snapshotFinancials(price.gross(), price.doctorNet(), price.commission(),
+                price.rate(), price.policy());
         appointment.setPaymentExpiresAt(now.plus(paymentProperties.paymentTimeout()));
+        if (selfHostedJitsiProperties.isEnabled()
+                && sessionType == ConsultationType.VIRTUAL) {
+            selfHostedJitsiRoomService.roomFor(appointment);
+        }
         Appointment saved = appointmentRepository.save(appointment);
         auditService.recordActor(userId);
 
@@ -227,7 +248,7 @@ public class AppointmentService {
                                                             Collection<AppointmentStatus> statuses,
                                                             Instant from, Instant to,
                                                             Pageable pageable) {
-        appointmentRepository.expireDueForPatient(userId, clock.instant());
+        appointmentExpiryLockService.expireDue(null, userId, null, clock.instant());
         Page<Appointment> page = appointmentRepository.findAll(
                 AppointmentSpecifications.ownedBy(userId, statuses, from, to), pageable);
         return PageMapper.toPageResponse(page, appointment -> appointmentMapper.toSummary(appointment, false));
@@ -240,7 +261,7 @@ public class AppointmentService {
                                                                   LocalDate date, Pageable pageable) {
         Doctor doctor = requireDoctorProfile(userId);
         Long doctorId = doctor.getId();
-        appointmentRepository.expireDueForDoctor(doctorId, clock.instant());
+        appointmentExpiryLockService.expireDue(null, null, doctorId, clock.instant());
         Instant dayStart = date == null ? null : date.atStartOfDay(zone).toInstant();
         Instant dayEnd = date == null ? null : date.plusDays(1).atStartOfDay(zone).toInstant();
         Page<Appointment> page = appointmentRepository.findAll(
@@ -276,18 +297,33 @@ public class AppointmentService {
         cancellationFinancialService.assertReschedulable(previous);
         Long patientId = previous.getPatient().getId();
 
-        AvailabilitySlot slot = slotRepository.findByIdForUpdate(request.slotId())
-                .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
+        // Reschedule involves the previous virtual slot (rotated on cancellation) and the target
+        // slot. Lock both slot rows in ascending id order while the appointment row is already
+        // locked, so every reschedule uses appointment -> smaller slot -> larger slot and cannot
+        // deadlock on two slots.
+        Long targetSlotId = request.slotId();
+        Long previousSlotId = previous.getSlot() == null ? null : previous.getSlot().getId();
+        boolean lockPreviousSlot = previous.getSessionType() == ConsultationType.VIRTUAL
+                && previousSlotId != null && !previousSlotId.equals(targetSlotId);
+        AvailabilitySlot slot;
+        if (lockPreviousSlot && previousSlotId < targetSlotId) {
+            requireSlotForUpdate(previousSlotId);
+            slot = requireSlotForUpdate(targetSlotId);
+        } else {
+            slot = requireSlotForUpdate(targetSlotId);
+            if (lockPreviousSlot) {
+                requireSlotForUpdate(previousSlotId);
+            }
+        }
         if (!slot.getDoctor().getId().equals(previous.getDoctor().getId())) {
             throw new BusinessRuleViolationException("بازه انتخاب‌شده متعلق به این پزشک نیست");
         }
         ConsultationType requested = request.sessionType() == null
                 ? previous.getSessionType() : request.sessionType();
         ConsultationType sessionType = resolveType(slot, requested);
-        appointmentRepository.expireDueForSlot(slot.getId(), now);
-        appointmentRepository.expireDueForPatient(patientId, now);
+        appointmentExpiryLockService.expireDue(slot.getId(), patientId, null, now);
         requireBookable(slot, now);
-        BigDecimal price = requireFee(slot.getDoctor(), sessionType);
+        PriceSnapshot price = priceSnapshot(slot.getDoctor(), sessionType);
         if (appointmentRepository.existsPatientOverlap(patientId,
                 ACTIVE_STATUSES, slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
@@ -302,7 +338,8 @@ public class AppointmentService {
         releaseGeneratedRoom(previous);
 
         Appointment replacement = appointmentMapper.toRescheduledAppointment(previous, slot, sessionType);
-        replacement.snapshotPrice(price);
+        replacement.snapshotFinancials(price.gross(), price.doctorNet(), price.commission(),
+                price.rate(), price.policy());
         Appointment saved = appointmentRepository.save(replacement);
         sessionService.openIfVirtual(saved);
         reminderService.syncAppointmentReminder(saved);
@@ -539,6 +576,11 @@ public class AppointmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
     }
 
+    private AvailabilitySlot requireSlotForUpdate(Long slotId) {
+        return slotRepository.findByIdForUpdate(slotId)
+                .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
+    }
+
     /** A slot always belongs to exactly one doctor; a mismatch is a client error, not a 404. */
     private Doctor requireSlotDoctor(AvailabilitySlot slot, Long doctorId) {
         Doctor doctor = slot.getDoctor();
@@ -619,6 +661,24 @@ public class AppointmentService {
         return type == ConsultationType.IN_PERSON ? doctor.getFeeInPerson() : doctor.getFeeVirtual();
     }
 
+    /**
+     * Resolves the immutable booking-time financial terms. The doctor's configured fee is the NET
+     * amount the doctor must earn; the platform commission is calculated on that NET fee and added
+     * on top to form the GROSS price payable by the patient.
+     */
+    private PriceSnapshot priceSnapshot(Doctor doctor, ConsultationType type) {
+        BigDecimal doctorNet = requireFee(doctor, type).setScale(2, RoundingMode.UNNECESSARY);
+        CommissionPolicy policy = commissionPolicyService.requireActivePolicy();
+        BigDecimal commission = commissionPolicyService.calculateCommission(doctorNet, policy);
+        BigDecimal gross = commissionPolicyService.calculateGrossPrice(doctorNet, policy);
+        return new PriceSnapshot(gross, doctorNet, commission, policy.getRate(), policy);
+    }
+
+    /** Captured financial terms of one booking attempt. */
+    private record PriceSnapshot(BigDecimal gross, BigDecimal doctorNet, BigDecimal commission,
+                                 BigDecimal rate, CommissionPolicy policy) {
+    }
+
     /** A session type without a configured doctor fee cannot be booked or previewed (VAL-010). */
     private static BigDecimal requireFee(Doctor doctor, ConsultationType type) {
         BigDecimal fee = priceFor(doctor, type);
@@ -647,11 +707,7 @@ public class AppointmentService {
         if (appointment.getSessionType() != ConsultationType.VIRTUAL) {
             return;
         }
-        AvailabilitySlot slot = appointment.getSlot();
-        if (meetingUrlGenerator.isGenerated(slot.getMeetingUrl())) {
-            slot.setMeetingUrl(meetingUrlGenerator.generate());
-            slotRepository.save(slot);
-        }
+        jaasRoomService.rotateGeneratedRoom(appointment.getSlot());
     }
 
     /** Booking: the patient gets the e-mail too, the doctor an in-app copy. */

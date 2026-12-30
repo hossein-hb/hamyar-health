@@ -127,7 +127,7 @@ function FeeEditor({
         />
         <TextField
           id={`pricing-${field}`}
-          label={`تعرفه ${title} (تومان)`}
+          label={`تعرفه خالص ${title} (تومان)`}
           value={enabled ? value : ''}
           onChange={(event) => onValueChange(event.target.value)}
           disabled={disabled || !enabled}
@@ -135,7 +135,7 @@ function FeeEditor({
           helperText={
             error ||
             (enabled
-              ? 'مبلغ را به عدد صحیح تومان وارد کنید.'
+              ? 'مبلغ خالص دریافتی شما به عدد صحیح تومان؛ کارمزد پلتفرم به آن اضافه می‌شود.'
               : 'برای فعال‌سازی، کلید بالا را روشن کنید و مبلغ را وارد کنید.')
           }
           fullWidth
@@ -311,6 +311,9 @@ export default function DoctorPricingPage() {
                 </Box>
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                تعرفه‌ای که وارد می‌کنید سهم خالص شماست؛ کارمزد پلتفرم روی آن محاسبه و به تعرفه اضافه می‌شود و بیمار مجموع آن را می‌پردازد.
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
                 مبلغ هر ویزیت باید عدد صحیح به تومان و بین {formatToman(pricing.minFee)} و{' '}
                 {formatToman(pricing.maxFee)} باشد. اگر نوعی ویزیت تعرفه نداشته باشد، در حال حاضر قابل رزرو نیست.
               </Typography>

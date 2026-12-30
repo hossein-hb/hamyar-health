@@ -26,6 +26,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Page<Payment> findByUserId(Long userId, Pageable pageable);
 
     @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
+    Page<Payment> findByUserIdAndPurpose(Long userId, PaymentPurpose purpose, Pageable pageable);
+
+    long countByUserIdAndPurpose(Long userId, PaymentPurpose purpose);
+
+    @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})
     Page<Payment> findByStatus(PaymentStatus status, Pageable pageable);
 
     @EntityGraph(attributePaths = {"user", "approvedBy", "appointment"})

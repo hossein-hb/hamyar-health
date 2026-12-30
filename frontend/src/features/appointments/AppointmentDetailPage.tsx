@@ -631,7 +631,7 @@ export default function AppointmentDetailPage({
                 </Typography>
               )}
               <Typography variant="body1" data-testid="appointment-price">
-                مبلغ نوبت:{' '}
+                مبلغ قابل پرداخت نوبت (شامل کارمزد پلتفرم):{' '}
                 {priceConfigured
                   ? formatToman(appointment.priceAmount)
                   : 'قیمت برای این نوبت ثبت نشده است'}
@@ -649,8 +649,24 @@ export default function AppointmentDetailPage({
                   {appointment.payment && (
                     <>
                       <Typography variant="body1" data-testid="appointment-payment-amount">
-                        مبلغ پرداخت: {formatToman(appointment.payment.amount)}
+                        مبلغ کل پرداخت (ناخالص): {formatToman(appointment.payment.amount)}
                       </Typography>
+                      {appointment.payment.doctorAllocationAmount !== null &&
+                        appointment.payment.doctorAllocationAmount !== undefined && (
+                          <Typography variant="body2" data-testid="appointment-doctor-allocation">
+                            سهم خالص پزشک: {formatToman(appointment.payment.doctorAllocationAmount)}
+                          </Typography>
+                        )}
+                      {appointment.payment.hamyarCommissionAmount !== null &&
+                        appointment.payment.hamyarCommissionAmount !== undefined && (
+                          <Typography variant="body2" data-testid="appointment-platform-commission">
+                            کارمزد پلتفرم: {formatToman(appointment.payment.hamyarCommissionAmount)}
+                            {appointment.payment.commissionRate !== null &&
+                            appointment.payment.commissionRate !== undefined
+                              ? ` (${Number(appointment.payment.commissionRate).toLocaleString('fa-IR')}٪)`
+                              : ''}
+                          </Typography>
+                        )}
                       {appointment.payment.currency && (
                         <Typography
                           variant="caption"

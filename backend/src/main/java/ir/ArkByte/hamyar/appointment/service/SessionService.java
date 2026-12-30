@@ -170,11 +170,15 @@ public class SessionService {
         if (appointment.getSessionType() != ConsultationType.VIRTUAL || appointment.getId() == null) {
             return;
         }
-        if (virtualSessionRepository.findByAppointmentId(appointment.getId()).isEmpty()) {
-            virtualSessionRepository.save(new VirtualSession(appointment));
+        // Hold the appointment row lock before creating the session or settling the room. This
+        // keeps the lock order appointment, then slot for every room-settlement caller.
+        Appointment locked = appointmentRepository.findByIdForUpdate(appointment.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
+        if (virtualSessionRepository.findByAppointmentId(locked.getId()).isEmpty()) {
+            virtualSessionRepository.save(new VirtualSession(locked));
         }
         if (jaasProperties.isEnabled()) {
-            roomService.roomFor(appointment);
+            roomService.roomFor(locked);
         }
     }
 

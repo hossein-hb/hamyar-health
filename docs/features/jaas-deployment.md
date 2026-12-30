@@ -82,9 +82,10 @@ shows no join action and no raw stored link.
 
 ## 5. Phase 1 scope and verification status
 
-- The migration baseline is `main`. `V43__jaas_doctor_call_start.sql` and the
-  `feat/jaas-01-doctor-call-start` work are outside Phase 1 scope and are not part of the `main`
-  baseline. Do not apply them as part of this guide.
+- The migration baseline is `main` (`V1`–`V42`, `V44`–`V46`). On 2026-12-29 the owner approved
+  deletion of `V43__jaas_doctor_call_start.sql` and branch `feat/jaas-01-doctor-call-start`. If an
+  existing database records V43 as applied, Flyway validation fails until a separate reconciliation
+  is done; do not disable validation or use repair.
 - Phase 1 backend unit/controller tests and frontend tests/type-check passed with mocked JaaS and
   fake clock/token values. PostgreSQL-gated tests were not run. Live JaaS integration and
   two-user browser end-to-end testing were not performed.

@@ -100,6 +100,53 @@ class CommissionPolicyServiceTest {
     }
 
     @Test
+    @DisplayName("gross price adds commission on top of the doctor NET fee")
+    void grossPriceAddsCommissionOnTopOfNetFee() {
+        CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("12.00"), admin);
+
+        assertEquals(new BigDecimal("3000.00"),
+                service.calculateCommission(new BigDecimal("25000.00"), policy));
+        assertEquals(new BigDecimal("28000.00"),
+                service.calculateGrossPrice(new BigDecimal("25000.00"), policy));
+        assertEquals(new BigDecimal("112.06"),
+                service.calculateGrossPrice(new BigDecimal("100.05"), policy));
+    }
+
+    @Test
+    @DisplayName("zero commission keeps the NET fee as the gross price")
+    void zeroCommissionKeepsNetAsGross() {
+        CommissionPolicy zero = new CommissionPolicy(2L, BigDecimal.ZERO, admin);
+
+        assertEquals(new BigDecimal("0.00"),
+                service.calculateCommission(new BigDecimal("25000.00"), zero));
+        assertEquals(new BigDecimal("25000.00"),
+                service.calculateGrossPrice(new BigDecimal("25000.00"), zero));
+    }
+
+    @Test
+    @DisplayName("fractional commission uses HALF_UP rounding before gross addition")
+    void fractionalCommissionRoundsHalfUp() {
+        CommissionPolicy onePercent = new CommissionPolicy(1L, new BigDecimal("0.50"), admin);
+
+        assertEquals(new BigDecimal("0.01"),
+                service.calculateCommission(new BigDecimal("1.00"), onePercent));
+        assertEquals(new BigDecimal("1.01"),
+                service.calculateGrossPrice(new BigDecimal("1.00"), onePercent));
+        assertEquals(new BigDecimal("110.06"),
+                service.calculateGrossPrice(new BigDecimal("100.05"),
+                        new CommissionPolicy(2L, new BigDecimal("10.00"), admin)));
+    }
+
+    @Test
+    @DisplayName("maximum supported amount at zero commission stays representable")
+    void maximumAmountBoundary() {
+        CommissionPolicy zero = new CommissionPolicy(2L, BigDecimal.ZERO, admin);
+        BigDecimal max = new BigDecimal("99999999999999999.99");
+
+        assertEquals(0, max.compareTo(service.calculateGrossPrice(max, zero)));
+    }
+
+    @Test
     @DisplayName("zero or negative payment amounts are rejected")
     void nonPositiveAmountIsRejected() {
         CommissionPolicy policy = new CommissionPolicy(1L, new BigDecimal("10.00"), admin);
