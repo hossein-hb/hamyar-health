@@ -58,9 +58,26 @@ pay from wallet or Mock Gateway before `paymentExpiresAt` -> appointment becomes
 for a virtual visit the session row is opened and `GET /appointments/{id}/session` returns its
 attendance details inside the join window.
 
-The appointment payment amount and commission are determined by the immutable price captured
-when the appointment was booked and the active commission policy. The client must not send an
-amount or commission.
+The doctor's configured fee is NET. The platform commission is calculated on that NET fee and
+added on top; the patient pays GROSS (`gross = net + commission`). At preview, booking and
+rescheduling the backend snapshots the complete financial terms on the appointment:
+`priceAmount` (GROSS), `doctorNetAmount` (NET), `commissionAmount`, `commissionRate` and
+`commissionPolicyId`. Appointment preview and detail `priceAmount` are therefore the GROSS
+amount payable by the patient. A later commission-policy change never changes an existing
+appointment. The client must not send or independently calculate an amount or commission;
+the backend is the source of truth.
+
+`Payment.amount`, `capturedAmount`, the wallet debit and the gateway amount are all GROSS.
+The doctor allocation is the doctor NET amount, and the platform allocation is the commission
+calculated on NET (the allocation rate for the doctor earning is 100% of NET). Cancellation
+penalties are calculated against the actual captured GROSS amount, and refunds/reversals use
+the original immutable payment and allocation snapshots, never the current commission policy.
+
+Legacy appointments without the financial snapshot are not repriced. Existing captured
+payments and ledgers remain untouched. An unpaid legacy appointment cannot be paid safely
+under the new model and is rejected with `422 BIZ-010` and the message
+`این نوبت با مدل مالی قدیمی ثبت شده است و امکان پرداخت آن وجود ندارد؛ لطفاً نوبت را لغو و دوباره رزرو کنید`
+(cancel and book again).
 
 - Patient wallet: `POST /payments/appointments/{appointmentId}/wallet` has no request body and
   returns `200` with `PaymentResponse`. The patient must own the appointment and have sufficient
@@ -124,6 +141,30 @@ After cancellation, inspect the returned appointment state. The patient who owns
 
 The patient-safe refund response exposes `id`, `paymentId`, `amount`, `currency`, public `status`, `publicFailureCode`, `statusMessage`, and timestamps. Public states are `PENDING`, `PROCESSING`, `SUCCEEDED`, `FAILED`, and `EXHAUSTED`. Retry timing, internal attempts, provider references, claim tokens, and internal failure details are not part of the API contract. `SUCCEEDED` describes simulated processing, not a bank settlement. Wallet-funded refunds are synchronous; gateway refund retries are internal.
 
+## Patient transaction history (appointment payments and cancellation refunds)
+
+`GET /payments/me/transactions?page=0&size=20&sort=createdAt,desc` is PATIENT-only and returns
+a read-only merged history of the authenticated patient's appointment payments
+(`APPOINTMENT_PAYMENT`) and appointment cancellation refunds (`APPOINTMENT_REFUND`). It is
+derived from the existing `payments` and `refund_transactions` records (source of truth) and
+never creates or mutates financial records, so repeated callbacks or reads cannot create
+duplicates.
+
+Each entry exposes `entryType`, `id`, `paymentId`, `appointmentId`, `refundId` (refund entries),
+`amount`, `capturedAmount`, `currency`, `status`, `statusMessage`, `publicFailureCode`,
+`refundDestination`, `doctorAllocationAmount`, `hamyarCommissionAmount`, `commissionRate`,
+`cancellationPenaltyAmount`, `createdAt`, `completedAt` and `description`.
+
+- Payment entries show the original GROSS payment with the doctor NET / platform commission
+  split and `paymentId`.
+- Refund entries show the actual refund amount and refund status (pending and processing are
+  not reported as completed), the destination (`WALLET` or `GATEWAY`), and the cancellation
+  penalty separately from the refunded amount.
+- The penalty is the retained portion of the captured GROSS amount; the refunded amount is the
+  actual amount requested/completed according to status. Partial and full refunds are both
+  represented by their original refund amount.
+- The wallet page displays this history in the «تراکنش‌های نوبت و بازپرداخت» section.
+
 ## Doctor financial summary, ledger, and withdrawal
 
 - `GET /financial/doctor/me/summary` returns the authenticated doctor's internal `availableBalance`, `outstandingDebt`, `currency`, and `executionMode`.
@@ -151,7 +192,7 @@ ADMIN-only policy endpoints:
 - `GET` / `POST /financial/admin/commission-policy`
 - `GET` / `POST /financial/admin/cancellation-policy`
 
-Commission rate is a percentage from 0.00 inclusive to less than 100.00. Cancellation rules are actor-specific, require non-empty lists with unique minute thresholds and a zero-minute fallback, and use percentages. Hamyar and doctor penalty share rates must total 100.00; if both are omitted, the configured default pair is 30.00/70.00. New policies create immutable versions; existing financial decisions retain their policy snapshots.
+Commission rate is a percentage from 0.00 inclusive to less than 100.00 and is calculated on the doctor's NET fee; the commission is added on top of NET to produce the patient's GROSS price. Cancellation rules are actor-specific, require non-empty lists with unique minute thresholds and a zero-minute fallback, and use percentages. Hamyar and doctor penalty share rates must total 100.00; if both are omitted, the configured default pair is 30.00/70.00. New policies create immutable versions; existing appointments and financial decisions retain their booking-time policy snapshots.
 
 ## Pagination and errors
 

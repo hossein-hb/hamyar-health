@@ -1,6 +1,7 @@
 package ir.ArkByte.hamyar.appointment.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -54,11 +55,13 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
 import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
 import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
+import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
@@ -107,6 +110,7 @@ public class AppointmentService {
     private final SessionService sessionService;
     private final AuditService auditService;
     private final CancellationFinancialService cancellationFinancialService;
+    private final CommissionPolicyService commissionPolicyService;
     private final PaymentRepository paymentRepository;
     private final AppointmentPaymentProperties paymentProperties;
     private final Clock clock;
@@ -126,6 +130,7 @@ public class AppointmentService {
                               SessionService sessionService,
                               AuditService auditService,
                               CancellationFinancialService cancellationFinancialService,
+                              CommissionPolicyService commissionPolicyService,
                               PaymentRepository paymentRepository,
                               AppointmentPaymentProperties paymentProperties,
                               Clock clock, ZoneId zone) {
@@ -143,6 +148,7 @@ public class AppointmentService {
         this.sessionService = sessionService;
         this.auditService = auditService;
         this.cancellationFinancialService = cancellationFinancialService;
+        this.commissionPolicyService = commissionPolicyService;
         this.paymentRepository = paymentRepository;
         this.paymentProperties = paymentProperties;
         this.clock = clock;
@@ -155,10 +161,10 @@ public class AppointmentService {
         Doctor doctor = requireSlotDoctor(slot, request.doctorId());
         ConsultationType sessionType = resolveType(slot, request.sessionType());
         requireBookable(slot, clock.instant());
-        BigDecimal price = requireFee(doctor, sessionType);
+        PriceSnapshot price = priceSnapshot(doctor, sessionType);
         return appointmentMapper.toPreview(doctor, slot, sessionType,
                 attendanceOf(slot, sessionType), false,
-                reminderService.leadTimeMinutes(userId), price, "IRT",
+                reminderService.leadTimeMinutes(userId), price.gross(), "IRT",
                 paymentProperties.getPaymentTimeoutMinutes());
     }
 
@@ -197,7 +203,7 @@ public class AppointmentService {
         appointmentRepository.expireDueForSlot(slot.getId(), now);
         appointmentRepository.expireDueForPatient(patient.getId(), now);
         requireBookable(slot, now);
-        BigDecimal price = requireFee(doctor, sessionType);
+        PriceSnapshot price = priceSnapshot(doctor, sessionType);
         if (appointmentRepository.existsPatientOverlap(patient.getId(), ACTIVE_STATUSES,
                 slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
@@ -208,7 +214,8 @@ public class AppointmentService {
                 assessment, Boolean.TRUE.equals(request.shareSummaryWithDoctor()));
         appointment.setReason(normalizeReason(request.reason()));
         appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
-        appointment.snapshotPrice(price);
+        appointment.snapshotFinancials(price.gross(), price.doctorNet(), price.commission(),
+                price.rate(), price.policy());
         appointment.setPaymentExpiresAt(now.plus(paymentProperties.paymentTimeout()));
         if (selfHostedJitsiProperties.isEnabled()
                 && sessionType == ConsultationType.VIRTUAL) {
@@ -299,7 +306,7 @@ public class AppointmentService {
         appointmentRepository.expireDueForSlot(slot.getId(), now);
         appointmentRepository.expireDueForPatient(patientId, now);
         requireBookable(slot, now);
-        BigDecimal price = requireFee(slot.getDoctor(), sessionType);
+        PriceSnapshot price = priceSnapshot(slot.getDoctor(), sessionType);
         if (appointmentRepository.existsPatientOverlap(patientId,
                 ACTIVE_STATUSES, slot.getStartAt(), slot.getEndAt())) {
             throw ConflictException.overlap("شما در این بازه نوبت فعال دیگری دارید");
@@ -314,7 +321,8 @@ public class AppointmentService {
         releaseGeneratedRoom(previous);
 
         Appointment replacement = appointmentMapper.toRescheduledAppointment(previous, slot, sessionType);
-        replacement.snapshotPrice(price);
+        replacement.snapshotFinancials(price.gross(), price.doctorNet(), price.commission(),
+                price.rate(), price.policy());
         Appointment saved = appointmentRepository.save(replacement);
         sessionService.openIfVirtual(saved);
         reminderService.syncAppointmentReminder(saved);
@@ -629,6 +637,24 @@ public class AppointmentService {
 
     private static BigDecimal priceFor(Doctor doctor, ConsultationType type) {
         return type == ConsultationType.IN_PERSON ? doctor.getFeeInPerson() : doctor.getFeeVirtual();
+    }
+
+    /**
+     * Resolves the immutable booking-time financial terms. The doctor's configured fee is the NET
+     * amount the doctor must earn; the platform commission is calculated on that NET fee and added
+     * on top to form the GROSS price payable by the patient.
+     */
+    private PriceSnapshot priceSnapshot(Doctor doctor, ConsultationType type) {
+        BigDecimal doctorNet = requireFee(doctor, type).setScale(2, RoundingMode.UNNECESSARY);
+        CommissionPolicy policy = commissionPolicyService.requireActivePolicy();
+        BigDecimal commission = commissionPolicyService.calculateCommission(doctorNet, policy);
+        BigDecimal gross = commissionPolicyService.calculateGrossPrice(doctorNet, policy);
+        return new PriceSnapshot(gross, doctorNet, commission, policy.getRate(), policy);
+    }
+
+    /** Captured financial terms of one booking attempt. */
+    private record PriceSnapshot(BigDecimal gross, BigDecimal doctorNet, BigDecimal commission,
+                                 BigDecimal rate, CommissionPolicy policy) {
     }
 
     /** A session type without a configured doctor fee cannot be booked or previewed (VAL-010). */

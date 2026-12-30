@@ -49,6 +49,7 @@ class WalletPaymentSecurityTest extends WebMvcTestSupport {
     @MockitoBean private WalletService walletService;
     @MockitoBean private PaymentService paymentService;
     @MockitoBean private RefundQueryService refundQueryService;
+    @MockitoBean private ir.ArkByte.hamyar.payment.service.PatientTransactionHistoryService transactionHistoryService;
     @MockitoBean private CommissionPolicyService commissionPolicyService;
     @MockitoBean private FinancialQueryService financialQueryService;
     @MockitoBean private DoctorWithdrawalService doctorWithdrawalService;
@@ -232,6 +233,36 @@ class WalletPaymentSecurityTest extends WebMvcTestSupport {
                         .jsonPath("$.content[0].status").value("PROCESSING"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                         .jsonPath("$.content[0].statusMessage").value("بازپرداخت در حال پردازش است."));
+    }
+
+    @Test
+    void patientTransactionHistoryIsPatientOnlyAndReturnsMergedEntries() throws Exception {
+        var entry = new ir.ArkByte.hamyar.payment.api.dto.PatientFinancialTransactionResponse(
+                "APPOINTMENT_REFUND", 71L, 51L, 501L, 71L, new java.math.BigDecimal("25200.00"),
+                new java.math.BigDecimal("28000.00"), "IRT", "PENDING",
+                "بازپرداخت در صف پردازش قرار دارد.", null, "GATEWAY",
+                new java.math.BigDecimal("25000.00"), new java.math.BigDecimal("3000.00"),
+                new java.math.BigDecimal("12.00"), new java.math.BigDecimal("2800.00"),
+                NOW, null, "بازپرداخت لغو نوبت #501");
+        when(transactionHistoryService.history(eq(USER_ID), any()))
+                .thenReturn(new PageResponse<>(List.of(entry), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/payments/me/transactions").with(as(RoleName.PATIENT)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.content[0].entryType").value("APPOINTMENT_REFUND"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.content[0].status").value("PENDING"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.content[0].refundDestination").value("GATEWAY"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.content[0].cancellationPenaltyAmount").value(2800.00));
+        mockMvc.perform(get("/payments/me/transactions").with(as(RoleName.DOCTOR)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/payments/me/transactions").with(as(RoleName.ADMIN)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/payments/me/transactions"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -214,6 +214,110 @@ describe('WalletPage', () => {
     );
   });
 
+  it('shows pending cancellation refunds separately from the penalty and only marks completed refunds', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url.startsWith('/payments/me/transactions')) {
+        return {
+          content: [
+            {
+              entryType: 'APPOINTMENT_PAYMENT',
+              id: 51,
+              paymentId: 51,
+              appointmentId: 501,
+              amount: '28000.00',
+              capturedAmount: '28000.00',
+              currency: 'IRT',
+              status: 'APPROVED',
+              doctorAllocationAmount: '25000.00',
+              hamyarCommissionAmount: '3000.00',
+              commissionRate: '12.00',
+              createdAt: '2026-12-29T10:00:00Z'
+            },
+            {
+              entryType: 'APPOINTMENT_REFUND',
+              id: 71,
+              paymentId: 51,
+              appointmentId: 501,
+              refundId: 71,
+              amount: '25200.00',
+              capturedAmount: '28000.00',
+              currency: 'IRT',
+              status: 'PENDING',
+              statusMessage: 'بازپرداخت در صف پردازش قرار دارد.',
+              refundDestination: 'GATEWAY',
+              cancellationPenaltyAmount: '2800.00',
+              doctorAllocationAmount: '25000.00',
+              hamyarCommissionAmount: '3000.00',
+              createdAt: '2026-12-29T10:05:00Z'
+            }
+          ],
+          page: 0,
+          size: 20,
+          totalElements: 2,
+          totalPages: 1
+        } as never;
+      }
+      return {} as never;
+    });
+
+    render(<WalletPage />);
+
+    expect(await screen.findByText(/تراکنش‌های نوبت و بازپرداخت/)).toBeDefined();
+    expect(screen.getByTestId('financial-entry-APPOINTMENT_PAYMENT-51').textContent).toContain(
+      formatToman(28000)
+    );
+    expect(screen.getByTestId('financial-entry-APPOINTMENT_PAYMENT-51').textContent).toContain(
+      'سهم خالص پزشک'
+    );
+    const refundEntry = screen.getByTestId('financial-entry-APPOINTMENT_REFUND-71');
+    expect(refundEntry.textContent).toContain(formatToman(25200));
+    expect(refundEntry.textContent).toContain('در انتظار تکمیل');
+    expect(refundEntry.textContent).toContain('مقصد بازپرداخت: درگاه بانکی');
+    expect(refundEntry.textContent).toContain('جریمه لغو (نگه‌داشته‌شده)');
+    expect(refundEntry.textContent).toContain(formatToman(2800));
+    expect(refundEntry.textContent).not.toContain('وضعیت بازپرداخت: تکمیل‌شده');
+  });
+
+  it('marks a completed wallet refund with its wallet destination', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url.startsWith('/payments/me/transactions')) {
+        return {
+          content: [
+            {
+              entryType: 'APPOINTMENT_REFUND',
+              id: 72,
+              paymentId: 52,
+              appointmentId: 502,
+              refundId: 72,
+              amount: '25200.00',
+              currency: 'IRT',
+              status: 'SUCCEEDED',
+              refundDestination: 'WALLET',
+              cancellationPenaltyAmount: '2800.00',
+              createdAt: '2026-12-29T10:05:00Z',
+              completedAt: '2026-12-29T10:06:00Z'
+            }
+          ]
+        } as never;
+      }
+      return {} as never;
+    });
+
+    render(<WalletPage />);
+
+    const refundEntry = await screen.findByTestId('financial-entry-APPOINTMENT_REFUND-72');
+    expect(refundEntry.textContent).toContain('وضعیت بازپرداخت: تکمیل‌شده');
+    expect(refundEntry.textContent).toContain('مقصد بازپرداخت: کیف پول');
+  });
+
   it('returns to the appointment using the preserved appointment id', async () => {
     mockedApiRequest.mockImplementation(async (url: string) => {
       if (url === '/wallet') return wallet as never;

@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AppointmentAllocationService {
 
     private static final short PLATFORM_ACCOUNT_ID = 1;
+    /** Doctor earning allocation is 100% of the doctor NET fee; commission is added on top. */
+    private static final BigDecimal DOCTOR_NET_SHARE_RATE = new BigDecimal("100.00");
     private final DoctorRepository doctors;
     private final UserRepository users;
     private final DoctorFinancialAccountRepository doctorAccounts;
@@ -68,10 +70,11 @@ public class AppointmentAllocationService {
                 .orElseGet(() -> doctorAccounts.saveAndFlush(new DoctorFinancialAccount(doctor)));
 
         BigDecimal doctorAmount = payment.getDoctorAllocationAmount();
+        // Under the add-on model the doctor allocation is the full doctor NET fee (100% of NET);
+        // the platform commission is calculated on that NET fee and paid on top by the patient.
         PaymentAllocation doctorAllocation = allocations.saveAndFlush(new PaymentAllocation(payment,
                 payment.getAppointment(), doctor, payment.getCommissionPolicy(),
-                PaymentAllocationType.DOCTOR_EARNING,
-                BigDecimal.valueOf(100).subtract(payment.getCommissionRate()), doctorAmount));
+                PaymentAllocationType.DOCTOR_EARNING, DOCTOR_NET_SHARE_RATE, doctorAmount));
         BigDecimal debtRepayment = doctorAmount.min(doctorAccount.getOutstandingDebt());
         BigDecimal availableAfter = doctorAccount.getAvailableBalance().add(doctorAmount.subtract(debtRepayment));
         BigDecimal debtAfter = doctorAccount.getOutstandingDebt().subtract(debtRepayment);

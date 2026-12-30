@@ -115,6 +115,7 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
     @Test
     @DisplayName("two concurrent scheduler runs expire and notify each appointment exactly once")
     void concurrentSchedulerRunsExpireAndNotifyOnce() throws Exception {
+        ensureCommissionPolicy();
         long doctor = createDoctor();
         long doctorUserId = doctorUserId(doctor);
         long firstPatient = createPatient();
@@ -424,7 +425,7 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
         if (scalar("select count(*) from commission_policies where active") == 0L) {
             long version = scalar("select coalesce(max(version), 0) + 1 from commission_policies");
             jdbc.update("insert into commission_policies(version, rate, active, created_by) "
-                    + "values (?, 10.00, true, ?)", version, adminId);
+                    + "values (?, 0.00, true, ?)", version, adminId);
         }
     }
 

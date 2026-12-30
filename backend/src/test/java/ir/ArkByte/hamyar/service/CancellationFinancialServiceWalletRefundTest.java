@@ -76,9 +76,9 @@ class CancellationFinancialServiceWalletRefundTest {
                 TestFixtures.slot(44L, doctor), null);
         CommissionPolicy commission = new CommissionPolicy(1L, new BigDecimal("10.00"),
                 TestFixtures.user(99L, RoleName.ADMIN));
-        payment = new Payment(patient, new BigDecimal("500000.00"), "Wallet appointment payment",
+        payment = new Payment(patient, new BigDecimal("550000.00"), "Wallet appointment payment",
                 "INTERNAL_WALLET", appointment, doctor, commission, new BigDecimal("10.00"),
-                new BigDecimal("450000.00"), new BigDecimal("50000.00"), PaymentFundingSource.WALLET);
+                new BigDecimal("500000.00"), new BigDecimal("50000.00"), PaymentFundingSource.WALLET);
         TestFixtures.setField(payment, "id", PAYMENT_ID);
         payment.approve(null, null, NOW);
         policy = new CancellationPolicy(1L, new BigDecimal("30.00"), new BigDecimal("70.00"),
@@ -112,22 +112,22 @@ class CancellationFinancialServiceWalletRefundTest {
         var cancellation = service.recordCancellation(appointment, CancellationActor.PATIENT,
                 patient, "patient request", NOW);
 
-        assertEquals(new BigDecimal("50000.00"), cancellation.getPatientPenaltyAmount());
-        assertEquals(new BigDecimal("15000.00"), cancellation.getHamyarPenaltyAmount());
-        assertEquals(new BigDecimal("35000.00"), cancellation.getDoctorPenaltyShareAmount());
-        assertEquals(new BigDecimal("450000.00"), cancellation.getRefundableAmount());
-        assertEquals(new BigDecimal("450000.00"), payment.getAmountRefunded());
+        assertEquals(new BigDecimal("55000.00"), cancellation.getPatientPenaltyAmount());
+        assertEquals(new BigDecimal("16500.00"), cancellation.getHamyarPenaltyAmount());
+        assertEquals(new BigDecimal("38500.00"), cancellation.getDoctorPenaltyShareAmount());
+        assertEquals(new BigDecimal("495000.00"), cancellation.getRefundableAmount());
+        assertEquals(new BigDecimal("495000.00"), payment.getAmountRefunded());
         assertEquals(BigDecimal.ZERO.setScale(2), payment.getRefundReservedAmount());
         assertEquals(PaymentStatus.PARTIALLY_REFUNDED, payment.getStatus());
 
         var refundCaptor = org.mockito.ArgumentCaptor.forClass(RefundTransaction.class);
         verify(refunds).saveAndFlush(refundCaptor.capture());
         RefundTransaction refund = refundCaptor.getValue();
-        assertEquals(new BigDecimal("450000.00"), refund.getAmount());
+        assertEquals(new BigDecimal("495000.00"), refund.getAmount());
         assertEquals("WALLET", refund.getExecutionMode());
         assertEquals(RefundStatus.SUCCEEDED, refund.getStatus());
         assertEquals(NOW, refund.getCompletedAt());
-        verify(wallets).credit(11L, new BigDecimal("450000.00"), "APPOINTMENT_REFUND", REFUND_ID,
+        verify(wallets).credit(11L, new BigDecimal("495000.00"), "APPOINTMENT_REFUND", REFUND_ID,
                 "Wallet refund for cancelled appointment " + APPOINTMENT_ID);
         verify(ledgers).finalizeRefund(payment, cancellation, REFUND_ID);
         verify(ledgers).assessDoctorCancellationPenalty(cancellation);
@@ -139,9 +139,9 @@ class CancellationFinancialServiceWalletRefundTest {
                 "platform cancellation", NOW);
 
         assertEquals(BigDecimal.ZERO.setScale(2), cancellation.getPatientPenaltyAmount());
-        assertEquals(new BigDecimal("500000.00"), cancellation.getRefundableAmount());
-        assertEquals(new BigDecimal("500000.00"), payment.getAmountRefunded());
-        verify(wallets).credit(eq(11L), eq(new BigDecimal("500000.00")),
+        assertEquals(new BigDecimal("550000.00"), cancellation.getRefundableAmount());
+        assertEquals(new BigDecimal("550000.00"), payment.getAmountRefunded());
+        verify(wallets).credit(eq(11L), eq(new BigDecimal("550000.00")),
                 eq("APPOINTMENT_REFUND"), eq(REFUND_ID), any());
         verify(policies, never()).activePolicy();
     }
@@ -156,18 +156,18 @@ class CancellationFinancialServiceWalletRefundTest {
                 doctorUser, "doctor cancellation", NOW);
 
         assertEquals(BigDecimal.ZERO.setScale(2), cancellation.getPatientPenaltyAmount());
-        assertEquals(new BigDecimal("500000.00"), cancellation.getRefundableAmount());
-        assertEquals(new BigDecimal("50000.00"), cancellation.getDoctorPenaltyAmount());
-        verify(wallets).credit(eq(11L), eq(new BigDecimal("500000.00")),
+        assertEquals(new BigDecimal("550000.00"), cancellation.getRefundableAmount());
+        assertEquals(new BigDecimal("55000.00"), cancellation.getDoctorPenaltyAmount());
+        verify(wallets).credit(eq(11L), eq(new BigDecimal("550000.00")),
                 eq("APPOINTMENT_REFUND"), eq(REFUND_ID), any());
     }
 
     @Test
     void unpaidCancellationCreatesNoRefundAndNoWalletCredit() {
-        payment = new Payment(patient, new BigDecimal("500000.00"), "Pending wallet payment",
+        payment = new Payment(patient, new BigDecimal("550000.00"), "Pending wallet payment",
                 "INTERNAL_WALLET", appointment, appointment.getDoctor(),
                 new CommissionPolicy(1L, new BigDecimal("10.00"), TestFixtures.user(99L, RoleName.ADMIN)),
-                new BigDecimal("10.00"), new BigDecimal("450000.00"), new BigDecimal("50000.00"),
+                new BigDecimal("10.00"), new BigDecimal("500000.00"), new BigDecimal("50000.00"),
                 PaymentFundingSource.WALLET);
         TestFixtures.setField(payment, "id", PAYMENT_ID);
         when(payments.findAppointmentPaymentsForUpdate(eq(APPOINTMENT_ID),
@@ -186,9 +186,9 @@ class CancellationFinancialServiceWalletRefundTest {
     void gatewayFundedCancellationStillQueuesTheSimulatedGatewayRefund() {
         CommissionPolicy commission = new CommissionPolicy(1L, new BigDecimal("10.00"),
                 TestFixtures.user(99L, RoleName.ADMIN));
-        payment = new Payment(patient, new BigDecimal("500000.00"), "Gateway appointment payment",
+        payment = new Payment(patient, new BigDecimal("550000.00"), "Gateway appointment payment",
                 "MOCK", appointment, appointment.getDoctor(), commission, new BigDecimal("10.00"),
-                new BigDecimal("450000.00"), new BigDecimal("50000.00"));
+                new BigDecimal("500000.00"), new BigDecimal("50000.00"));
         TestFixtures.setField(payment, "id", PAYMENT_ID);
         payment.approve(null, "mock-capture", NOW);
         when(payments.findAppointmentPaymentsForUpdate(eq(APPOINTMENT_ID),
@@ -202,7 +202,7 @@ class CancellationFinancialServiceWalletRefundTest {
         verify(refunds).saveAndFlush(refundCaptor.capture());
         assertEquals("SIMULATED", refundCaptor.getValue().getExecutionMode());
         assertEquals(RefundStatus.PENDING, refundCaptor.getValue().getStatus());
-        assertEquals(new BigDecimal("450000.00"), payment.getRefundReservedAmount());
+        assertEquals(new BigDecimal("495000.00"), payment.getRefundReservedAmount());
         assertEquals(BigDecimal.ZERO.setScale(2), payment.getAmountRefunded());
         verify(wallets, never()).credit(any(), any(), any(), any(), any());
         verify(ledgers, never()).finalizeRefund(any(), any(), any());

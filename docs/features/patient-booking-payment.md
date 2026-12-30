@@ -27,6 +27,7 @@
 | `POST` | `/payments/appointments/{id}/wallet` | `paymentService.payAppointmentFromWallet` | `PaymentResponse` با `appointmentStatus=CONFIRMED` در موفقیت؛ بدون body |
 | `GET` | `/wallet` | `walletService.getWallet` | `id`، `balance`، `currency` |
 | `GET` | `/wallet/transactions` | `walletService.listTransactions` | صفحه تراکنش‌ها با `content`، `page`، `size`، `totalElements`، `totalPages` |
+| `GET` | `/payments/me/transactions` | `paymentService.listPatientTransactions` | تاریخچهٔ مالی نوبت‌ها و بازپرداخت‌ها: `APPOINTMENT_PAYMENT` و `APPOINTMENT_REFUND` با مبلغ، وضعیت، مقصد بازپرداخت و جریمهٔ لغو |
 | `POST` | `/wallet/topup` | `walletService.topUp` | `paymentId`، `status`، `amount`، `currency`، `gatewayUrl` |
 | `GET` | `/notifications` | `notificationService.list` | صفحه اعلان‌ها شامل `type`، `entityType`، `entityId` |
 
@@ -37,6 +38,16 @@
 - تلاش تکراری پرداخت: HTTP `409` با کد `BIZ-004`؛ رابط کاربری با قفل ارسال و وضعیت `CONFIRMED` از ارسال دوباره جلوگیری می‌کند.
 - تعرفه ثبت‌نشده برای نوع جلسه: HTTP `422` با خطای اعتبارسنجی فیلد `sessionType`؛ در UI آن نوع جلسه غیرقابل رزرو نشان داده می‌شود.
 - لغو نوبت پرداخت‌نشده با `PATCH /appointments/{id}/cancel` انجام می‌شود و سرور برای `PENDING_PAYMENT` جریمه‌ای ثبت نمی‌کند. تغییر زمان نوبت `PENDING_PAYMENT` در UI ارائه نمی‌شود چون سرور آن را رد می‌کند.
+
+## مدل مالی نوبت و بازپرداخت
+
+- تعرفهٔ ثبت‌شدهٔ پزشک **NET** است؛ کارمزد پلتفرم بر اساس همان مبلغ محاسبه و روی آن اضافه می‌شود و بیمار **GROSS** را می‌پردازد. مثال: خالص ۲۵٬۰۰۰ تومان، کارمزد ۱۲٪ = ۳٬۰۰۰ تومان، پرداختی بیمار ۲۸٬۰۰۰ تومان.
+- در `preview`، `book` و `reschedule`، سرور یک snapshot مالی کامل روی نوبت ذخیره می‌کند: `priceAmount` (GROSS)، `doctorNetAmount`، `commissionAmount`، `commissionRate` و `commissionPolicyId`. تغییر سیاست کارمزد پس از رزرو، قیمت نوبت موجود را تغییر نمی‌دهد.
+- `priceAmount` در پیش‌نمایش و جزئیات نوبت همان مبلغ قابل پرداخت بیمار (GROSS) است. خلاصهٔ پرداخت نوبت علاوه بر مبلغ ناخالص، سهم خالص پزشک، کارمزد پلتفرم و نرخ کارمزد را نشان می‌دهد.
+- پرداخت از کیف پول و درگاه هر دو به مبلغ کامل GROSS انجام می‌شود. `Payment.amount`، `capturedAmount` و برداشت کیف پول برابر GROSS هستند؛ سهم پزشک برابر NET و سهم پلتفرم برابر کارمزد است.
+- مبنای جریمهٔ لغو، مبلغ GROSS وصول‌شدهٔ واقعی است. بازپرداخت و برگشت سهم‌ها از snapshot اصلی پرداخت و تخصیص‌ها استفاده می‌کنند و هرگز از سیاست کارمزد فعلی بازسازی نمی‌شوند.
+- نوبت‌های قدیمی بدون snapshot مالی جدید قابل پرداخت نیستند و با خطای دامنه‌ای `422 BIZ-010` و پیام «این نوبت با مدل مالی قدیمی ثبت شده است و امکان پرداخت آن وجود ندارد؛ لطفاً نوبت را لغو و دوباره رزرو کنید» رد می‌شوند؛ پرداخت‌ها و تاریخچهٔ مالی قبلی دست‌نخورده می‌ماند.
+- در کیف پول، بخش «تراکنش‌های نوبت و بازپرداخت» از `GET /payments/me/transactions` پر می‌شود و پرداخت نوبت و بازپرداخت لغو را جدا نشان می‌دهد. هر بازپرداخت مبلغ واقعی، وضعیت (`PENDING`، `PROCESSING`، `SUCCEEDED`، `FAILED`، `EXHAUSTED`)، مقصد (`WALLET` یا `GATEWAY`) و جریمهٔ لغو را به‌صورت جداگانه نمایش می‌دهد؛ بازپرداخت در انتظار هرگز «تکمیل‌شده» نمایش داده نمی‌شود. این endpoint فقط‌خواندنی است و از رکوردهای موجود پرداخت/بازپرداخت ساخته می‌شود، بنابراین callback تکراری رکورد تکراری نمی‌سازد.
 
 ## نمایش تعرفه و جریان رزرو
 
@@ -92,7 +103,7 @@
 - `frontend/src/features/appointments/usePaymentCountdown.test.tsx`: محاسبه از ددلاین مطلق، عدم ریست با remount، رسیدن به صفر و فراخوانی یک‌بار `onExpire`، ورودی نامعتبر/خالی و پاک‌سازی/عدم تکرار بازه.
 - `frontend/src/features/appointments/DoctorBookingPage.test.tsx`: نمایش تعرفه‌ها، تعرفه ثبت‌نشده، غیرفعال بودن گزینه بدون تعرفه، پیش‌نمایش با قیمت سرور، رزرو با `PENDING_PAYMENT` و هدایت به جزئیات، خطای پیش‌نمایش/تعارض رزرو و جلوگیری از ثبت دوباره.
 - `frontend/src/features/appointments/AppointmentDetailPage.test.tsx`: نمایش قیمت/موجودی/مهلت، پرداخت موفق و refresh تأییدشده، عدم تأیید خوش‌بینانه، موجودی ناکافی و هدایت با `returnAppointmentId`، refresh پس از بازگشت، جلوگیری از پرداخت تکراری، مهلت نامعتبر، صفر شدن شمارش و refresh محدود، لغو بدون جریمه و وضعیت‌های `CONFIRMED` تاریخی/`EXPIRED`/`CANCELLED`.
-- `frontend/src/features/wallet/WalletPage.test.tsx`: نمایش موجودی و تراکنش‌ها، شارژ با API موجود و به‌روزرسانی موجودی، اعتبارسنجی مبلغ، رد شارژ تأییدنشده پس از callback، رد نشانی درگاه روی میزبان دیگر و بازگشت به نوبت با شناسه حفظ‌شده.
+- `frontend/src/features/wallet/WalletPage.test.tsx`: نمایش موجودی و تراکنش‌ها، شارژ با API موجود و به‌روزرسانی موجودی، اعتبارسنجی مبلغ، رد شارژ تأییدنشده پس از callback، رد نشانی درگاه روی میزبان دیگر، نمایش پرداخت نوبت و بازپرداخت لغو با وضعیت/مقصد/جریمهٔ جداگانه و بازگشت به نوبت با شناسه حفظ‌شده.
 - `frontend/src/features/notifications/NotificationsPage.test.tsx`: نمایش و ناوبری اعلان `APPOINTMENT_PAYMENT_EXPIRED` به نوبت صحیح در کنار رفتار قبلی تیکت.
 - `frontend/src/App.test.tsx`: دسترسی مستقیم بیمار به `/appointments/{id}`، مسیر `/wallet` با `returnAppointmentId` و بازگشت به نوبت، و هدایت پزشک از `/wallet` بدون فراخوانی API بیمار.
 

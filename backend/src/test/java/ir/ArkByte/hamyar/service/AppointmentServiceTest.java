@@ -70,11 +70,14 @@ import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
 import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
 import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
+import ir.ArkByte.hamyar.payment.repository.CommissionPolicyRepository;
 import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
+import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -107,6 +110,7 @@ class AppointmentServiceTest {
     @Mock private SessionService sessionService;
     @Mock private AuditService auditService;
     @Mock private CancellationFinancialService cancellationFinancialService;
+    @Mock private CommissionPolicyRepository commissionPolicyRepository;
     @Mock private PaymentRepository paymentRepository;
 
     private AppointmentService appointmentService;
@@ -115,6 +119,7 @@ class AppointmentServiceTest {
     private SelfHostedJitsiProperties selfHostedProperties;
     private SelfHostedJitsiRoomService selfHostedRoomService;
     private MeetingUrlGenerator meetingUrlGenerator;
+    private CommissionPolicy commissionPolicy;
     private User patient;
     private Doctor doctor;
     private AvailabilitySlot slot;
@@ -129,12 +134,18 @@ class AppointmentServiceTest {
         selfHostedRoomService = spy(new SelfHostedJitsiRoomService(
                 selfHostedProperties, slotRepository, meetingUrlGenerator));
         paymentProperties = new AppointmentPaymentProperties();
+        CommissionPolicyService commissionPolicyService =
+                new CommissionPolicyService(commissionPolicyRepository, userRepository);
+        commissionPolicy = new CommissionPolicy(1L, BigDecimal.ZERO,
+                TestFixtures.user(99L, RoleName.ADMIN));
+        lenient().when(commissionPolicyRepository.findFirstByActiveTrueOrderByVersionDesc())
+                .thenReturn(Optional.of(commissionPolicy));
         appointmentService = new AppointmentService(appointmentRepository, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
                 new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
                 selfHostedProperties, selfHostedRoomService,
                 notificationService, reminderService, sessionService, auditService,
-                cancellationFinancialService, paymentRepository, paymentProperties,
+                cancellationFinancialService, commissionPolicyService, paymentRepository, paymentProperties,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
         patient = TestFixtures.user(PATIENT_ID, RoleName.PATIENT);
@@ -515,6 +526,97 @@ class AppointmentServiceTest {
     }
 
     @Test
+    @DisplayName("preview and booking add platform commission on top of the doctor NET fee")
+    void previewAndBookingTreatDoctorFeeAsNet() {
+        doctor.setFeeVirtual(new BigDecimal("25000.00"));
+        CommissionPolicy twelvePercent = new CommissionPolicy(2L, new BigDecimal("12.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(commissionPolicyRepository.findFirstByActiveTrueOrderByVersionDesc())
+                .thenReturn(Optional.of(twelvePercent));
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(slotRepository.findById(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(reminderService.leadTimeMinutes(PATIENT_ID)).thenReturn(60);
+
+        AppointmentPreviewResponse preview = appointmentService.preview(PATIENT_ID,
+                new AppointmentPreviewRequest(20L, SLOT_ID, ConsultationType.VIRTUAL));
+
+        assertEquals(0, new BigDecimal("28000.00").compareTo(preview.priceAmount()));
+
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        BookAppointmentResponse booked = appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+
+        assertEquals(0, new BigDecimal("28000.00").compareTo(booked.priceAmount()));
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+        Appointment appointment = saved.getValue();
+        assertEquals(0, new BigDecimal("28000.00").compareTo(appointment.getPriceAmount()));
+        assertEquals(0, new BigDecimal("25000.00").compareTo(appointment.getDoctorNetAmount()));
+        assertEquals(0, new BigDecimal("3000.00").compareTo(appointment.getCommissionAmount()));
+        assertEquals(0, new BigDecimal("12.00").compareTo(appointment.getCommissionRate()));
+        assertSame(twelvePercent, appointment.getCommissionPolicy());
+        assertTrue(appointment.hasFinancialSnapshot());
+    }
+
+    @Test
+    @DisplayName("a later commission policy change does not change an already booked appointment")
+    void bookingSnapshotKeepsOriginalCommissionPolicy() {
+        doctor.setFeeVirtual(new BigDecimal("25000.00"));
+        CommissionPolicy policyA = new CommissionPolicy(2L, new BigDecimal("12.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(commissionPolicyRepository.findFirstByActiveTrueOrderByVersionDesc())
+                .thenReturn(Optional.of(policyA));
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+
+        appointmentService.book(PATIENT_ID,
+                new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null));
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository).save(saved.capture());
+        Appointment booked = saved.getValue();
+
+        assertSame(policyA, booked.getCommissionPolicy());
+        assertEquals(0, new BigDecimal("28000.00").compareTo(booked.getPriceAmount()));
+        assertEquals(0, new BigDecimal("12.00").compareTo(booked.getCommissionRate()));
+        assertEquals(0, new BigDecimal("3000.00").compareTo(booked.getCommissionAmount()));
+    }
+
+    @Test
+    @DisplayName("booking is rejected when no active commission policy exists")
+    void bookingRequiresActiveCommissionPolicy() {
+        when(commissionPolicyRepository.findFirstByActiveTrueOrderByVersionDesc())
+                .thenReturn(Optional.empty());
+        slot.setStartAt(TestFixtures.NOW.plusSeconds(3 * 86400));
+        slot.setEndAt(TestFixtures.NOW.plusSeconds(3 * 86400 + 1800));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), anyList(), any()))
+                .thenReturn(false);
+
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
+                () -> appointmentService.book(PATIENT_ID,
+                        new BookAppointmentRequest(20L, SLOT_ID, ConsultationType.VIRTUAL, null, null)));
+
+        assertEquals("BIZ-010", exception.getCode());
+        verify(appointmentRepository, never()).save(any(Appointment.class));
+    }
+
+    @Test
     @DisplayName("preview returns the configured payment timeout")
     void previewUsesConfiguredPaymentTimeout() {
         paymentProperties.setPaymentTimeoutMinutes(25);
@@ -794,6 +896,38 @@ class AppointmentServiceTest {
         assertEquals("IRT", replacement.getPriceCurrency());
         assertEquals(0, new BigDecimal("400000.00")
                 .compareTo(saved.getAllValues().get(0).getPriceAmount()));
+    }
+
+    @Test
+    @DisplayName("rescheduling snapshots NET, commission and GROSS using the active policy")
+    void rescheduleSnapshotsGrossWithCommission() {
+        doctor.setFeeVirtual(new BigDecimal("25000.00"));
+        CommissionPolicy twelvePercent = new CommissionPolicy(2L, new BigDecimal("12.00"),
+                TestFixtures.user(99L, RoleName.ADMIN));
+        when(commissionPolicyRepository.findFirstByActiveTrueOrderByVersionDesc())
+                .thenReturn(Optional.of(twelvePercent));
+        AvailabilitySlot newSlot = TestFixtures.slot(6L, doctor);
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(slotRepository.findByIdForUpdate(6L)).thenReturn(Optional.of(newSlot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(false);
+        when(appointmentRepository.existsPatientOverlap(eq(PATIENT_ID), anyList(), any(), any()))
+                .thenReturn(false);
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.reschedule(PATIENT_ID, 501L,
+                new RescheduleAppointmentRequest(6L, ConsultationType.VIRTUAL));
+
+        org.mockito.ArgumentCaptor<Appointment> saved =
+                org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(appointmentRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        Appointment replacement = saved.getAllValues().get(1);
+        assertEquals(0, new BigDecimal("28000.00").compareTo(replacement.getPriceAmount()));
+        assertEquals(0, new BigDecimal("25000.00").compareTo(replacement.getDoctorNetAmount()));
+        assertEquals(0, new BigDecimal("3000.00").compareTo(replacement.getCommissionAmount()));
+        assertEquals(0, new BigDecimal("12.00").compareTo(replacement.getCommissionRate()));
+        assertSame(twelvePercent, replacement.getCommissionPolicy());
+        assertTrue(replacement.hasFinancialSnapshot());
     }
 
     @Test

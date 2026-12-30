@@ -56,13 +56,25 @@ public class CommissionPolicyService {
         normalizeRate(policy.getRate());
     }
 
-    /** Calculates the platform commission in Toman with two-decimal HALF_UP rounding. */
-    public BigDecimal calculateCommission(BigDecimal amount, CommissionPolicy policy) {
+    /**
+     * Calculates the platform commission on the doctor's NET fee in Toman with two-decimal
+     * HALF_UP rounding.
+     */
+    public BigDecimal calculateCommission(BigDecimal doctorNetAmount, CommissionPolicy policy) {
         validatePolicyForPayment(policy);
-        if (amount == null || amount.signum() <= 0) {
+        if (doctorNetAmount == null || doctorNetAmount.signum() <= 0) {
             throw new BusinessRuleViolationException("مبلغ پرداخت باید بیشتر از صفر تومان باشد");
         }
-        return amount.multiply(policy.getRate()).divide(HUNDRED, 2, RoundingMode.HALF_UP);
+        return doctorNetAmount.multiply(policy.getRate()).divide(HUNDRED, 2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Calculates the GROSS patient price: doctor NET fee plus the commission calculated on that
+     * NET fee (add-on model).
+     */
+    public BigDecimal calculateGrossPrice(BigDecimal doctorNetAmount, CommissionPolicy policy) {
+        BigDecimal commission = calculateCommission(doctorNetAmount, policy);
+        return doctorNetAmount.setScale(2, RoundingMode.UNNECESSARY).add(commission);
     }
 
     public CommissionPolicyResponse current(Long adminId) {

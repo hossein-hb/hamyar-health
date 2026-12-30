@@ -12908,9 +12908,12 @@ paths:
         `IN_PERSON` with the clinic address), whether an assessment summary is shared,
         the reminder lead time that will be used, the `priceAmount`/`priceCurrency`
         snapshot that booking would store and `paymentTimeoutMinutes`, the number of
-        minutes the patient has to pay after booking. A session type without a
-        configured doctor fee is rejected with `422 VAL-010` and field error
-        `sessionType` so the patient learns before booking.
+        minutes the patient has to pay after booking. The doctor's configured fee is NET;
+        platform commission is calculated on that NET fee and added on top, so `priceAmount`
+        is the GROSS amount payable by the patient. A session type without a configured
+        doctor fee is rejected with `422 VAL-010` and field error `sessionType` so the
+        patient learns before booking. A missing active commission policy is rejected with
+        `422 BIZ-010`.
 
         Any authenticated role. Booking rules are those of `POST /appointments`.
       operationId: previewAppointment
@@ -21893,10 +21896,13 @@ paths:
       summary: Pay an appointment from the patient's wallet
       description: |
         PATIENT only, for an appointment owned by the caller. No request body is accepted; the
-        amount is the immutable booking-time price snapshot and the active commission policy.
-        The endpoint locks the appointment, checks ownership and status, debits the patient's
-        internal wallet idempotently, approves the payment and posts the doctor/platform
-        allocations and ledgers in one transaction.
+        amount is the immutable booking-time appointment financial snapshot (GROSS = doctor NET
+        fee + platform commission calculated on NET); it is never recalculated from the current
+        active policy. The endpoint locks the appointment, checks ownership and status, debits
+        the patient's internal wallet by the full GROSS amount idempotently, approves the
+        payment and posts the doctor NET allocation and platform commission to the ledgers in
+        one transaction. Legacy appointments without the new financial snapshot are rejected
+        with `422 BIZ-010` and must be cancelled and booked again.
 
         For a `PENDING_PAYMENT` appointment with an open window, the appointment becomes
         `CONFIRMED` in the same transaction and `finalizeConfirmation` opens the virtual
@@ -21940,7 +21946,7 @@ paths:
         "409":
           description: '`BIZ-004` payment window expired, appointment is EXPIRED/CANCELLED/COMPLETED, or a payment attempt already exists.'
         "422":
-          description: '`BIZ-010` insufficient wallet balance, missing price snapshot, missing commission policy or ineligible doctor.'
+          description: '`BIZ-010` insufficient wallet balance, missing/inconsistent appointment financial snapshot or ineligible doctor.'
         "503":
           description: '`SRV-002` a downstream service failed; the whole transaction is rolled back.'
       security:
@@ -21953,9 +21959,12 @@ paths:
       summary: Initiate an appointment payment through the Mock Gateway
       description: |
         PATIENT only, for an appointment owned by the caller. Creates a separate APPOINTMENT
-        payment using the immutable booking-time price snapshot; no request body is accepted
-        and the client cannot set the amount or commission. Allowed only for a `PENDING_PAYMENT`
-        appointment with an open window or a legacy payable `CONFIRMED` appointment.
+        payment using the immutable booking-time appointment financial snapshot (GROSS = doctor
+        NET fee + commission calculated on NET); no request body is accepted and the client
+        cannot set the amount or commission. Allowed only for a `PENDING_PAYMENT` appointment
+        with an open window or a legacy payable `CONFIRMED` appointment that has a valid
+        financial snapshot. Appointments without the new snapshot are rejected with `422 BIZ-010`
+        and must be cancelled and booked again.
 
         A past-due `PENDING_PAYMENT` hold is first moved to `EXPIRED` and then rejected with
         `409 BIZ-004` (`مهلت پرداخت این نوبت تمام شده است`). `EXPIRED` returns the same
@@ -21995,7 +22004,7 @@ paths:
         "409":
           description: '`BIZ-004` payment window expired, appointment is EXPIRED/CANCELLED/COMPLETED, or a pending/approved payment exists.'
         "422":
-          description: '`BIZ-010` missing price snapshot or no active commission policy is configured.'
+          description: '`BIZ-010` appointment financial snapshot is missing or inconsistent; legacy appointments must be cancelled and booked again.'
         "503":
           description: '`SRV-002` the simulated gateway could not initialize the payment.'
       security:
@@ -22051,6 +22060,54 @@ paths:
                 $ref: "#/components/schemas/PaymentCallbackResponse"
         "503":
           description: '`SRV-002` the simulated gateway could not verify the callback.'
+  /payments/me/transactions:
+    get:
+      tags:
+      - Payments & Mock Gateway
+      summary: List the patient's appointment payment and cancellation refund history
+      description: |
+        PATIENT only. Returns a read-only merged history of the authenticated patient's
+        appointment payments (`APPOINTMENT_PAYMENT`) and appointment cancellation refunds
+        (`APPOINTMENT_REFUND`), newest first. Entries are derived from existing payment and
+        refund records (the source of truth) and never create duplicate financial records.
+        Refund entries expose the actual refund amount and status (`PENDING`, `PROCESSING`,
+        `SUCCEEDED`, `FAILED`, `EXHAUSTED`), the destination (`WALLET` or `GATEWAY`) and the
+        cancellation penalty separately. A pending/processing refund is not reported as
+        completed. Payment entries expose the GROSS amount with doctor NET allocation and
+        platform commission split.
+      operationId: getPatientFinancialTransactions
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        schema:
+          type: string
+          default: createdAt,desc
+      responses:
+        "200":
+          description: A page of appointment payment and cancellation refund entries.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponsePatientFinancialTransactionResponse"
+        "401":
+          description: '`AUTH-002` missing or invalid access token.'
+        "403":
+          description: '`AUTH-011` caller is not a PATIENT.'
+      security:
+      - bearerAuth: []
+      - cookieAuth: []
   /payments/{id}:
     get:
       tags:
@@ -22166,6 +22223,97 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WalletTransactionResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PatientFinancialTransactionResponse:
+      type: object
+      description: Patient-safe appointment payment or cancellation refund history entry.
+      properties:
+        entryType:
+          type: string
+          enum: [APPOINTMENT_PAYMENT, APPOINTMENT_REFUND]
+          example: APPOINTMENT_REFUND
+        id:
+          type: integer
+          format: int64
+          description: Payment id for payments or refund id for refunds.
+        paymentId:
+          type: integer
+          format: int64
+        appointmentId:
+          type: integer
+          format: int64
+        refundId:
+          type: integer
+          format: int64
+          nullable: true
+        amount:
+          type: number
+          description: GROSS payment amount or actual refund amount in Toman (IRT).
+          example: 25200.00
+        capturedAmount:
+          type: number
+          description: Captured GROSS amount of the original payment in Toman (IRT).
+          example: 28000.00
+        currency:
+          type: string
+          example: IRT
+        status:
+          type: string
+          description: Payment status for payments or refund status for refunds.
+          example: SUCCEEDED
+        statusMessage:
+          type: string
+          nullable: true
+        publicFailureCode:
+          type: string
+          nullable: true
+        refundDestination:
+          type: string
+          enum: [WALLET, GATEWAY]
+          nullable: true
+        doctorAllocationAmount:
+          type: number
+          description: Doctor NET allocation in Toman (IRT); null for legacy payments.
+          example: 25000.00
+        hamyarCommissionAmount:
+          type: number
+          description: Platform commission added on top of the doctor NET fee.
+          example: 3000.00
+        commissionRate:
+          type: number
+          example: 12.00
+        cancellationPenaltyAmount:
+          type: number
+          description: Cancellation penalty retained from the captured GROSS amount.
+          example: 2800.00
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        description:
+          type: string
+          nullable: true
+    PageResponsePatientFinancialTransactionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/PatientFinancialTransactionResponse"
         page:
           type: integer
           format: int32
@@ -23735,16 +23883,20 @@ components:
           - 61
         priceAmount:
           type: number
-          description: "Price snapshot captured at booking time in whole Toman (IRT);\
-            \ null only for legacy appointments booked before pricing snapshots."
+          description: "GROSS amount payable by the patient captured at booking time in whole Toman\
+            \ (IRT): doctor NET fee plus platform commission calculated on NET. Null only for\
+            \ legacy appointments booked before pricing snapshots."
           nullable: true
-          example: 400000
+          example: 28000
         priceCurrency:
           type: string
           description: "Currency of the price snapshot; always `IRT` (Toman); null\
             \ only for legacy appointments."
           nullable: true
           example: IRT
+        payment:
+          $ref: "#/components/schemas/AppointmentPaymentSummaryResponse"
+          description: Safe payment summary with GROSS amount, doctor NET allocation and platform commission.
         paymentExpiresAt:
           type: string
           format: date-time
@@ -23762,6 +23914,34 @@ components:
       - sessionType
       - startAt
       - status
+    AppointmentPaymentSummaryResponse:
+      type: object
+      description: Safe payment summary distinguishing GROSS payment, doctor NET allocation and platform commission.
+      properties:
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        amount:
+          type: number
+          description: GROSS payment amount paid by the patient in Toman (IRT).
+          example: 28000.00
+        currency:
+          type: string
+          example: IRT
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        doctorAllocationAmount:
+          type: number
+          description: Doctor NET allocation; null for legacy payments.
+          example: 25000.00
+        hamyarCommissionAmount:
+          type: number
+          description: Platform commission added on top of the doctor NET fee; null for legacy payments.
+          example: 3000.00
+        commissionRate:
+          type: number
+          example: 12.00
     PatientSummaryResponse:
       type: object
       description: Patient identity shown to the doctor of an appointment.
@@ -23976,7 +24156,9 @@ components:
     BookAppointmentResponse:
       type: object
       description: "Result of `POST /appointments`. New bookings start as `PENDING_PAYMENT`\
-        \ with a payment deadline and no reminder yet."
+        \ with a payment deadline, a complete booking-time financial snapshot, and no reminder\
+        \ yet. The doctor's configured fee is NET; platform commission is added on top and\
+        \ `priceAmount` is the GROSS amount payable by the patient."
       properties:
         id:
           type: integer
@@ -24035,8 +24217,9 @@ components:
             format: int64
         priceAmount:
           type: number
-          description: Price snapshot captured at booking time in whole Toman (IRT).
-          example: 400000
+          description: GROSS amount payable by the patient captured at booking time in whole Toman
+            (IRT) - doctor NET fee plus platform commission calculated on NET.
+          example: 28000
         priceCurrency:
           type: string
           description: "Currency of the price snapshot; always `IRT` (Toman)."
@@ -24860,8 +25043,9 @@ components:
           example: 60
         priceAmount:
           type: number
-          description: Consultation fee snapshot for this booking in whole Toman (IRT).
-          example: 400000
+          description: "GROSS amount payable by the patient for this booking in whole Toman\
+            \ (IRT) - doctor NET fee plus platform commission calculated on NET."
+          example: 28000
         priceCurrency:
           type: string
           description: "Currency of the price snapshot; always `IRT` (Toman)."
@@ -25195,16 +25379,20 @@ components:
           example: 2026-11-12T08:30:00Z
         priceAmount:
           type: number
-          description: "Price snapshot captured at booking time in whole Toman (IRT);\
-            \ null only for legacy appointments booked before pricing snapshots."
+          description: "GROSS amount payable by the patient captured at booking time in whole Toman\
+            \ (IRT): doctor NET fee plus platform commission calculated on NET. Null only for\
+            \ legacy appointments booked before pricing snapshots."
           nullable: true
-          example: 400000
+          example: 28000
         priceCurrency:
           type: string
           description: "Currency of the price snapshot; always `IRT` (Toman); null\
             \ only for legacy appointments."
           nullable: true
           example: IRT
+        payment:
+          $ref: "#/components/schemas/AppointmentPaymentSummaryResponse"
+          description: Safe payment summary with GROSS amount, doctor NET allocation and platform commission.
         paymentExpiresAt:
           type: string
           format: date-time

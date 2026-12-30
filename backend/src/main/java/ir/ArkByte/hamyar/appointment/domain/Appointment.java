@@ -9,6 +9,7 @@ import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
 import ir.ArkByte.hamyar.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -66,12 +67,29 @@ public class Appointment {
     @Column(name = "end_at", nullable = false)
     private Instant endAt;
 
-    /** Immutable booking-time consultation price; null only for legacy/unpriced appointments. */
+    /** Immutable booking-time GROSS price payable by the patient; null only for legacy/unpriced appointments. */
     @Column(name = "price_amount", precision = 19, scale = 2, updatable = false)
     private java.math.BigDecimal priceAmount;
 
     @Column(name = "price_currency", nullable = false, length = 3, updatable = false)
     private String priceCurrency = "IRT";
+
+    /** Immutable doctor NET share (configured fee); null only for legacy appointments. */
+    @Column(name = "doctor_net_amount", precision = 19, scale = 2, updatable = false)
+    private java.math.BigDecimal doctorNetAmount;
+
+    /** Immutable platform commission added on top of the doctor NET fee; null for legacy appointments. */
+    @Column(name = "commission_amount", precision = 19, scale = 2, updatable = false)
+    private java.math.BigDecimal commissionAmount;
+
+    /** Immutable commission rate applied to the doctor NET fee; null for legacy appointments. */
+    @Column(name = "commission_rate", precision = 5, scale = 2, updatable = false)
+    private java.math.BigDecimal commissionRate;
+
+    /** Immutable commission policy version captured at booking time; null for legacy appointments. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "commission_policy_id", updatable = false)
+    private CommissionPolicy commissionPolicy;
 
     /** Deadline by which a PENDING_PAYMENT appointment must be paid; null for legacy/paid states. */
     @Column(name = "payment_expires_at")
@@ -145,9 +163,33 @@ public class Appointment {
     public java.math.BigDecimal getPriceAmount() { return priceAmount; }
     public String getPriceCurrency() { return priceCurrency; }
 
+    /** Legacy price-only snapshot; new bookings use {@link #snapshotFinancials} instead. */
     public void snapshotPrice(java.math.BigDecimal amount) {
         this.priceAmount = amount;
         this.priceCurrency = "IRT";
+    }
+
+    /**
+     * Captures the immutable booking-time financial terms: GROSS patient price = doctor NET +
+     * platform commission.
+     */
+    public void snapshotFinancials(java.math.BigDecimal grossAmount,
+                                   java.math.BigDecimal doctorNet,
+                                   java.math.BigDecimal commission,
+                                   java.math.BigDecimal rate,
+                                   CommissionPolicy policy) {
+        this.priceAmount = grossAmount;
+        this.priceCurrency = "IRT";
+        this.doctorNetAmount = doctorNet;
+        this.commissionAmount = commission;
+        this.commissionRate = rate;
+        this.commissionPolicy = policy;
+    }
+
+    /** Whether this appointment has the complete immutable financial snapshot. */
+    public boolean hasFinancialSnapshot() {
+        return priceAmount != null && doctorNetAmount != null && commissionAmount != null
+                && commissionRate != null && commissionPolicy != null;
     }
 
     /** Moves an unpaid reservation to CONFIRMED after a verified payment. */

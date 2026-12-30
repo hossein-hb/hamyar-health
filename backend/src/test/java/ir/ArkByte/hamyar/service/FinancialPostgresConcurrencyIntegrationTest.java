@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
@@ -145,6 +146,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
 
     private static final BigDecimal PRICE = new BigDecimal("500000.00");
     private static final BigDecimal WALLET_SEED = new BigDecimal("1000000.00");
+    private static final BigDecimal COMMISSION_RATE = new BigDecimal("12.00");
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
@@ -359,7 +361,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("concurrent duplicate appointment callbacks capture and allocate once")
     void concurrentDuplicateGatewayCallbacksCaptureOnce() throws Exception {
-        Fixture fixture = fixture(PRICE, BigDecimal.ZERO);
+        Fixture fixture = fixture(PRICE, BigDecimal.ZERO, COMMISSION_RATE);
         var initiated = initiateGatewayAppointment(fixture);
         jdbc.update("update doctors set is_accepting_bookings=false where id=?", fixture.doctor().getId());
         CyclicBarrier verifiedTogether = new CyclicBarrier(2);
@@ -380,7 +382,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("conflicting concurrent successful callback payloads cannot overwrite capture")
     void conflictingConcurrentCallbacksDoNotOverwriteCapturedResult() throws Exception {
-        Fixture fixture = fixture(PRICE, BigDecimal.ZERO);
+        Fixture fixture = fixture(PRICE, BigDecimal.ZERO, COMMISSION_RATE);
         var initiated = initiateGatewayAppointment(fixture);
         CyclicBarrier verifiedTogether = new CyclicBarrier(2);
         when(paymentGateway.verify(any(Payment.class), anyMap())).thenAnswer(invocation -> {
@@ -407,7 +409,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("a late success from a prior attempt cannot capture after a newer attempt wins")
     void successfulCallbacksFromDistinctAttemptsCaptureOnlyOnce() {
-        Fixture fixture = fixture(PRICE, BigDecimal.ZERO);
+        Fixture fixture = fixture(PRICE, BigDecimal.ZERO, COMMISSION_RATE);
         var firstAttempt = initiateGatewayAppointment(fixture);
         paymentService.expirePending(firstAttempt.paymentId());
         var secondAttempt = initiateGatewayAppointment(fixture);
@@ -428,7 +430,9 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 firstAttempt.paymentId()));
         assertEquals("PENDING", scalarString("select status from payments where id=?",
                 secondAttempt.paymentId()));
-        assertMoney(PRICE.toPlainString(), scalarMoney("select captured_amount from payments where id=?",
+        BigDecimal gross = fixture.appointment().getPriceAmount();
+        BigDecimal commission = fixture.appointment().getCommissionAmount();
+        assertMoney(gross.toPlainString(), scalarMoney("select captured_amount from payments where id=?",
                 firstAttempt.paymentId()));
         assertMoney("0.00", scalarMoney("select captured_amount from payments where id=?",
                 secondAttempt.paymentId()));
@@ -436,10 +440,10 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 fixture.appointment().getId()));
         assertEquals(0L, scalar("select count(*) from payment_allocations where payment_id=?",
                 secondAttempt.paymentId()));
-        assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
+        assertMoney(gross.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
                 + "where appointment_id=?", fixture.appointment().getId()));
-        assertMoney("450000.00", doctorBalance(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+        assertMoney(fixture.appointment().getDoctorNetAmount().toPlainString(), doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().add(commission).toPlainString(),
                 platformBalance());
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
                 + "and transaction_type='APPOINTMENT_EARNING'", fixture.appointment().getId()));
@@ -450,7 +454,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("concurrent callbacks for distinct attempts allow only one capture")
     void concurrentDistinctGatewayCallbacksCaptureOnlyOnce() throws Exception {
-        Fixture fixture = fixture(PRICE, BigDecimal.ZERO);
+        Fixture fixture = fixture(PRICE, BigDecimal.ZERO, COMMISSION_RATE);
         var firstAttempt = initiateGatewayAppointment(fixture);
         paymentService.expirePending(firstAttempt.paymentId());
         var secondAttempt = initiateGatewayAppointment(fixture);
@@ -481,12 +485,14 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertEquals(2L, scalar("select count(*) from payment_allocations where payment_id=?", winnerId));
         assertEquals(0L, scalar("select count(*) from payment_allocations where appointment_id=? "
                 + "and payment_id <> ?", fixture.appointment().getId(), winnerId));
-        assertMoney(PRICE.toPlainString(), scalarMoney("select sum(captured_amount) from payments "
+        BigDecimal gross = fixture.appointment().getPriceAmount();
+        BigDecimal commission = fixture.appointment().getCommissionAmount();
+        assertMoney(gross.toPlainString(), scalarMoney("select sum(captured_amount) from payments "
                 + "where appointment_id=?", fixture.appointment().getId()));
-        assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
+        assertMoney(gross.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
                 + "where appointment_id=?", fixture.appointment().getId()));
-        assertMoney("450000.00", doctorBalance(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+        assertMoney(fixture.appointment().getDoctorNetAmount().toPlainString(), doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().add(commission).toPlainString(),
                 platformBalance());
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
                 + "and transaction_type='APPOINTMENT_EARNING'", fixture.appointment().getId()));
@@ -598,7 +604,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("allocation failure after doctor allocation rolls back the complete gateway capture")
     void allocationFailureRollsBackCaptureAndAllFinancialWrites() {
-        Fixture fixture = fixture(PRICE, BigDecimal.ZERO);
+        Fixture fixture = fixture(PRICE, BigDecimal.ZERO, COMMISSION_RATE);
         var initiated = initiateGatewayAppointment(fixture);
         when(paymentGateway.verify(any(Payment.class), anyMap()))
                 .thenReturn(new PaymentVerifyResult(true, true, "ROLLBACK-CAPTURE", "verified"));
@@ -860,8 +866,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 fixture.appointment().getId()));
         assertEquals(1L, scalar("select count(*) from wallet_transactions where wallet_id=? and reference_type='APPOINTMENT_PAYMENT' and type='DEBIT'",
                 fixture.wallet().getId()));
-        assertMoney("450000.00", doctorBalance(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+        assertMoney("500000.00", doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().toPlainString(),
                 platformBalance());
     }
 
@@ -919,21 +925,22 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("PostgreSQL debt recovery reversal restores only the linked source allocation")
     void debtRecoveryAndFullRefundReconcileAgainstLedgers() {
-        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Fixture fixture = fixture(PRICE, WALLET_SEED, COMMISSION_RATE);
         setOpeningDebt(fixture, new BigDecimal("100000.00"));
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
 
         Long paymentId = paymentId(fixture);
         Long doctorAllocationId = allocationId(paymentId, "DOCTOR_EARNING");
-        assertMoney("350000.00", doctorBalance(fixture));
+        assertMoney("400000.00", doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("150000.00")).toPlainString(),
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("100000.00"))
+                        .add(fixture.appointment().getCommissionAmount()).toPlainString(),
                 platformBalance());
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? and transaction_type='DEBT_REPAID' and source_allocation_id=?",
                 paymentId, doctorAllocationId));
         assertMoney("100000.00", scalarMoney("select amount from doctor_financial_transactions where payment_id=? and transaction_type='DEBT_REPAID' and source_allocation_id=?",
                 paymentId, doctorAllocationId));
-        assertMoney("350000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+        assertMoney("400000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", doctorAllocationId));
         assertMoney("0.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
                 + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", doctorAllocationId));
@@ -946,10 +953,10 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertMoney("0.00", doctorBalance(fixture));
         assertMoney("100000.00", doctorDebt(fixture));
         assertMoney(fixture.platformOpeningBalance().toPlainString(), platformBalance());
-        assertMoney("450000.00", allocationAmount(paymentId, "DOCTOR_EARNING"));
-        assertMoney("50000.00", allocationAmount(paymentId, "HAMYAR_COMMISSION"));
-        assertMoney("500000.00", scalarMoney("select amount_refunded from payments where id=?", paymentId));
-        assertMoney("500000.00", scalarMoney("select sum(amount) from refund_transactions where payment_id=? and status='SUCCEEDED'", paymentId));
+        assertMoney("500000.00", allocationAmount(paymentId, "DOCTOR_EARNING"));
+        assertMoney("60000.00", allocationAmount(paymentId, "HAMYAR_COMMISSION"));
+        assertMoney("560000.00", scalarMoney("select amount_refunded from payments where id=?", paymentId));
+        assertMoney("560000.00", scalarMoney("select sum(amount) from refund_transactions where payment_id=? and status='SUCCEEDED'", paymentId));
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? and transaction_type='EARNING_REVERSAL'",
                 paymentId));
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? and transaction_type='DEBT_CREATED' and reference_type='REFUND'",
@@ -967,14 +974,14 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @DisplayName("appointment earning smaller than debt is applied entirely to debt")
     void earningSmallerThanDebtLeavesNoAvailableBalanceAndOnlyOneRecovery() {
         Fixture fixture = fixture(PRICE, WALLET_SEED);
-        setOpeningDebt(fixture, new BigDecimal("500000.00"));
+        setOpeningDebt(fixture, new BigDecimal("550000.00"));
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
 
         Long paymentId = paymentId(fixture);
         Long allocationId = allocationId(paymentId, "DOCTOR_EARNING");
         assertMoney("0.00", doctorBalance(fixture));
         assertMoney("50000.00", doctorDebt(fixture));
-        assertMoney("450000.00", scalarMoney("select amount from doctor_financial_transactions "
+        assertMoney("500000.00", scalarMoney("select amount from doctor_financial_transactions "
                 + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
         assertMoney("0.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
@@ -994,14 +1001,14 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @DisplayName("appointment earning exactly equal to debt clears debt without available credit")
     void earningExactlyEqualToDebtClearsItWithoutIncreasingAvailableBalance() {
         Fixture fixture = fixture(PRICE, WALLET_SEED);
-        setOpeningDebt(fixture, new BigDecimal("450000.00"));
+        setOpeningDebt(fixture, new BigDecimal("500000.00"));
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
 
         Long paymentId = paymentId(fixture);
         Long allocationId = allocationId(paymentId, "DOCTOR_EARNING");
         assertMoney("0.00", doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
-        assertMoney("450000.00", scalarMoney("select amount from doctor_financial_transactions "
+        assertMoney("500000.00", scalarMoney("select amount from doctor_financial_transactions "
                 + "where source_allocation_id=? and transaction_type='DEBT_REPAID'", allocationId));
         assertMoney("0.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where payment_id=? and transaction_type='APPOINTMENT_EARNING'", paymentId));
@@ -1030,7 +1037,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertNotEquals(race.firstTransactionId(), race.secondTransactionId());
         assertFalse(race.first().succeeded(), "rejected pre-income withdrawal transaction must roll back");
         assertTrue(race.second().succeeded(), race.second().toString());
-        assertMoney("350000.00", doctorBalance(fixture));
+        assertMoney("400000.00", doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
         assertEquals(0L, scalar("select count(*) from doctor_withdrawals where doctor_id=?",
                 fixture.doctor().getId()));
@@ -1038,7 +1045,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 + "and transaction_type='DEBT_REPAID'", fixture.appointment().getId()));
         assertMoney("100000.00", scalarMoney("select amount from doctor_financial_transactions "
                 + "where appointment_id=? and transaction_type='DEBT_REPAID'", fixture.appointment().getId()));
-        assertMoney("350000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+        assertMoney("400000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where appointment_id=? and transaction_type='APPOINTMENT_EARNING'", fixture.appointment().getId()));
     }
 
@@ -1059,13 +1066,13 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertNotEquals(race.firstTransactionId(), race.secondTransactionId());
         assertTrue(race.first().succeeded(), race.first().toString());
         assertTrue(race.second().succeeded(), race.second().toString());
-        assertMoney("250000.00", doctorBalance(fixture));
+        assertMoney("300000.00", doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
         assertEquals(1L, scalar("select count(*) from doctor_withdrawals where doctor_id=?",
                 fixture.doctor().getId()));
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
                 + "and transaction_type='DEBT_REPAID'", fixture.appointment().getId()));
-        assertMoney("250000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+        assertMoney("300000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where transaction_type='WITHDRAWAL' and account_id=(select id from doctor_financial_accounts "
                 + "where doctor_id=?)", fixture.doctor().getId()));
     }
@@ -1073,7 +1080,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("withdrawal before refund reversal is followed by exact debt restoration")
     void withdrawalBeforeRefundReversalSerializesAndRestoresDebt() throws Exception {
-        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Fixture fixture = fixture(PRICE, WALLET_SEED, COMMISSION_RATE);
         setOpeningDebt(fixture, new BigDecimal("100000.00"));
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
 
@@ -1090,7 +1097,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertMoney("0.00", doctorBalance(fixture));
         assertMoney("200000.00", doctorDebt(fixture));
         assertMoney(fixture.platformOpeningBalance().toPlainString(), platformBalance());
-        assertMoney("250000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+        assertMoney("300000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where transaction_type='WITHDRAWAL' and account_id=(select id from doctor_financial_accounts "
                 + "where doctor_id=?)", fixture.doctor().getId()));
         assertMoney("200000.00", scalarMoney("select outstanding_debt_after from doctor_financial_transactions "
@@ -1107,7 +1114,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("refund reversal before withdrawal reserves restored debt")
     void refundReversalBeforeWithdrawalRejectsDebtReservedFunds() throws Exception {
-        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Fixture fixture = fixture(PRICE, WALLET_SEED, COMMISSION_RATE);
         setOpeningDebt(fixture, new BigDecimal("100000.00"));
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
 
@@ -1136,7 +1143,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("reversal after a valid withdrawal debits remaining proceeds and restores debt once")
     void reversalAfterPartialSpendingCreatesOnlyTheUncoveredDebt() {
-        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Fixture fixture = fixture(PRICE, WALLET_SEED, COMMISSION_RATE);
         setOpeningDebt(fixture, new BigDecimal("100000.00"));
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), fixture.appointment().getId());
         doctorWithdrawalService.create(fixture.doctor().getUser().getId(), "partial-spend-before-refund",
@@ -1152,7 +1159,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
 
         assertMoney("0.00", doctorBalance(fixture));
         assertMoney("200000.00", doctorDebt(fixture));
-        assertMoney("250000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
+        assertMoney("300000.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
                 + "where transaction_type='WITHDRAWAL' and account_id=(select id from doctor_financial_accounts "
                 + "where doctor_id=?)", fixture.doctor().getId()));
         assertMoney("0.00", scalarMoney("select available_balance_after from doctor_financial_transactions "
@@ -1192,7 +1199,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
             jdbc.execute("DROP FUNCTION IF EXISTS test_reject_earning_reversal()");
         }
 
-        assertMoney("350000.00", doctorBalance(fixture));
+        assertMoney("400000.00", doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
         assertMoney("500000.00", walletBalance(fixture));
         assertMoney("0.00", scalarMoney("select amount_refunded from payments where id=?", paymentId));
@@ -1204,7 +1211,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 + "and transaction_type='EARNING_REVERSAL'", paymentId));
         assertEquals(0L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
                 + "and transaction_type='COMMISSION_REVERSAL'", paymentId));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("150000.00")).toPlainString(),
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("100000.00")).toPlainString(),
                 platformBalance());
     }
 
@@ -1335,12 +1342,13 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertTrue(debtRecoveredDuringRace.compareTo(BigDecimal.ZERO) == 0
                         || debtRecoveredDuringRace.compareTo(new BigDecimal("50000.00")) == 0,
                 "the serialized order may either precede or follow cancellation-created debt");
-        assertMoney(new BigDecimal("400000.00").toPlainString(), doctorBalance(fixture));
+        assertMoney(new BigDecimal("450000.00").toPlainString(), doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("100000.00"))
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00"))
                         .add(debtRecoveredDuringRace).toPlainString(), platformBalance());
-        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where appointment_id=? "
-                        + "and transaction_type='COMMISSION_REVERSAL'", fixture.appointment().getId()));
+        assertEquals(0L, scalar("select count(*) from platform_financial_transactions where appointment_id=? "
+                        + "and transaction_type='COMMISSION_REVERSAL'", fixture.appointment().getId()),
+                "zero-commission fixture collects no commission, so no commission reversal row is posted");
         assertEquals(0L, scalar("select count(*) from refund_transactions where payment_id=? "
                         + "and execution_mode <> 'WALLET'", cancelledPaymentId));
         verify(paymentGateway, never()).refund(any(), any(), anyString());
@@ -1428,9 +1436,10 @@ class FinancialPostgresConcurrencyIntegrationTest {
                         + "and transaction_type='EARNING_REVERSAL'", cancellationFixture.appointment().getId()));
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
                         + "and transaction_type='CANCELLATION_PENALTY'", cancellationFixture.appointment().getId()));
-        assertMoney("400000.00", doctorBalance(cancellationFixture));
+        assertMoney("450000.00", doctorBalance(cancellationFixture));
         assertMoney("0.00", doctorDebt(cancellationFixture));
-        assertMoney(cancellationFixture.platformOpeningBalance().add(new BigDecimal("100000.00")).toPlainString(),
+        // Under the zero-commission fixture the platform receives only the doctor cancellation penalty.
+        assertMoney(cancellationFixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
                 platformBalance());
         verify(paymentGateway, never()).refund(any(), any(), anyString());
     }
@@ -1456,8 +1465,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
         assertMoney("500000.00", walletBalance(fixture));
         assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
                 + "where appointment_id=?", fixture.appointment().getId()));
-        assertMoney("450000.00", doctorBalance(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+        assertMoney("500000.00", doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().toPlainString(),
                 platformBalance());
         assertEquals(1L, scalar("select count(*) from reminders where appointment_id=?",
                 fixture.appointment().getId()));
@@ -1491,7 +1500,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 slot.getStartAt(), slot.getEndAt(), ConsultationType.VIRTUAL);
         appointment.setStatus(AppointmentStatus.PENDING_PAYMENT);
         appointment.setPaymentExpiresAt(Instant.now().plusSeconds(900));
-        appointment.snapshotPrice(PRICE);
+        snapshotAppointment(appointment, PRICE, commissionPolicies
+                .findFirstByActiveTrueOrderByVersionDesc().orElseThrow());
         appointment = appointments.saveAndFlush(appointment);
 
         paymentService.payAppointmentFromWallet(fixture.patient().getId(), appointment.getId());
@@ -1519,7 +1529,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Test
     @DisplayName("full flow: booking, wallet payment, cancellation policy and wallet refund with ledgers")
     void fullBookingWalletPaymentAndCancellationRefundFlow() {
-        Fixture fixture = fixture(PRICE, WALLET_SEED);
+        Fixture fixture = fixture(PRICE, WALLET_SEED, COMMISSION_RATE);
         ensureCancellationPolicy(fixture.admin());
         jdbc.update("update doctors set fee_in_person=? where id=?", PRICE, fixture.doctor().getId());
         Instant start = Instant.now().plusSeconds(3L * 24 * 60 * 60);
@@ -1531,14 +1541,14 @@ class FinancialPostgresConcurrencyIntegrationTest {
         var booked = appointmentService.book(fixture.patient().getId(), new BookAppointmentRequest(
                 fixture.doctor().getId(), slot.getId(), ConsultationType.IN_PERSON, null, null));
         assertEquals(AppointmentStatus.PENDING_PAYMENT, booked.status());
-        assertMoney(PRICE.toPlainString(), booked.priceAmount());
+        assertMoney("560000.00", booked.priceAmount());
 
         var paid = paymentService.payAppointmentFromWallet(fixture.patient().getId(), booked.id());
         assertEquals(AppointmentStatus.CONFIRMED, paid.appointmentStatus());
         assertEquals("CONFIRMED", scalarString("select status from appointments where id=?", booked.id()));
         Long pid = scalar("select id from payments where appointment_id=?", booked.id());
-        assertMoney("450000.00", doctorBalance(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+        assertMoney("500000.00", doctorBalance(fixture));
+        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("60000.00")).toPlainString(),
                 platformBalance());
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where appointment_id=? "
                 + "and transaction_type='APPOINTMENT_EARNING'", booked.id()));
@@ -1548,8 +1558,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
         var cancelled = appointmentService.cancel(fixture.patient().getId(), booked.id(),
                 new CancelAppointmentRequest("PG cancellation after wallet payment"));
         assertEquals(AppointmentStatus.CANCELLED, cancelled.status());
-        assertMoney("950000.00", walletBalance(fixture));
-        assertMoney("450000.00", scalarMoney("select amount from refund_transactions "
+        assertMoney("944000.00", walletBalance(fixture));
+        assertMoney("504000.00", scalarMoney("select amount from refund_transactions "
                 + "where payment_id=? and status='SUCCEEDED'", pid));
         assertEquals(1L, scalar("select count(*) from wallet_transactions where wallet_id=? "
                 + "and reference_type='APPOINTMENT_REFUND' and type='CREDIT'", fixture.wallet().getId()));
@@ -1805,7 +1815,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
         slot = slots.saveAndFlush(slot);
         Appointment appointment = new Appointment(patient, doctor, slot,
                 slot.getStartAt(), slot.getEndAt(), ConsultationType.IN_PERSON);
-        appointment.snapshotPrice(PRICE);
+        snapshotAppointment(appointment, PRICE, commissionPolicies
+                .findFirstByActiveTrueOrderByVersionDesc().orElseThrow());
         return appointments.saveAndFlush(appointment);
     }
 
@@ -1887,8 +1898,11 @@ class FinancialPostgresConcurrencyIntegrationTest {
 
     private void assertAppointmentPaymentCapturedOnce(Fixture fixture, Long paymentId,
                                                        Set<String> expectedReferences) {
+        BigDecimal gross = fixture.appointment().getPriceAmount();
+        BigDecimal doctorNet = fixture.appointment().getDoctorNetAmount();
+        BigDecimal commission = fixture.appointment().getCommissionAmount();
         assertEquals("APPROVED", scalarString("select status from payments where id=?", paymentId));
-        assertMoney(PRICE.toPlainString(), scalarMoney("select captured_amount from payments where id=?", paymentId));
+        assertMoney(gross.toPlainString(), scalarMoney("select captured_amount from payments where id=?", paymentId));
         assertTrue(expectedReferences.contains(scalarString("select gateway_reference from payments where id=?",
                 paymentId)));
         assertEquals("PENDING", scalarString("select status from appointments where id=?",
@@ -1897,15 +1911,16 @@ class FinancialPostgresConcurrencyIntegrationTest {
                 + "and allocation_type='DOCTOR_EARNING'", paymentId));
         assertEquals(1L, scalar("select count(*) from payment_allocations where payment_id=? "
                 + "and allocation_type='HAMYAR_COMMISSION'", paymentId));
-        assertMoney(PRICE.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
+        assertMoney(gross.toPlainString(), scalarMoney("select sum(amount) from payment_allocations "
                 + "where payment_id=?", paymentId));
-        assertMoney("450000.00", doctorBalance(fixture));
+        assertMoney(doctorNet.toPlainString(), doctorBalance(fixture));
         assertMoney("0.00", doctorDebt(fixture));
-        assertMoney(fixture.platformOpeningBalance().add(new BigDecimal("50000.00")).toPlainString(),
+        assertMoney(fixture.platformOpeningBalance().add(commission).toPlainString(),
                 platformBalance());
         assertEquals(1L, scalar("select count(*) from doctor_financial_transactions where payment_id=? "
                 + "and transaction_type='APPOINTMENT_EARNING'", paymentId));
-        assertEquals(1L, scalar("select count(*) from platform_financial_transactions where payment_id=? "
+        long expectedCommissionRows = commission.signum() > 0 ? 1L : 0L;
+        assertEquals(expectedCommissionRows, scalar("select count(*) from platform_financial_transactions where payment_id=? "
                 + "and transaction_type='APPOINTMENT_COMMISSION'", paymentId));
         assertMoney("0.00", walletBalance(fixture));
         assertEquals(0L, scalar("select count(*) from wallet_transactions where reference_type='APPOINTMENT_PAYMENT' "
@@ -2019,6 +2034,10 @@ class FinancialPostgresConcurrencyIntegrationTest {
     }
 
     private Fixture fixture(BigDecimal price, BigDecimal initialWallet) {
+        return fixture(price, initialWallet, BigDecimal.ZERO);
+    }
+
+    private Fixture fixture(BigDecimal price, BigDecimal initialWallet, BigDecimal commissionRate) {
         BigDecimal platformOpeningBalance = platformBalance();
         User admin = saveUser(RoleName.ADMIN, "admin");
         User patient = saveUser(RoleName.PATIENT, "patient");
@@ -2041,18 +2060,30 @@ class FinancialPostgresConcurrencyIntegrationTest {
         slot = slots.saveAndFlush(slot);
         Appointment appointment = new Appointment(patient, doctor, slot, slot.getStartAt(), slot.getEndAt(),
                 ConsultationType.IN_PERSON);
-        appointment.snapshotPrice(price);
+        CommissionPolicy policy = ensureCommissionPolicy(admin, commissionRate);
+        snapshotAppointment(appointment, price, policy);
         appointment = appointments.saveAndFlush(appointment);
-        ensureCommissionPolicy(admin);
         return new Fixture(admin, patient, doctor, doctorAccount, wallet, appointment,
                 platformOpeningBalance);
     }
 
-    private void ensureCommissionPolicy(User admin) {
-        if (commissionPolicies.findFirstByActiveTrueOrderByVersionDesc().isEmpty()) {
-            long version = commissionPolicies.findLatestVersion() + 1;
-            commissionPolicies.saveAndFlush(new CommissionPolicy(version, new BigDecimal("10.00"), admin));
+    private CommissionPolicy ensureCommissionPolicy(User admin, BigDecimal commissionRate) {
+        var active = commissionPolicies.findFirstByActiveTrueOrderByVersionDesc();
+        if (active.isPresent() && active.get().getRate().compareTo(commissionRate) == 0) {
+            return active.get();
         }
+        active.ifPresent(policy -> {
+            policy.deactivate();
+            commissionPolicies.saveAndFlush(policy);
+        });
+        long version = commissionPolicies.findLatestVersion() + 1;
+        return commissionPolicies.saveAndFlush(new CommissionPolicy(version, commissionRate, admin));
+    }
+
+    private void snapshotAppointment(Appointment appointment, BigDecimal net, CommissionPolicy policy) {
+        BigDecimal commission = net.multiply(policy.getRate())
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        appointment.snapshotFinancials(net.add(commission), net, commission, policy.getRate(), policy);
     }
 
     private void ensureCancellationPolicy(User admin) {

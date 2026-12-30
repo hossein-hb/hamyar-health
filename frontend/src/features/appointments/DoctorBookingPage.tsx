@@ -655,6 +655,9 @@ export default function DoctorBookingPage({
                     <Typography variant="body2" data-testid="preview-price" sx={{ fontWeight: 700 }}>
                       مبلغ قابل پرداخت: {formatToman(preview.priceAmount)}
                     </Typography>
+                    <Typography variant="caption" color="text.secondary" data-testid="preview-price-note">
+                      مبلغ قابل پرداخت شامل تعرفه خالص پزشک و کارمزد پلتفرم است.
+                    </Typography>
                     <Typography variant="caption" color="text.secondary">
                       واحد پول: {currencyLabel(preview.priceCurrency)}
                     </Typography>

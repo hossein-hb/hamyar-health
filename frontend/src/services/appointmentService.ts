@@ -110,6 +110,9 @@ export interface AppointmentPaymentSummary {
   amount: number | string;
   currency: string;
   paidAt?: string | null;
+  doctorAllocationAmount?: number | string | null;
+  hamyarCommissionAmount?: number | string | null;
+  commissionRate?: number | string | null;
 }
 
 export interface AppointmentSummary {

@@ -289,7 +289,34 @@ class SelfHostedBookingSettlementPostgresIntegrationTest {
         jdbc.update("update doctors set verification_status = 'VERIFIED', verified_at = now(), "
                         + "fee_in_person = ?, fee_virtual = ?, is_accepting_bookings = true where id = ?",
                 VIRTUAL_FEE, VIRTUAL_FEE, doctorId);
+        ensureZeroCommissionPolicy();
         return doctorId;
+    }
+
+    private void ensureZeroCommissionPolicy() {
+        var admins = jdbc.queryForList(
+                "select id from users where role_id = (select id from roles where name = 'ADMIN') limit 1",
+                Long.class);
+        long adminId = admins.isEmpty() ? createAdmin() : admins.get(0);
+        long activeZero = jdbc.queryForObject(
+                "select count(*) from commission_policies where active = true and rate = 0.00", Long.class);
+        if (activeZero > 0L) {
+            return;
+        }
+        jdbc.update("update commission_policies set active = false where active = true");
+        long version = jdbc.queryForObject(
+                "select coalesce(max(version), 0) + 1 from commission_policies", Long.class);
+        jdbc.update("insert into commission_policies(version, rate, active, created_by) "
+                + "values (?, 0.00, true, ?)", version, adminId);
+    }
+
+    private long createAdmin() {
+        String suffix = suffix();
+        return jdbc.queryForObject(
+                "insert into users(email, password_hash, full_name, national_id, role_id) "
+                        + "values (?, 'test-hash', 'Room Admin', ?, "
+                        + "(select id from roles where name = 'ADMIN')) returning id",
+                Long.class, "room-admin-" + suffix + "@example.test", nationalId(suffix));
     }
 
     private long createSlot(long doctorId, String sessionType, String address, String meetingUrl) {

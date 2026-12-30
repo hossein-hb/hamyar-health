@@ -90,7 +90,7 @@ class AppointmentMapperTest {
         assertEquals(0, new BigDecimal("400000.00").compareTo(summary.amount()));
         assertEquals("IRT", summary.currency());
         assertEquals(TestFixtures.NOW, summary.paidAt());
-        assertEquals(4, AppointmentPaymentSummaryResponse.class.getRecordComponents().length);
+        assertEquals(7, AppointmentPaymentSummaryResponse.class.getRecordComponents().length);
         TestFixtures.assertNoForbiddenComponents(summary);
     }
 

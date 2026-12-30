@@ -157,7 +157,9 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 "IRT",
                 null,
                 new AppointmentPaymentSummaryResponse(PaymentStatus.APPROVED,
-                        new BigDecimal("400000.00"), "IRT", paidAt));
+                        new BigDecimal("400000.00"), "IRT", paidAt,
+                        new BigDecimal("380000.00"), new BigDecimal("20000.00"),
+                        new BigDecimal("5.26")));
         when(appointmentService.get(eq(USER_ID), eq(501L))).thenReturn(response);
 
         mockMvc.perform(get("/appointments/501").with(as(RoleName.PATIENT)))
@@ -167,6 +169,9 @@ class AppointmentControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.updatedAt").value("2026-11-10T12:20:00Z"))
                 .andExpect(jsonPath("$.payment.status").value("APPROVED"))
                 .andExpect(jsonPath("$.payment.amount").value(400000.00))
+                .andExpect(jsonPath("$.payment.doctorAllocationAmount").value(380000.00))
+                .andExpect(jsonPath("$.payment.hamyarCommissionAmount").value(20000.00))
+                .andExpect(jsonPath("$.payment.commissionRate").value(5.26))
                 .andExpect(jsonPath("$.payment.currency").value("IRT"))
                 .andExpect(jsonPath("$.payment.paidAt").value("2026-11-12T08:05:00Z"))
                 .andExpect(jsonPath("$.payment.gateway").doesNotExist())

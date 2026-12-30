@@ -87,6 +87,12 @@ class AppointmentDetailPostgresIntegrationTest {
         DoctorFixture doctor = createDoctor("Detail Doctor");
         DoctorFixture otherDoctor = createDoctor("Other Doctor");
         long slot = createSlot(doctor.doctorId(), NOW.plusSeconds(2 * 86_400L));
+        jdbc.update("update commission_policies set active = false where active = true");
+        jdbc.queryForObject(
+                "insert into commission_policies(version, rate, active, created_by) "
+                        + "values ((select coalesce(max(version), 0) + 1 from commission_policies), "
+                        + "0.00, true, ?) returning id",
+                Long.class, admin);
 
         BookAppointmentResponse booked = appointmentService.book(patient,
                 new BookAppointmentRequest(doctor.doctorId(), slot, ConsultationType.VIRTUAL,
@@ -121,25 +127,25 @@ class AppointmentDetailPostgresIntegrationTest {
         long patient = createUser("PATIENT", "Paying Patient");
         DoctorFixture doctor = createDoctor("Paying Doctor");
         long slot = createSlot(doctor.doctorId(), NOW.plusSeconds(3 * 86_400L));
+        jdbc.update("update commission_policies set active = false where active = true");
+        long policyId = jdbc.queryForObject(
+                "insert into commission_policies(version, rate, active, created_by) "
+                        + "values ((select coalesce(max(version), 0) + 1 from commission_policies), "
+                        + "0.00, true, ?) returning id",
+                Long.class, patient);
 
         BookAppointmentResponse booked = appointmentService.book(patient,
                 new BookAppointmentRequest(doctor.doctorId(), slot, ConsultationType.VIRTUAL,
                         null, null, null));
         jdbc.update("update appointments set status = 'CONFIRMED', payment_expires_at = null where id = ?",
                 booked.id());
-
-        long policyId = jdbc.queryForObject(
-                "insert into commission_policies(version, rate, active, created_by) "
-                        + "values ((select coalesce(max(version), 0) + 1 from commission_policies), "
-                        + "10.00, false, ?) returning id",
-                Long.class, patient);
         Instant paidAt = NOW.plusSeconds(60);
         jdbc.update("insert into payments(user_id, amount, currency, status, gateway, gateway_reference, "
                         + "description, created_at, updated_at, paid_at, purpose, appointment_id, doctor_id, "
                         + "commission_policy_id, commission_rate, doctor_allocation_amount, "
                         + "hamyar_commission_amount, funding_source, captured_amount) "
                         + "values (?, ?, 'IRT', 'APPROVED', 'MOCK', ?, 'appointment payment', now(), now(), "
-                        + "?, 'APPOINTMENT', ?, ?, ?, 10.00, 360000.00, 40000.00, 'GATEWAY', ?)",
+                        + "?,'APPOINTMENT', ?, ?, ?, 0.00, 400000.00, 0.00, 'GATEWAY', ?)",
                 patient, VIRTUAL_FEE, "gateway-" + UUID.randomUUID(), Timestamp.from(paidAt),
                 booked.id(), doctor.doctorId(), policyId, VIRTUAL_FEE);
         jdbc.update("insert into payments(user_id, amount, currency, status, gateway, description, "
@@ -154,7 +160,16 @@ class AppointmentDetailPostgresIntegrationTest {
         assertEquals(0, VIRTUAL_FEE.compareTo(patientView.payment().amount()));
         assertEquals("IRT", patientView.payment().currency());
         assertEquals(paidAt, patientView.payment().paidAt());
-        assertEquals(4, patientView.payment().getClass().getRecordComponents().length);
+        BigDecimal doctorNet = patientView.payment().doctorAllocationAmount();
+        BigDecimal commission = patientView.payment().hamyarCommissionAmount();
+        BigDecimal commissionRate = patientView.payment().commissionRate();
+        assertNotNull(doctorNet);
+        assertNotNull(commission);
+        assertNotNull(commissionRate);
+        assertEquals(0, VIRTUAL_FEE.compareTo(doctorNet));
+        assertEquals(0, BigDecimal.ZERO.compareTo(commission));
+        assertEquals(0, BigDecimal.ZERO.compareTo(commissionRate));
+        assertEquals(0, doctorNet.add(commission).compareTo(patientView.payment().amount()));
 
         AppointmentResponse doctorView = appointmentService.get(doctor.userId(), booked.id());
         assertNotNull(doctorView.payment());

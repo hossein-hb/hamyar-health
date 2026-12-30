@@ -10,8 +10,10 @@ import ir.ArkByte.hamyar.payment.api.dto.PaymentInitiateRequest;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentInitiateResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentRejectRequest;
 import ir.ArkByte.hamyar.payment.api.dto.PaymentResponse;
+import ir.ArkByte.hamyar.payment.api.dto.PatientFinancialTransactionResponse;
 import ir.ArkByte.hamyar.payment.api.dto.PatientRefundResponse;
 
+import ir.ArkByte.hamyar.payment.service.PatientTransactionHistoryService;
 import ir.ArkByte.hamyar.payment.service.PaymentService;
 import ir.ArkByte.hamyar.payment.service.RefundQueryService;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -45,10 +47,13 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final RefundQueryService refundQueryService;
+    private final PatientTransactionHistoryService transactionHistoryService;
 
-    public PaymentController(PaymentService paymentService, RefundQueryService refundQueryService) {
+    public PaymentController(PaymentService paymentService, RefundQueryService refundQueryService,
+                             PatientTransactionHistoryService transactionHistoryService) {
         this.paymentService = paymentService;
         this.refundQueryService = refundQueryService;
+        this.transactionHistoryService = transactionHistoryService;
     }
 
     @Operation(operationId = "initiatePayment", tags = {"Payments & Mock Gateway"}, summary = "Initiate a wallet top-up payment",
@@ -176,6 +181,22 @@ public class PaymentController {
                                   @PathVariable @Positive Long id,
                                   @Valid @RequestBody PaymentRejectRequest request) {
         return paymentService.rejectManually(id, principal.id(), request.reason());
+    }
+
+    @Operation(operationId = "listPatientFinancialTransactions", tags = {"Payments & Mock Gateway"}, summary = "List patient appointment payments and cancellation refunds",
+            description = "PATIENT only. Returns the authenticated patient's appointment payments and appointment cancellation refunds, newest first, derived from existing payment, cancellation and refund records. Each refund shows its actual amount, destination (WALLET or GATEWAY), status (PENDING, PROCESSING, SUCCEEDED, FAILED, EXHAUSTED) and separate cancellation penalty. A refund request is not shown as completed until its status is SUCCEEDED. No duplicate financial records are created.")
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "A page of the patient's appointment payment and refund history."))
+    @io.swagger.v3.oas.annotations.security.SecurityRequirements({
+            @SecurityRequirement(name = "bearerAuth"),
+            @SecurityRequirement(name = "cookieAuth")
+    })
+    @GetMapping("/me/transactions")
+    @PreAuthorize("hasRole('PATIENT')")
+    public PageResponse<PatientFinancialTransactionResponse> myTransactions(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return transactionHistoryService.history(principal.id(), pageable);
     }
 
     @Operation(operationId = "listCurrentUserPayments", tags = {"Payments & Mock Gateway"}, summary = "List current user's payments",

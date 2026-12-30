@@ -99,7 +99,8 @@ public class AppointmentMapper {
             return null;
         }
         return new AppointmentPaymentSummaryResponse(payment.getStatus(), payment.getAmount(),
-                payment.getCurrency(), payment.getPaidAt());
+                payment.getCurrency(), payment.getPaidAt(), payment.getDoctorAllocationAmount(),
+                payment.getHamyarCommissionAmount(), payment.getCommissionRate());
     }
 
     /** Compact appointment projection for lists and the daily schedule. */

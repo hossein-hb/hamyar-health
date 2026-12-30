@@ -21,6 +21,10 @@ import {
   type WalletResponse,
   type WalletTransactionItem
 } from '../../services/walletService';
+import {
+  paymentService,
+  type PatientFinancialTransaction
+} from '../../services/paymentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import {
@@ -28,7 +32,7 @@ import {
   formatToman,
   walletTransactionTypeLabel
 } from '../tickets/ticketLabels';
-import { currencyLabel } from '../appointments/appointmentLabels';
+import { currencyLabel, paymentStatusLabel } from '../appointments/appointmentLabels';
 
 interface WalletPageProps {
   returnAppointmentId?: number;
@@ -61,6 +65,7 @@ function validateTopUpAmount(rawValue: string): { amount?: number; error?: strin
 export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPageProps) {
   const [wallet, setWallet] = useState<WalletResponse | null>(null);
   const [transactions, setTransactions] = useState<WalletTransactionItem[]>([]);
+  const [financialHistory, setFinancialHistory] = useState<PatientFinancialTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [amountInput, setAmountInput] = useState('');
@@ -83,13 +88,15 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
       setError('');
     }
     try {
-      const [walletData, transactionPage] = await Promise.all([
+      const [walletData, transactionPage, historyPage] = await Promise.all([
         walletService.getWallet(),
-        walletService.listTransactions({ page: 0, size: 20 })
+        walletService.listTransactions({ page: 0, size: 20 }),
+        paymentService.listPatientTransactions({ page: 0, size: 20 }).catch(() => null)
       ]);
       if (!mountedRef.current) return false;
       setWallet(walletData);
       setTransactions(transactionPage?.content || []);
+      setFinancialHistory(historyPage?.content || []);
       return true;
     } catch (err: unknown) {
       if (!mountedRef.current) return false;
@@ -268,7 +275,90 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2 }}>
                 <ReceiptIcon color="primary" />
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                  تراکنش‌های اخیر
+                  تراکنش‌های نوبت و بازپرداخت
+                </Typography>
+              </Stack>
+              {financialHistory.length === 0 ? (
+                <EmptyState title="تراکنش نوبت یا بازپرداختی ثبت نشده است" />
+              ) : (
+                <Stack divider={<Divider flexItem />} spacing={1.5}>
+                  {financialHistory.map((entry) => {
+                    const isRefund = entry.entryType === 'APPOINTMENT_REFUND';
+                    const refundSucceeded = entry.status === 'SUCCEEDED';
+                    const refundPending =
+                      entry.status === 'PENDING' || entry.status === 'PROCESSING';
+                    return (
+                      <Box
+                        key={`${entry.entryType}-${entry.id}`}
+                        data-testid={`financial-entry-${entry.entryType}-${entry.id}`}
+                        sx={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 2,
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <Box>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                            {isRefund ? 'بازپرداخت لغو نوبت' : 'پرداخت نوبت'} —{' '}
+                            {formatToman(entry.amount)}
+                            {isRefund && refundPending ? ' (در انتظار تکمیل)' : ''}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {isRefund
+                              ? refundSucceeded
+                                ? 'وضعیت بازپرداخت: تکمیل‌شده'
+                                : entry.status === 'FAILED' || entry.status === 'EXHAUSTED'
+                                ? 'وضعیت بازپرداخت: ناموفق'
+                                : 'وضعیت بازپرداخت: در انتظار پردازش'
+                              : `وضعیت پرداخت: ${paymentStatusLabel(entry.status)}`}
+                            {isRefund && entry.refundDestination
+                              ? ` — مقصد بازپرداخت: ${
+                                  entry.refundDestination === 'WALLET'
+                                    ? 'کیف پول'
+                                    : 'درگاه بانکی'
+                                }`
+                              : ''}
+                          </Typography>
+                          {isRefund && entry.cancellationPenaltyAmount !== null &&
+                            entry.cancellationPenaltyAmount !== undefined && (
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                جریمه لغو (نگه‌داشته‌شده): {formatToman(entry.cancellationPenaltyAmount)}
+                                {' — '}
+                                مبلغ بازپرداخت: {formatToman(entry.amount)}
+                              </Typography>
+                            )}
+                          {!isRefund && entry.doctorAllocationAmount !== null &&
+                            entry.doctorAllocationAmount !== undefined && (
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                سهم خالص پزشک: {formatToman(entry.doctorAllocationAmount)} — کارمزد پلتفرم:{' '}
+                                {formatToman(entry.hamyarCommissionAmount)}
+                              </Typography>
+                            )}
+                          {entry.statusMessage && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {entry.statusMessage}
+                            </Typography>
+                          )}
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {formatDateTime(entry.createdAt)}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2 }}>
+                <ReceiptIcon color="primary" />
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                  تراکنش‌های اخیر کیف پول
                 </Typography>
               </Stack>
               {transactions.length === 0 ? (

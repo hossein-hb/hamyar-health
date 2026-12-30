@@ -92,6 +92,7 @@ class AppointmentPendingPaymentPostgresIntegrationTest {
         long secondPatient = createPatient();
         long doctor = createDoctor();
         long slot = createSlot(doctor, NOW.plusSeconds(2 * 86_400L));
+        ensureZeroCommissionPolicy();
 
         String holdConstraint = jdbc.queryForObject(
                 "select pg_get_constraintdef(oid) from pg_constraint "
@@ -121,6 +122,14 @@ class AppointmentPendingPaymentPostgresIntegrationTest {
                         Timestamp.class, response.id()).toInstant());
         assertEquals(0, VIRTUAL_FEE.compareTo((BigDecimal) row.get("price_amount")));
         assertEquals("IRT", row.get("price_currency"));
+        assertEquals(0, VIRTUAL_FEE.compareTo(jdbc.queryForObject(
+                "select doctor_net_amount from appointments where id = ?", BigDecimal.class, response.id())));
+        assertEquals(0, BigDecimal.ZERO.compareTo(jdbc.queryForObject(
+                "select commission_amount from appointments where id = ?", BigDecimal.class, response.id())));
+        assertEquals(0, BigDecimal.ZERO.compareTo(jdbc.queryForObject(
+                "select commission_rate from appointments where id = ?", BigDecimal.class, response.id())));
+        assertNotNull(jdbc.queryForObject(
+                "select commission_policy_id from appointments where id = ?", Long.class, response.id()));
 
         assertEquals(0L, count("select count(*) from virtual_sessions where appointment_id = ?",
                 response.id()));
@@ -144,6 +153,29 @@ class AppointmentPendingPaymentPostgresIntegrationTest {
 
     private long count(String sql, Object... args) {
         return jdbc.queryForObject(sql, Long.class, args);
+    }
+
+    private void ensureZeroCommissionPolicy() {
+        var admins = jdbc.queryForList(
+                "select id from users where role_id = (select id from roles where name='ADMIN') limit 1",
+                Long.class);
+        long adminId = admins.isEmpty() ? createAdmin() : admins.get(0);
+        if (count("select count(*) from commission_policies where active = true and rate = 0.00") > 0L) {
+            return;
+        }
+        jdbc.update("update commission_policies set active = false where active = true");
+        long version = count("select coalesce(max(version), 0) + 1 from commission_policies");
+        jdbc.update("insert into commission_policies(version, rate, active, created_by) "
+                + "values (?, 0.00, true, ?)", version, adminId);
+    }
+
+    private long createAdmin() {
+        String suffix = suffix();
+        return jdbc.queryForObject(
+                "insert into users(email, password_hash, full_name, national_id, role_id) "
+                        + "values (?, 'test-hash', 'Pending Admin', ?, "
+                        + "(select id from roles where name='ADMIN')) returning id",
+                Long.class, "pending-admin-" + suffix + "@example.test", nationalId(suffix));
     }
 
     private long createPatient() {
