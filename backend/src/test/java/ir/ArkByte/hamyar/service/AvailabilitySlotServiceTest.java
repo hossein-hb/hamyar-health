@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -37,8 +38,10 @@ import org.springframework.data.jpa.domain.Specification;
 
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
@@ -75,10 +78,12 @@ class AvailabilitySlotServiceTest {
     private static final String EXISTING_ROOM = "jitsi-4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
     private static final String SELF_HOSTED_URL = "https://" + DOMAIN + "/" + EXISTING_ROOM;
     private static final String MANUAL_URL = "https://clinic.example.test/room/7";
+    private static final long OTHER_DOCTOR_USER_ID = 99L;
 
     @Mock private AvailabilitySlotRepository slotRepository;
     @Mock private DoctorRepository doctorRepository;
     @Mock private AppointmentRepository appointmentRepository;
+    @Mock private AppointmentExpiryLockService appointmentExpiryLockService;
 
     private AvailabilitySlotService slotService;
     private JaasProperties jaasProperties;
@@ -95,7 +100,7 @@ class AvailabilitySlotServiceTest {
         SelfHostedJitsiRoomService selfHostedRoomService = new SelfHostedJitsiRoomService(
                 selfHostedProperties, slotRepository, meetingUrlGenerator);
         slotService = new AvailabilitySlotService(slotRepository, doctorRepository,
-                appointmentRepository, new DoctorMapper(), meetingUrlGenerator,
+                appointmentRepository, appointmentExpiryLockService, new DoctorMapper(), meetingUrlGenerator,
                 jaasProperties, selfHostedProperties, selfHostedRoomService,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
@@ -116,7 +121,8 @@ class AvailabilitySlotServiceTest {
         mine.setEndAt(TestFixtures.NOW.plusSeconds(10 * 86400 + 1800));
         AvailabilitySlot other = TestFixtures.slot(6L, doctor);
 
-        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(mine));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
         when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(mine, other));
@@ -129,7 +135,8 @@ class AvailabilitySlotServiceTest {
     @DisplayName("editing a slot that only overlaps itself is allowed")
     void updateIgnoresTheSlotItself() {
         AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
-        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(mine));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
         when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(mine));
@@ -183,7 +190,8 @@ class AvailabilitySlotServiceTest {
     @DisplayName("a doctor can edit a slot whose unpaid hold has expired")
     void updateAllowsSlotWithExpiredHold() {
         AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
-        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(mine));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
         when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(mine));
@@ -192,7 +200,7 @@ class AvailabilitySlotServiceTest {
                 new UpdateSlotRequest(TestFixtures.NOW.plusSeconds(5 * 86400),
                         TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null));
 
-        verify(appointmentRepository).expireDueForSlot(5L, TestFixtures.NOW);
+        verify(appointmentExpiryLockService).expireDue(5L, null, null, TestFixtures.NOW);
         verify(appointmentRepository).existsActiveBySlotIdAt(eq(5L), anyList(), eq(TestFixtures.NOW));
     }
 
@@ -200,13 +208,62 @@ class AvailabilitySlotServiceTest {
     @DisplayName("a doctor cannot structurally edit a slot with an open unpaid hold")
     void updateRejectsSlotWithOpenHold() {
         AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
-        when(slotRepository.findByIdAndDoctorUserId(5L, DOCTOR_USER_ID)).thenReturn(Optional.of(mine));
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(mine));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(true);
 
         assertThrows(ConflictException.class, () -> slotService.update(DOCTOR_USER_ID, 5L,
                 new UpdateSlotRequest(TestFixtures.NOW.plusSeconds(5 * 86400),
                         TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null)));
-        verify(appointmentRepository).expireDueForSlot(5L, TestFixtures.NOW);
+        verify(appointmentExpiryLockService).expireDue(5L, null, null, TestFixtures.NOW);
+    }
+
+    @Test
+    @DisplayName("slot update locks the owned slot row before expiring its due holds")
+    void updateLocksSlotBeforeExpiringHolds() {
+        AvailabilitySlot mine = TestFixtures.slot(5L, doctor);
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(mine));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
+        when(slotRepository.findOverlapping(eq(20L), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(mine));
+
+        slotService.update(DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(null, null, null, null, null, null));
+
+        var order = inOrder(slotRepository, appointmentExpiryLockService);
+        order.verify(slotRepository).findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID);
+        order.verify(appointmentExpiryLockService).expireDue(5L, null, null, TestFixtures.NOW);
+        verify(slotRepository, never()).findByIdAndDoctorUserId(5L, DOCTOR_USER_ID);
+    }
+
+    @Test
+    @DisplayName("updating a missing slot keeps the 404 not-found behavior")
+    void updateMissingSlotIsNotFound() {
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(404L, DOCTOR_USER_ID))
+                .thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
+                () -> slotService.update(DOCTOR_USER_ID, 404L,
+                        new UpdateSlotRequest(null, null, null, null, null, null)));
+
+        assertEquals("بازه یافت نشد", exception.getMessage());
+        verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+    }
+
+    @Test
+    @DisplayName("slot update rejects a slot that is not owned by the calling doctor")
+    void updateRejectsUnownedSlot() {
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, OTHER_DOCTOR_USER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> slotService.update(
+                OTHER_DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(null, null, null, null, null, null)));
+
+        verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
     }
 
     @Test
@@ -220,7 +277,7 @@ class AvailabilitySlotServiceTest {
 
         slotService.delete(DOCTOR_USER_ID, 5L);
 
-        verify(appointmentRepository).expireDueForSlot(5L, TestFixtures.NOW);
+        verify(appointmentExpiryLockService).expireDue(5L, null, null, TestFixtures.NOW);
         verify(appointmentRepository).deleteExpiredForSlot(5L);
         verify(slotRepository).delete(mine);
     }
@@ -545,7 +602,7 @@ class AvailabilitySlotServiceTest {
         AvailabilitySlot slot = TestFixtures.slot(slotId, doctor);
         slot.setMeetingUrl(meetingUrl);
         slot.setOpen(true);
-        when(slotRepository.findByIdAndDoctorUserId(slotId, DOCTOR_USER_ID))
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(slotId, DOCTOR_USER_ID))
                 .thenReturn(Optional.of(slot));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(slotId), anyList(), any()))
                 .thenReturn(false);

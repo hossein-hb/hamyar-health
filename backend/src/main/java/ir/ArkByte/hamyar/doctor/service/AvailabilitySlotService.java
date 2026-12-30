@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
@@ -73,6 +74,7 @@ public class AvailabilitySlotService {
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
     private final AppointmentRepository appointmentRepository;
+    private final AppointmentExpiryLockService appointmentExpiryLockService;
     private final DoctorMapper doctorMapper;
     private final MeetingUrlGenerator meetingUrlGenerator;
     private final JaasProperties jaasProperties;
@@ -84,6 +86,7 @@ public class AvailabilitySlotService {
     public AvailabilitySlotService(AvailabilitySlotRepository slotRepository,
                                    DoctorRepository doctorRepository,
                                    AppointmentRepository appointmentRepository,
+                                   AppointmentExpiryLockService appointmentExpiryLockService,
                                    DoctorMapper doctorMapper,
                                    MeetingUrlGenerator meetingUrlGenerator,
                                    JaasProperties jaasProperties,
@@ -93,6 +96,7 @@ public class AvailabilitySlotService {
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.appointmentRepository = appointmentRepository;
+        this.appointmentExpiryLockService = appointmentExpiryLockService;
         this.doctorMapper = doctorMapper;
         this.meetingUrlGenerator = meetingUrlGenerator;
         this.jaasProperties = jaasProperties;
@@ -255,10 +259,12 @@ public class AvailabilitySlotService {
     @Transactional
     public DoctorSlotResponse update(Long userId, Long slotId, UpdateSlotRequest request) {
         Instant now = clock.instant();
-        // Release a due unpaid hold first so an expired deadline never locks the slot forever.
-        appointmentRepository.expireDueForSlot(slotId, now);
-        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserId(slotId, userId)
+        // Lock the owned slot row before touching its holds; the booking path takes the same slot
+        // lock before the ordered expiry lock, so a concurrent edit and booking are serialised.
+        AvailabilitySlot slot = slotRepository.findByIdAndDoctorUserIdForUpdate(slotId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
+        // Release a due unpaid hold so an expired deadline never locks the slot forever.
+        appointmentExpiryLockService.expireDue(slotId, null, null, now);
 
         Instant startAt = request.startAt() == null ? slot.getStartAt() : request.startAt();
         Instant endAt = request.endAt() == null ? slot.getEndAt() : request.endAt();
@@ -310,7 +316,7 @@ public class AvailabilitySlotService {
                         && candidate.getDoctor().getUser() != null
                         && candidate.getDoctor().getUser().getId().equals(userId))
                 .orElseThrow(() -> new ResourceNotFoundException("بازه یافت نشد"));
-        appointmentRepository.expireDueForSlot(slotId, now);
+        appointmentExpiryLockService.expireDue(slotId, null, null, now);
         if (isActive(slotId, now)) {
             throw ConflictException.invalidState("این بازه دارای نوبت است و قابل حذف نیست");
         }

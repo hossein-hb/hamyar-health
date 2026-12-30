@@ -132,44 +132,59 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
                                    @Param("statuses") Collection<AppointmentStatus> statuses,
                                    @Param("now") Instant now);
 
-    /** Bulk lazy expiry of one slot's due unpaid holds; idempotent and safe under concurrency. */
-    @Modifying(flushAutomatically = true)
+    /**
+     * Candidate ids of due unpaid holds matching any supplied scope, in ascending id order. A null
+     * scope is ignored. Used with {@link #lockByIdsInOrder(Collection)} and
+     * {@link #expireDueByIds(Collection, Long, Long, Long, Instant)} by the shared expiry protocol.
+     */
     @Query("""
-            update Appointment a
-               set a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
-                   a.updatedAt = :now,
-                   a.version = a.version + 1
+            select a.id
+              from Appointment a
              where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+               and a.paymentExpiresAt is not null
                and a.paymentExpiresAt <= :now
-               and a.slot.id = :slotId
+               and ((:slotId is not null and a.slot.id = :slotId)
+                    or (:patientId is not null and a.patient.id = :patientId)
+                    or (:doctorId is not null and a.doctor.id = :doctorId))
+             order by a.id asc
             """)
-    int expireDueForSlot(@Param("slotId") Long slotId, @Param("now") Instant now);
+    List<Long> findExpiryCandidateIds(@Param("slotId") Long slotId,
+                                      @Param("patientId") Long patientId,
+                                      @Param("doctorId") Long doctorId,
+                                      @Param("now") Instant now);
 
-    /** Bulk lazy expiry of one patient's due unpaid holds; idempotent and safe under concurrency. */
-    @Modifying(flushAutomatically = true)
-    @Query("""
-            update Appointment a
-               set a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
-                   a.updatedAt = :now,
-                   a.version = a.version + 1
-             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
-               and a.paymentExpiresAt <= :now
-               and a.patient.id = :patientId
-            """)
-    int expireDueForPatient(@Param("patientId") Long patientId, @Param("now") Instant now);
+    /**
+     * Locks candidate appointment rows in ascending id order and returns their ids. PostgreSQL
+     * applies {@code ORDER BY a.id ASC} before {@code FOR UPDATE}, so row lock acquisition follows
+     * the same deterministic order for every caller.
+     */
+    @Query(value = "select a.id from appointments a where a.id in (:ids) "
+            + "order by a.id asc for update", nativeQuery = true)
+    List<Long> lockByIdsInOrder(@Param("ids") Collection<Long> ids);
 
-    /** Bulk lazy expiry of one doctor's due unpaid holds; idempotent and safe under concurrency. */
+    /**
+     * Lazy expiry UPDATE restricted to the already locked candidate ids. It rechecks every
+     * eligibility predicate under the held locks; idempotent and safe under concurrency.
+     */
     @Modifying(flushAutomatically = true)
     @Query("""
             update Appointment a
                set a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.EXPIRED,
                    a.updatedAt = :now,
                    a.version = a.version + 1
-             where a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+             where a.id in :ids
+               and a.status = ir.ArkByte.hamyar.appointment.domain.AppointmentStatus.PENDING_PAYMENT
+               and a.paymentExpiresAt is not null
                and a.paymentExpiresAt <= :now
-               and a.doctor.id = :doctorId
+               and ((:slotId is not null and a.slot.id = :slotId)
+                    or (:patientId is not null and a.patient.id = :patientId)
+                    or (:doctorId is not null and a.doctor.id = :doctorId))
             """)
-    int expireDueForDoctor(@Param("doctorId") Long doctorId, @Param("now") Instant now);
+    int expireDueByIds(@Param("ids") Collection<Long> ids,
+                       @Param("slotId") Long slotId,
+                       @Param("patientId") Long patientId,
+                       @Param("doctorId") Long doctorId,
+                       @Param("now") Instant now);
 
     /**
      * Removes only expired holds of a slot that left no dependent record behind. An expired hold

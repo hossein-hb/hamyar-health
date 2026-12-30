@@ -51,7 +51,6 @@ import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
-import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
 import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
@@ -68,6 +67,7 @@ import ir.ArkByte.hamyar.reminder.service.ReminderService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.JaasRoomService;
 import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 
 /**
@@ -97,12 +97,13 @@ public class AppointmentService {
     private static final String PAYMENT_EXPIRED_MESSAGE = "مهلت پرداخت این نوبت تمام شده است";
 
     private final AppointmentRepository appointmentRepository;
+    private final AppointmentExpiryLockService appointmentExpiryLockService;
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
     private final UserRepository userRepository;
     private final AiAssessmentRepository assessmentRepository;
     private final AppointmentMapper appointmentMapper;
-    private final MeetingUrlGenerator meetingUrlGenerator;
+    private final JaasRoomService jaasRoomService;
     private final SelfHostedJitsiProperties selfHostedJitsiProperties;
     private final SelfHostedJitsiRoomService selfHostedJitsiRoomService;
     private final NotificationService notificationService;
@@ -117,12 +118,13 @@ public class AppointmentService {
     private final ZoneId zone;
 
     public AppointmentService(AppointmentRepository appointmentRepository,
+                              AppointmentExpiryLockService appointmentExpiryLockService,
                               AvailabilitySlotRepository slotRepository,
                               DoctorRepository doctorRepository,
                               UserRepository userRepository,
                               AiAssessmentRepository assessmentRepository,
                               AppointmentMapper appointmentMapper,
-                              MeetingUrlGenerator meetingUrlGenerator,
+                              JaasRoomService jaasRoomService,
                               SelfHostedJitsiProperties selfHostedJitsiProperties,
                               SelfHostedJitsiRoomService selfHostedJitsiRoomService,
                               NotificationService notificationService,
@@ -135,12 +137,13 @@ public class AppointmentService {
                               AppointmentPaymentProperties paymentProperties,
                               Clock clock, ZoneId zone) {
         this.appointmentRepository = appointmentRepository;
+        this.appointmentExpiryLockService = appointmentExpiryLockService;
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
         this.userRepository = userRepository;
         this.assessmentRepository = assessmentRepository;
         this.appointmentMapper = appointmentMapper;
-        this.meetingUrlGenerator = meetingUrlGenerator;
+        this.jaasRoomService = jaasRoomService;
         this.selfHostedJitsiProperties = selfHostedJitsiProperties;
         this.selfHostedJitsiRoomService = selfHostedJitsiRoomService;
         this.notificationService = notificationService;
@@ -200,8 +203,7 @@ public class AppointmentService {
         Instant now = clock.instant();
         // Expire due holds before the slot and patient checks; the slot row lock keeps this order
         // compatible with concurrent bookings of the same slot.
-        appointmentRepository.expireDueForSlot(slot.getId(), now);
-        appointmentRepository.expireDueForPatient(patient.getId(), now);
+        appointmentExpiryLockService.expireDue(slot.getId(), patient.getId(), null, now);
         requireBookable(slot, now);
         PriceSnapshot price = priceSnapshot(doctor, sessionType);
         if (appointmentRepository.existsPatientOverlap(patient.getId(), ACTIVE_STATUSES,
@@ -246,7 +248,7 @@ public class AppointmentService {
                                                             Collection<AppointmentStatus> statuses,
                                                             Instant from, Instant to,
                                                             Pageable pageable) {
-        appointmentRepository.expireDueForPatient(userId, clock.instant());
+        appointmentExpiryLockService.expireDue(null, userId, null, clock.instant());
         Page<Appointment> page = appointmentRepository.findAll(
                 AppointmentSpecifications.ownedBy(userId, statuses, from, to), pageable);
         return PageMapper.toPageResponse(page, appointment -> appointmentMapper.toSummary(appointment, false));
@@ -259,7 +261,7 @@ public class AppointmentService {
                                                                   LocalDate date, Pageable pageable) {
         Doctor doctor = requireDoctorProfile(userId);
         Long doctorId = doctor.getId();
-        appointmentRepository.expireDueForDoctor(doctorId, clock.instant());
+        appointmentExpiryLockService.expireDue(null, null, doctorId, clock.instant());
         Instant dayStart = date == null ? null : date.atStartOfDay(zone).toInstant();
         Instant dayEnd = date == null ? null : date.plusDays(1).atStartOfDay(zone).toInstant();
         Page<Appointment> page = appointmentRepository.findAll(
@@ -295,16 +297,31 @@ public class AppointmentService {
         cancellationFinancialService.assertReschedulable(previous);
         Long patientId = previous.getPatient().getId();
 
-        AvailabilitySlot slot = slotRepository.findByIdForUpdate(request.slotId())
-                .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
+        // Reschedule involves the previous virtual slot (rotated on cancellation) and the target
+        // slot. Lock both slot rows in ascending id order while the appointment row is already
+        // locked, so every reschedule uses appointment -> smaller slot -> larger slot and cannot
+        // deadlock on two slots.
+        Long targetSlotId = request.slotId();
+        Long previousSlotId = previous.getSlot() == null ? null : previous.getSlot().getId();
+        boolean lockPreviousSlot = previous.getSessionType() == ConsultationType.VIRTUAL
+                && previousSlotId != null && !previousSlotId.equals(targetSlotId);
+        AvailabilitySlot slot;
+        if (lockPreviousSlot && previousSlotId < targetSlotId) {
+            requireSlotForUpdate(previousSlotId);
+            slot = requireSlotForUpdate(targetSlotId);
+        } else {
+            slot = requireSlotForUpdate(targetSlotId);
+            if (lockPreviousSlot) {
+                requireSlotForUpdate(previousSlotId);
+            }
+        }
         if (!slot.getDoctor().getId().equals(previous.getDoctor().getId())) {
             throw new BusinessRuleViolationException("بازه انتخاب‌شده متعلق به این پزشک نیست");
         }
         ConsultationType requested = request.sessionType() == null
                 ? previous.getSessionType() : request.sessionType();
         ConsultationType sessionType = resolveType(slot, requested);
-        appointmentRepository.expireDueForSlot(slot.getId(), now);
-        appointmentRepository.expireDueForPatient(patientId, now);
+        appointmentExpiryLockService.expireDue(slot.getId(), patientId, null, now);
         requireBookable(slot, now);
         PriceSnapshot price = priceSnapshot(slot.getDoctor(), sessionType);
         if (appointmentRepository.existsPatientOverlap(patientId,
@@ -559,6 +576,11 @@ public class AppointmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
     }
 
+    private AvailabilitySlot requireSlotForUpdate(Long slotId) {
+        return slotRepository.findByIdForUpdate(slotId)
+                .orElseThrow(() -> new ResourceNotFoundException("بازه انتخاب‌شده یافت نشد"));
+    }
+
     /** A slot always belongs to exactly one doctor; a mismatch is a client error, not a 404. */
     private Doctor requireSlotDoctor(AvailabilitySlot slot, Long doctorId) {
         Doctor doctor = slot.getDoctor();
@@ -685,11 +707,7 @@ public class AppointmentService {
         if (appointment.getSessionType() != ConsultationType.VIRTUAL) {
             return;
         }
-        AvailabilitySlot slot = appointment.getSlot();
-        if (meetingUrlGenerator.isGenerated(slot.getMeetingUrl())) {
-            slot.setMeetingUrl(meetingUrlGenerator.generate());
-            slotRepository.save(slot);
-        }
+        jaasRoomService.rotateGeneratedRoom(appointment.getSlot());
     }
 
     /** Booking: the patient gets the e-mail too, the doctor an in-app copy. */

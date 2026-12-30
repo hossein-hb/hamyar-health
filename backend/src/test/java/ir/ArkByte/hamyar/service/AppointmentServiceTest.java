@@ -29,6 +29,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.persistence.EntityManager;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,6 +52,7 @@ import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
@@ -83,6 +86,7 @@ import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.video.config.JaasProperties;
 import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
+import ir.ArkByte.hamyar.video.service.JaasRoomService;
 import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
 import ir.ArkByte.hamyar.user.domain.User;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
@@ -101,6 +105,7 @@ class AppointmentServiceTest {
             + "/jitsi-4f4910c3a94b4f6e8d1f0b2c3d4e5f60";
 
     @Mock private AppointmentRepository appointmentRepository;
+    @Mock private AppointmentExpiryLockService appointmentExpiryLockService;
     @Mock private AvailabilitySlotRepository slotRepository;
     @Mock private DoctorRepository doctorRepository;
     @Mock private UserRepository userRepository;
@@ -112,12 +117,14 @@ class AppointmentServiceTest {
     @Mock private CancellationFinancialService cancellationFinancialService;
     @Mock private CommissionPolicyRepository commissionPolicyRepository;
     @Mock private PaymentRepository paymentRepository;
+    @Mock private EntityManager entityManager;
 
     private AppointmentService appointmentService;
     private AppointmentPaymentProperties paymentProperties;
     private JaasProperties jaasProperties;
     private SelfHostedJitsiProperties selfHostedProperties;
     private SelfHostedJitsiRoomService selfHostedRoomService;
+    private JaasRoomService jaasRoomService;
     private MeetingUrlGenerator meetingUrlGenerator;
     private CommissionPolicy commissionPolicy;
     private User patient;
@@ -133,6 +140,8 @@ class AppointmentServiceTest {
         selfHostedProperties = new SelfHostedJitsiProperties();
         selfHostedRoomService = spy(new SelfHostedJitsiRoomService(
                 selfHostedProperties, slotRepository, meetingUrlGenerator));
+        jaasRoomService = spy(new JaasRoomService(meetingUrlGenerator, slotRepository,
+                entityManager));
         paymentProperties = new AppointmentPaymentProperties();
         CommissionPolicyService commissionPolicyService =
                 new CommissionPolicyService(commissionPolicyRepository, userRepository);
@@ -140,9 +149,10 @@ class AppointmentServiceTest {
                 TestFixtures.user(99L, RoleName.ADMIN));
         lenient().when(commissionPolicyRepository.findFirstByActiveTrueOrderByVersionDesc())
                 .thenReturn(Optional.of(commissionPolicy));
-        appointmentService = new AppointmentService(appointmentRepository, slotRepository,
+        appointmentService = new AppointmentService(appointmentRepository,
+                appointmentExpiryLockService, slotRepository,
                 doctorRepository, userRepository, assessmentRepository,
-                new AppointmentMapper(new DoctorMapper()), meetingUrlGenerator,
+                new AppointmentMapper(new DoctorMapper()), jaasRoomService,
                 selfHostedProperties, selfHostedRoomService,
                 notificationService, reminderService, sessionService, auditService,
                 cancellationFinancialService, commissionPolicyService, paymentRepository, paymentProperties,
@@ -157,6 +167,10 @@ class AppointmentServiceTest {
         appointment = TestFixtures.appointment(501L, patient, doctor, slot, null);
 
         lenient().when(appointmentRepository.save(any(Appointment.class)))
+                .thenAnswer(call -> call.getArgument(0));
+        lenient().when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
+        lenient().when(entityManager.find(AvailabilitySlot.class, SLOT_ID)).thenReturn(slot);
+        lenient().when(slotRepository.save(any(AvailabilitySlot.class)))
                 .thenAnswer(call -> call.getArgument(0));
     }
 
@@ -736,7 +750,41 @@ class AppointmentServiceTest {
         assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()));
         assertTrue(slot.getMeetingUrl().startsWith("https://8x8.vc/test-app/"));
         verify(reminderService).cancelAppointmentReminders(appointment);
+        verify(jaasRoomService).rotateGeneratedRoom(slot);
         verify(slotRepository).save(slot);
+    }
+
+    @Test
+    @DisplayName("cancelling a visit with a Shared Fallback Link never rotates the slot link")
+    void cancellationDoesNotRotateSharedFallbackLink() {
+        String fallbackUrl = "https://meet.google.com/abc-defg-hij";
+        slot.setMeetingUrl(fallbackUrl);
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.cancel(PATIENT_ID, 501L, new CancelAppointmentRequest("سفر"));
+
+        assertEquals(fallbackUrl, slot.getMeetingUrl());
+        verify(jaasRoomService).rotateGeneratedRoom(slot);
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+    }
+
+    @Test
+    @DisplayName("cancelling a visit with a Self-hosted Jitsi room never rotates the slot link")
+    void cancellationDoesNotRotateSelfHostedRoom() {
+        enableSelfHosted();
+        slot.setMeetingUrl(SELF_HOSTED_URL);
+        when(appointmentRepository.findByIdForPartyForUpdate(501L, PATIENT_ID))
+                .thenReturn(Optional.of(appointment));
+        when(userRepository.findById(PATIENT_ID)).thenReturn(Optional.of(patient));
+
+        appointmentService.cancel(PATIENT_ID, 501L, new CancelAppointmentRequest("سفر"));
+
+        assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
+        verify(jaasRoomService).rotateGeneratedRoom(slot);
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+        verifyNoInteractions(selfHostedRoomService);
     }
 
     @Test
@@ -833,11 +881,13 @@ class AppointmentServiceTest {
 
         verify(appointmentRepository).findByIdForPartyForUpdate(501L, PATIENT_ID);
         verify(cancellationFinancialService).assertReschedulable(appointment);
+        verify(appointmentExpiryLockService).expireDue(6L, PATIENT_ID, null, TestFixtures.NOW);
         assertEquals(AppointmentStatus.CANCELLED, appointment.getStatus());
         assertEquals("RESCHEDULED", appointment.getCancellationReason());
         assertNotEquals(oldRoom, slot.getMeetingUrl());
         assertTrue(meetingUrlGenerator.isGenerated(slot.getMeetingUrl()));
         assertTrue(slot.getMeetingUrl().startsWith("https://8x8.vc/test-app/"));
+        verify(jaasRoomService).rotateGeneratedRoom(slot);
         verify(slotRepository).save(slot);
         verify(reminderService).cancelAppointmentReminders(appointment);
 
@@ -1086,10 +1136,10 @@ class AppointmentServiceTest {
         appointmentService.book(PATIENT_ID,
                 new BookAppointmentRequest(20L, SLOT_ID, null, null, null));
 
-        var ordered = inOrder(slotRepository, appointmentRepository);
+        var ordered = inOrder(slotRepository, appointmentExpiryLockService, appointmentRepository);
         ordered.verify(slotRepository).findByIdForUpdate(SLOT_ID);
-        ordered.verify(appointmentRepository).expireDueForSlot(SLOT_ID, TestFixtures.NOW);
-        ordered.verify(appointmentRepository).expireDueForPatient(PATIENT_ID, TestFixtures.NOW);
+        ordered.verify(appointmentExpiryLockService).expireDue(SLOT_ID, PATIENT_ID, null,
+                TestFixtures.NOW);
         ordered.verify(appointmentRepository).existsActiveBySlotIdAt(eq(SLOT_ID), anyList(),
                 eq(TestFixtures.NOW));
     }

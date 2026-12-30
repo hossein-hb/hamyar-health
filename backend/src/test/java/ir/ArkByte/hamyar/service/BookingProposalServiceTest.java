@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -40,15 +42,18 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.BookingProposalService;
 import ir.ArkByte.hamyar.appointment.service.VoiceIntentParser;
 import ir.ArkByte.hamyar.assessment.domain.AiAssessment;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.FieldValidationException;
+import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.integration.SpeechToTextClient;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
+import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import ir.ArkByte.hamyar.doctor.domain.Specialty;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
@@ -74,6 +79,7 @@ class BookingProposalServiceTest {
 
     @Mock private BookingProposalRepository proposalRepository;
     @Mock private AppointmentRepository appointmentRepository;
+    @Mock private AppointmentExpiryLockService appointmentExpiryLockService;
     @Mock private AvailabilitySlotRepository slotRepository;
     @Mock private DoctorRepository doctorRepository;
     @Mock private SpecialtyRepository specialtyRepository;
@@ -93,7 +99,7 @@ class BookingProposalServiceTest {
     @BeforeEach
     void setUp() {
         service = new BookingProposalService(proposalRepository, appointmentRepository,
-                slotRepository, doctorRepository, specialtyRepository,
+                appointmentExpiryLockService, slotRepository, doctorRepository, specialtyRepository,
                 new SpecialtyResolver(specialtyRepository), userRepository,
                 appointmentMapper, appointmentService, intentParser,
                 speechToTextClient, CLOCK, ZONE);
@@ -105,6 +111,7 @@ class BookingProposalServiceTest {
         slot = TestFixtures.slot(SLOT_ID, doctor);
         assessment = TestFixtures.assessment(ASSESSMENT_ID, patient, specialty);
         proposal = TestFixtures.proposal(PROPOSAL_ID, patient, specialty, doctor, slot, assessment);
+        lenient().when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(slot));
     }
 
     @Test
@@ -271,8 +278,141 @@ class BookingProposalServiceTest {
         assertThrows(ConflictException.class,
                 () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
 
-        verify(appointmentRepository).expireDueForSlot(SLOT_ID, NOW);
-        verify(appointmentRepository).expireDueForPatient(PATIENT_ID, NOW);
+        verify(slotRepository).findByIdForUpdate(SLOT_ID);
+        verify(appointmentExpiryLockService).expireDue(SLOT_ID, PATIENT_ID, null, NOW);
+        verify(appointmentService, never()).book(any(), any());
+    }
+
+    @Test
+    @DisplayName("confirmation locks the target slot before any expiry update or booking call")
+    void confirmLocksTargetSlotBeforeExpiryAndBooking() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
+        BookAppointmentResponse booked = new BookAppointmentResponse(501L,
+                AppointmentStatus.PENDING_PAYMENT, ConsultationType.VIRTUAL, null,
+                slot.getStartAt(), slot.getEndAt(), true, null, List.of(),
+                new BigDecimal("400000"), "IRT", NOW.plusSeconds(900));
+        when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
+                .thenReturn(booked);
+        Appointment appointment = TestFixtures.appointment(501L, patient, doctor, slot, assessment);
+        when(appointmentRepository.findById(501L)).thenReturn(Optional.of(appointment));
+
+        service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true));
+
+        var order = inOrder(slotRepository, appointmentExpiryLockService, appointmentRepository,
+                appointmentService);
+        order.verify(slotRepository).findByIdForUpdate(SLOT_ID);
+        order.verify(appointmentExpiryLockService).expireDue(SLOT_ID, PATIENT_ID, null, NOW);
+        order.verify(appointmentRepository).existsActiveBySlotIdAt(eq(SLOT_ID), any(), eq(NOW));
+        order.verify(appointmentService).book(eq(PATIENT_ID), any(BookAppointmentRequest.class));
+    }
+
+    @Test
+    @DisplayName("confirmation derives validation and booking from the freshly locked slot")
+    void confirmUsesLockedSlotForValidationAndBooking() {
+        proposal.setSessionType(null);
+        slot.setSessionType(SlotSessionType.VIRTUAL);
+        AvailabilitySlot freshSlot = TestFixtures.slot(SLOT_ID, doctor);
+        freshSlot.setSessionType(SlotSessionType.IN_PERSON);
+        freshSlot.setLocationAddress("Clinic address");
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.of(freshSlot));
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(false);
+        BookAppointmentResponse booked = new BookAppointmentResponse(501L,
+                AppointmentStatus.PENDING_PAYMENT, ConsultationType.IN_PERSON, null,
+                freshSlot.getStartAt(), freshSlot.getEndAt(), true, null, List.of(),
+                new BigDecimal("400000"), "IRT", NOW.plusSeconds(900));
+        when(appointmentService.book(eq(PATIENT_ID), any(BookAppointmentRequest.class)))
+                .thenReturn(booked);
+        Appointment appointment = TestFixtures.appointment(501L, patient, doctor, freshSlot, assessment);
+        when(appointmentRepository.findById(501L)).thenReturn(Optional.of(appointment));
+
+        BookAppointmentResponse result = service.confirm(PATIENT_ID, PROPOSAL_ID,
+                new ConfirmBookingProposalRequest(true));
+
+        assertSame(booked, result);
+        ArgumentCaptor<BookAppointmentRequest> captor =
+                ArgumentCaptor.forClass(BookAppointmentRequest.class);
+        verify(appointmentService).book(eq(PATIENT_ID), captor.capture());
+        assertEquals(SLOT_ID, captor.getValue().slotId());
+        assertEquals(ConsultationType.IN_PERSON, captor.getValue().sessionType());
+        assertSame(freshSlot, proposal.getAppointment().getSlot());
+        assertEquals(BookingProposalStatus.CONFIRMED, proposal.getStatus());
+    }
+
+    @Test
+    @DisplayName("a missing locked target slot keeps the booking not-found error without expiry or booking")
+    void missingLockedSlotIsNotFoundWithoutExpiryOrBooking() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(slotRepository.findByIdForUpdate(SLOT_ID)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        assertEquals("بازه انتخاب‌شده یافت نشد", exception.getMessage());
+        assertEquals(BookingProposalStatus.DRAFT, proposal.getStatus());
+        assertNull(proposal.getAppointment());
+        verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
+        verify(appointmentRepository, never()).existsActiveBySlotIdAt(any(), any(), any());
+        verify(appointmentService, never()).book(any(), any());
+        verify(proposalRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("an unavailable locked target slot is rejected before expiry, booking, or proposal change")
+    void unavailableLockedSlotIsRejectedWithoutBooking() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(SLOT_ID), any(), any())).thenReturn(true);
+
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        assertEquals("BIZ-002", failure.getCode());
+        assertEquals(BookingProposalStatus.DRAFT, proposal.getStatus());
+        assertNull(proposal.getAppointment());
+        verify(slotRepository).findByIdForUpdate(SLOT_ID);
+        verify(appointmentService, never()).book(any(), any());
+        verify(proposalRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("confirmation keeps proposal ownership and status checks before locking the slot")
+    void nonDraftOrForeignProposalIsRejectedBeforeSlotLock() {
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        proposal.setStatus(BookingProposalStatus.CONFIRMED);
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+
+        assertThrows(ConflictException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        verify(slotRepository, never()).findByIdForUpdate(any());
+        verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
+        verify(appointmentService, never()).book(any(), any());
+        verify(proposalRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("a proposal without a doctor or slot keeps the existing validation failure")
+    void missingDoctorOrSlotKeepsValidationFailure() {
+        proposal.setSlot(null);
+        when(proposalRepository.findByIdAndUserId(PROPOSAL_ID, PATIENT_ID))
+                .thenReturn(Optional.of(proposal));
+
+        assertThrows(ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException.class,
+                () -> service.confirm(PATIENT_ID, PROPOSAL_ID, new ConfirmBookingProposalRequest(true)));
+
+        verify(slotRepository, never()).findByIdForUpdate(any());
+        verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
         verify(appointmentService, never()).book(any(), any());
     }
 }

@@ -45,6 +45,7 @@ import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
+import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.auth.api.dto.DoctorRegisterRequest;
@@ -186,6 +187,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
     @Autowired private RefundOutboxWorker refundOutboxWorker;
     @Autowired private RefundQueryService refundQueryService;
     @Autowired private AppointmentService appointmentService;
+    @Autowired private AppointmentExpiryLockService appointmentExpiryLockService;
     @Autowired private SessionService sessionService;
     @Autowired private AvailabilitySlotService availabilitySlotService;
     @Autowired private AuthService authService;
@@ -1646,7 +1648,8 @@ class FinancialPostgresConcurrencyIntegrationTest {
 
         List<Outcome> outcomes = racePair(
                 () -> paymentService.payAppointmentFromWallet(fixture.patient().getId(), appointmentId),
-                () -> appointments.expireDueForPatient(fixture.patient().getId(), Instant.now()));
+                () -> appointmentExpiryLockService.expireDue(null, fixture.patient().getId(), null,
+                        Instant.now()));
 
         boolean walletSucceeded = outcomes.get(0).succeeded();
         String status = scalarString("select status from appointments where id=?", appointmentId);

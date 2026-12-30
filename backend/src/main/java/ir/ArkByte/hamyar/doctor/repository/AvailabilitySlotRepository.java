@@ -51,6 +51,16 @@ public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySl
     Optional<AvailabilitySlot> findByIdAndDoctorUserId(Long id, Long userId);
 
     /**
+     * Slot edit critical section: locks the owned slot row {@code FOR UPDATE} before the slot's
+     * due holds are expired or any field changes, so a concurrent booking of the same slot is
+     * serialised with the edit.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from AvailabilitySlot s where s.id = :id and s.doctor.user.id = :userId")
+    Optional<AvailabilitySlot> findByIdAndDoctorUserIdForUpdate(@Param("id") Long id,
+                                                                @Param("userId") Long userId);
+
+    /**
      * API 3.4.5: earliest open future slot of any of the given types. Callers pass a
      * {@code PageRequest.of(0, 1)} and keep the first element (an empty list means 204).
      */

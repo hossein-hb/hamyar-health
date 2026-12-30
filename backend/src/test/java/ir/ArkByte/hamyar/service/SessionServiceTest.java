@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -377,18 +378,74 @@ class SessionServiceTest {
     @DisplayName("booking settles the room before any join can rotate it")
     void bookingSettlesTheRoom() {
         enableJaas();
+        when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
+                .thenReturn(Optional.of(appointment));
 
         sessionService.openIfVirtual(appointment);
 
-        verify(roomService).roomFor(appointment);
+        var order = inOrder(appointmentRepository, roomService);
+        order.verify(appointmentRepository).findByIdForUpdate(APPOINTMENT_ID);
+        order.verify(roomService).roomFor(appointment);
+        verify(virtualSessionRepository).save(any(VirtualSession.class));
+    }
+
+    @Test
+    @DisplayName("booking locks the appointment row before creating the virtual session")
+    void bookingLocksAppointmentBeforeCreatingSession() {
+        when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
+                .thenReturn(Optional.of(appointment));
+
+        sessionService.openIfVirtual(appointment);
+
+        var order = inOrder(appointmentRepository, virtualSessionRepository);
+        order.verify(appointmentRepository).findByIdForUpdate(APPOINTMENT_ID);
+        order.verify(virtualSessionRepository).save(any(VirtualSession.class));
+        verifyNoInteractions(roomService, tokenIssuer);
     }
 
     @Test
     @DisplayName("booking with JaaS disabled leaves the stored link untouched")
     void bookingKeepsTheStoredLinkWhenJaasIsOff() {
+        slot.setMeetingUrl("https://meet.google.com/abc-defg-hij");
+        when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
+                .thenReturn(Optional.of(appointment));
+
         sessionService.openIfVirtual(appointment);
 
-        verifyNoInteractions(roomService);
+        assertEquals("https://meet.google.com/abc-defg-hij", slot.getMeetingUrl());
+        verify(slotRepository, never()).save(any());
+        verifyNoInteractions(roomService, tokenIssuer);
+    }
+
+    @Test
+    @DisplayName("booking rejects a missing appointment before touching the session or room")
+    void bookingRejectsMissingAppointment() {
+        when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> sessionService.openIfVirtual(appointment));
+
+        verifyNoInteractions(virtualSessionRepository, roomService, tokenIssuer);
+    }
+
+    @Test
+    @DisplayName("the shared fallback link stays independent of JaaS session creation")
+    void sharedFallbackLinkStaysIndependentOfJaasSessionCreation() {
+        VirtualSession session = new VirtualSession(appointment);
+        session.setFallbackLinkUrl("https://meet.google.com/abc-defg-hij");
+        session.setFallbackLinkExpiresAt(NOW.plusSeconds(3600));
+        when(virtualSessionRepository.findByAppointmentId(APPOINTMENT_ID))
+                .thenReturn(Optional.of(session));
+        when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
+                .thenReturn(Optional.of(appointment));
+
+        sessionService.openIfVirtual(appointment);
+
+        assertEquals("https://meet.google.com/abc-defg-hij", session.getFallbackLinkUrl());
+        assertEquals(NOW.plusSeconds(3600), session.getFallbackLinkExpiresAt());
+        verify(virtualSessionRepository, never()).save(any());
+        verifyNoInteractions(roomService, tokenIssuer);
     }
 
     @Test
