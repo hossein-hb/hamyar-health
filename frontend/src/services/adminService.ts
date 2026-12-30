@@ -11,6 +11,13 @@ export interface CommissionPolicy {
   createdAt: string;
 }
 
+export interface AssessmentScenario {
+  scenarioId: string;
+  inputText: string;
+  expectedSpecialtyId?: number | null;
+  expectedEmergency: boolean;
+}
+
 export interface AdminReviewItem {
   id: number;
   appointmentId: number;
@@ -84,7 +91,7 @@ export const adminService = {
     }),
 
   listAssessmentScenarios: () =>
-    apiRequest<unknown[]>('/admin/assessment-scenarios'),
+    apiRequest<AssessmentScenario[]>('/admin/assessment-scenarios'),
 
   getCommissionPolicy: () =>
     apiRequest<CommissionPolicy>('/financial/admin/commission-policy'),
