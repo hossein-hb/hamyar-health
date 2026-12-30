@@ -4,6 +4,7 @@ import java.util.Optional;
 
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -17,7 +18,7 @@ import ir.ArkByte.hamyar.user.domain.User;
  * ({@code uq_users_national_id}, ERD D15), so both are looked up as single values.</p>
  */
 @Repository
-public interface UserRepository extends JpaRepository<User, Long> {
+public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
 
     /** API 2.1.2 login and API 3.1.1 doctor registration duplicate check. */
     Optional<User> findByEmail(String email);

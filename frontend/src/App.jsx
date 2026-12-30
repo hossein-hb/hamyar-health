@@ -26,6 +26,7 @@ import AdminPaymentsPage from './features/admin/AdminPaymentsPage';
 import AdminFinancePage from './features/admin/AdminFinancePage';
 import AdminCancellationPolicyPage from './features/admin/AdminCancellationPolicyPage';
 import AdminScenariosPage from './features/admin/AdminScenariosPage';
+import AdminUsersPage from './features/admin/AdminUsersPage';
 import AdminTicketListPage from './features/admin/AdminTicketListPage';
 import AdminTicketDetailPage from './features/admin/AdminTicketDetailPage';
 import AssessmentPage from './features/assessment/AssessmentPage';
@@ -55,6 +56,7 @@ const protectedScreens = new Set([
   'doctor-availability',
   'doctor-pricing',
   'admin-dashboard',
+  'admin-users',
   'admin-doctors',
   'admin-reviews',
   'admin-specialties',
@@ -91,6 +93,7 @@ const paths = {
   'doctor-availability': '/doctor/availability',
   'doctor-pricing': '/doctor/pricing',
   'admin-dashboard': '/admin',
+  'admin-users': '/admin/users',
   'admin-doctors': '/admin/doctors',
   'admin-reviews': '/admin/reviews',
   'admin-specialties': '/admin/specialties',
@@ -147,6 +150,7 @@ const doctorAllowedScreens = new Set([
 
 const adminAllowedScreens = new Set([
   'admin-dashboard',
+  'admin-users',
   'admin-doctors',
   'admin-reviews',
   'admin-specialties',
@@ -628,6 +632,8 @@ export default function App() {
         return currentUser?.role === 'DOCTOR' ? <DoctorPricingPage /> : null;
       case 'admin-dashboard':
         return <AdminDashboardPage initialTab="OVERVIEW" onNavigate={navigate} />;
+      case 'admin-users':
+        return <AdminUsersPage />;
       case 'admin-doctors':
         return <AdminDashboardPage initialTab="DOCTORS" onNavigate={navigate} />;
       case 'admin-reviews':

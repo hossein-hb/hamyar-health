@@ -34,6 +34,44 @@ import { formatPersianPlainNumber } from '../../utils/text';
 
 const PAGE_SIZE = 10;
 
+const TRANSACTION_LABELS: Record<string, string> = {
+  APPOINTMENT_COMMISSION: 'کارمزد نوبت',
+  CANCELLATION_PENALTY: 'جریمه لغو نوبت',
+  DOCTOR_CANCELLATION_PENALTY: 'جریمه لغو پزشک',
+  REFUND_REVERSAL: 'برگشت بازپرداخت',
+  COMMISSION_REVERSAL: 'برگشت کارمزد',
+  APPOINTMENT_EARNING: 'درآمد نوبت',
+  CANCELLATION_COMPENSATION: 'غرامت لغو نوبت',
+  DEBT_CREATED: 'ثبت بدهی',
+  DEBT_REPAID: 'بازپرداخت بدهی',
+  EARNING_REVERSAL: 'برگشت درآمد',
+  WITHDRAWAL: 'برداشت'
+};
+
+const REFERENCE_LABELS: Record<string, string> = {
+  PAYMENT: 'پرداخت',
+  APPOINTMENT: 'نوبت',
+  REFUND: 'بازپرداخت',
+  WITHDRAWAL: 'برداشت',
+  CANCELLATION: 'لغو نوبت'
+};
+
+function transactionLabel(type?: string | null): string {
+  if (!type) return '—';
+  return TRANSACTION_LABELS[type.toUpperCase()] || type;
+}
+
+function referenceLabel(type?: string | null): string {
+  if (!type) return '—';
+  return REFERENCE_LABELS[type.toUpperCase()] || type;
+}
+
+function executionModeLabel(mode?: string | null): string {
+  if (!mode) return '';
+  if (mode.toUpperCase() === 'SIMULATED') return 'حالت شبیه‌سازی‌شده';
+  return mode;
+}
+
 function isCredit(entry: DoctorLedgerEntry): boolean {
   return Number(entry.amount) >= 0;
 }
@@ -116,7 +154,12 @@ export default function AdminFinancePage() {
                 </Box>
               </Stack>
               {summary?.executionMode && (
-                <Chip size="small" label={summary.executionMode} color="info" sx={{ mt: 1.5 }} />
+                <Chip
+                  size="small"
+                  label={executionModeLabel(summary.executionMode)}
+                  color="info"
+                  sx={{ mt: 1.5 }}
+                />
               )}
             </CardContent>
           </Card>
@@ -201,7 +244,7 @@ export default function AdminFinancePage() {
                                 size="small"
                                 variant="outlined"
                                 color={credit ? 'success' : 'error'}
-                                label={entry.transactionType || '—'}
+                                label={transactionLabel(entry.transactionType)}
                               />
                             </TableCell>
                             <TableCell
@@ -212,7 +255,7 @@ export default function AdminFinancePage() {
                             <TableCell>{formatToman(entry.balanceAfter)}</TableCell>
                             <TableCell>
                               {entry.referenceType
-                                ? `${entry.referenceType}${
+                                ? `${referenceLabel(entry.referenceType)}${
                                     entry.referenceId ? ` #${formatPersianPlainNumber(entry.referenceId)}` : ''
                                   }`
                                 : '—'}

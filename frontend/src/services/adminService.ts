@@ -11,6 +11,17 @@ export interface CommissionPolicy {
   createdAt: string;
 }
 
+export interface AdminUserItem {
+  id: number;
+  role: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  isActive: boolean;
+  createdAt?: string | null;
+  lastLoginAt?: string | null;
+}
+
 export interface AssessmentScenario {
   scenarioId: string;
   inputText: string;
@@ -53,7 +64,26 @@ export const adminService = {
       body: reason ? { reason } : undefined
     }),
 
-  updateUserStatus: (id: number, payload: { active: boolean; reason?: string }) =>
+  listUsers: (
+    params: {
+      q?: string;
+      role?: string;
+      isActive?: boolean;
+      page?: number;
+      size?: number;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.q) query.set('q', params.q);
+    if (params.role) query.set('role', params.role);
+    if (params.isActive !== undefined) query.set('isActive', String(params.isActive));
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<PageResponse<AdminUserItem>>(`/admin/users${qs ? `?${qs}` : ''}`);
+  },
+
+  updateUserStatus: (id: number, payload: { isActive: boolean }) =>
     apiRequest<void>(`/admin/users/${id}/status`, {
       method: 'PATCH',
       body: payload

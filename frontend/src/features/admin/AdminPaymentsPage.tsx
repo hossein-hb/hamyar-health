@@ -78,6 +78,36 @@ const PURPOSE_LABELS: Record<string, string> = {
   APPOINTMENT: 'پرداخت نوبت'
 };
 
+const GATEWAY_LABELS: Record<string, string> = {
+  ZARINPAL: 'زرین‌پال',
+  SANDBOX: 'درگاه آزمایشی',
+  SIMULATED: 'شبیه‌سازی‌شده',
+  WALLET: 'کیف پول',
+  MOCK: 'درگاه آزمایشی'
+};
+
+const EVENT_LABELS: Record<string, string> = {
+  INITIATED: 'آغاز پرداخت',
+  CALLBACK_RECEIVED: 'دریافت پاسخ درگاه',
+  VERIFIED: 'تأیید تراکنش',
+  APPROVED: 'تأیید پرداخت',
+  REJECTED: 'رد پرداخت',
+  CANCELED: 'لغو پرداخت',
+  EXPIRED: 'انقضای پرداخت',
+  REFUND_REQUESTED: 'درخواست بازپرداخت',
+  REFUND_COMPLETED: 'تکمیل بازپرداخت'
+};
+
+function gatewayLabel(gateway?: string | null): string {
+  if (!gateway) return '—';
+  return GATEWAY_LABELS[gateway.toUpperCase()] || gateway;
+}
+
+function eventLabel(event?: string | null): string {
+  if (!event) return '—';
+  return EVENT_LABELS[event.toUpperCase()] || event;
+}
+
 function statusLabel(status?: string | null): string {
   if (!status) return '—';
   return STATUS_LABELS[status] || status;
@@ -238,7 +268,7 @@ export default function AdminPaymentsPage() {
                               color={STATUS_COLORS[p.status] ?? 'default'}
                             />
                           </TableCell>
-                          <TableCell>{p.gateway || '—'}</TableCell>
+                          <TableCell>{gatewayLabel(p.gateway)}</TableCell>
                           <TableCell>{formatDateTime(p.createdAt)}</TableCell>
                           <TableCell>
                             <Button size="small" variant="outlined" onClick={() => openLogs(p)}>
@@ -297,7 +327,7 @@ export default function AdminPaymentsPage() {
                     spacing={1}
                     sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
                   >
-                    <Chip size="small" label={log.event} color="info" variant="outlined" />
+                    <Chip size="small" label={eventLabel(log.event)} color="info" variant="outlined" />
                     <Typography variant="caption" color="text.secondary">
                       {formatDateTime(log.createdAt)}
                     </Typography>

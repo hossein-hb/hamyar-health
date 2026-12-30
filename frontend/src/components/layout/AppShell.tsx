@@ -47,7 +47,8 @@ import {
   Percent as CommissionIcon,
   AccountBalance as FinanceIcon,
   Policy as PolicyIcon,
-  Science as ScenariosIcon
+  Science as ScenariosIcon,
+  ManageAccounts as UsersIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 import { notificationService } from '../../services/notificationService';
@@ -189,6 +190,7 @@ export function AppShell({
 
   const adminNavItems: NavItem[] = [
     { id: 'admin-dashboard', label: 'نمای کلی مدیریت', icon: <AdminPanelIcon />, section: 'مدیریت سامانه' },
+    { id: 'admin-users', label: 'مدیریت کاربران', icon: <UsersIcon /> },
     { id: 'admin-doctors', label: 'تأیید پزشکان', icon: <VerifyDoctorIcon /> },
     { id: 'admin-reviews', label: 'مدیریت نظرات', icon: <ReviewsIcon /> },
     { id: 'admin-specialties', label: 'تخصص‌های پزشکی', icon: <SpecialtiesIcon /> },

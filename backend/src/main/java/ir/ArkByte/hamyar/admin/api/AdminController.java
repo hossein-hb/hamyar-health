@@ -24,6 +24,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminRejectDoctorRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AdminReviewSummaryResponse;
 import ir.ArkByte.hamyar.admin.api.dto.AdminSpecialtyRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest;
+import ir.ArkByte.hamyar.admin.api.dto.AdminUserSummaryResponse;
 import ir.ArkByte.hamyar.admin.api.dto.AssessmentScenarioResponse;
 import ir.ArkByte.hamyar.admin.service.AdminService;
 import ir.ArkByte.hamyar.appointment.domain.ReviewModerationStatus;
@@ -32,6 +33,7 @@ import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
 import ir.ArkByte.hamyar.user.api.dto.UserSummaryResponse;
+import ir.ArkByte.hamyar.user.domain.RoleName;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -119,6 +121,25 @@ public class AdminController {
                                             @PathVariable Long id,
                                              @Valid @RequestBody AdminRejectDoctorRequest request) {
         return adminService.reject(principal.id(), id, request);
+    }
+
+    /** Administrator user search by role, active flag and text (name, e-mail, phone, national id). */
+    @Operation(operationId = "listUsersForAdmin", summary = "Search accounts",
+            description = """
+                    ADMIN only. Paginated account list with optional filters for role and active
+                    flag. `q` matches the full name, e-mail, phone or national id.
+                    """)
+    @ApiResponses(@ApiResponse(responseCode = "200", description = "One page of accounts."))
+    @GetMapping("/users")
+    public PageResponse<AdminUserSummaryResponse> users(
+            @RequestParam(required = false) RoleName role,
+            @Parameter(description = "Optional active flag.", example = "true")
+            @RequestParam(required = false) Boolean isActive,
+            @Parameter(description = "Search on name, e-mail, phone or national id.", example = "علی")
+            @RequestParam(required = false) String q,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return adminService.users(role, isActive, q, pageable);
     }
 
     /** 3.7.4 (S3) - enable or disable an account (never the caller's own). */
