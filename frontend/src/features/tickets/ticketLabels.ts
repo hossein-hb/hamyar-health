@@ -136,15 +136,33 @@ export function formatToman(amount: number | string | null | undefined): string 
   return `${amount} تومان`;
 }
 
+/**
+ * Standard date and time display across the app: Persian (Jalali) calendar, Tehran time zone,
+ * Persian digits. The backend value stays a Gregorian UTC instant.
+ */
 export function formatDateTime(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('fa-IR', {
+  return date.toLocaleString('fa-IR-u-ca-persian', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Asia/Tehran'
+  });
+}
+
+/** Date only, Persian (Jalali) calendar in Tehran time zone. */
+export function formatDate(value?: string | null): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('fa-IR-u-ca-persian', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Asia/Tehran'
   });
 }

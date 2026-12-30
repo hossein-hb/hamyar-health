@@ -30,6 +30,7 @@ import {
 } from '../../services/adminService';
 import { appointmentService, DoctorProfile, Specialty } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import { formatPersianPlainNumber } from '../../utils/text';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
 
@@ -370,7 +371,7 @@ export default function AdminDashboardPage() {
                   <Box>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                       <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                        نظر #{r.id}
+                        نظر #{formatPersianPlainNumber(r.id)}
                       </Typography>
                       <Chip
                         size="small"
@@ -379,11 +380,11 @@ export default function AdminDashboardPage() {
                       />
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
-                      پزشک: {r.doctorName || '—'} (شناسه {r.doctorId}) — نویسنده:{' '}
-                      {r.patientName || '—'} (شناسه {r.patientId})
+                      پزشک: {r.doctorName || '—'} (شناسه {formatPersianPlainNumber(r.doctorId)}) — نویسنده:{' '}
+                      {r.patientName || '—'} (شناسه {formatPersianPlainNumber(r.patientId)})
                     </Typography>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      امتیاز: {r.rating} از ۵
+                      امتیاز: {formatPersianPlainNumber(r.rating)} از ۵
                     </Typography>
                     {r.comment && (
                       <Typography variant="body2" color="text.secondary">
@@ -571,21 +572,21 @@ export default function AdminDashboardPage() {
       >
         {selectedReview && (
           <>
-            <DialogTitle>جزئیات نظر #{selectedReview.id}</DialogTitle>
+            <DialogTitle>جزئیات نظر #{formatPersianPlainNumber(selectedReview.id)}</DialogTitle>
             <DialogContent dividers>
               <Stack spacing={1.25}>
-                <Typography variant="body2">شناسه نظر: {selectedReview.id}</Typography>
+                <Typography variant="body2">شناسه نظر: {formatPersianPlainNumber(selectedReview.id)}</Typography>
                 <Typography variant="body2">
                   متن نظر: {selectedReview.comment?.trim() ? selectedReview.comment : 'بدون متن'}
                 </Typography>
                 <Typography variant="body2">
-                  امتیاز: {selectedReview.rating} از ۵
+                  امتیاز: {formatPersianPlainNumber(selectedReview.rating)} از ۵
                 </Typography>
                 <Typography variant="body2">
-                  پزشک: {selectedReview.doctorName || '—'} (شناسه {selectedReview.doctorId})
+                  پزشک: {selectedReview.doctorName || '—'} (شناسه {formatPersianPlainNumber(selectedReview.doctorId)})
                 </Typography>
                 <Typography variant="body2">
-                  نویسنده: {selectedReview.patientName || '—'} (شناسه {selectedReview.patientId})
+                  نویسنده: {selectedReview.patientName || '—'} (شناسه {formatPersianPlainNumber(selectedReview.patientId)})
                 </Typography>
                 <Typography variant="body2">
                   تاریخ ثبت: {formatDateTime(selectedReview.createdAt)}
@@ -607,7 +608,9 @@ export default function AdminDashboardPage() {
                 {selectedReview.moderatorName && (
                   <Typography variant="body2">
                     بررسی‌کننده: {selectedReview.moderatorName}
-                    {selectedReview.moderatorId ? ` (شناسه ${selectedReview.moderatorId})` : ''}
+                    {selectedReview.moderatorId
+                      ? ` (شناسه ${formatPersianPlainNumber(selectedReview.moderatorId)})`
+                      : ''}
                   </Typography>
                 )}
               </Stack>

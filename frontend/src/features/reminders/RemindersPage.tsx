@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -25,11 +25,14 @@ import {
 import {
   Delete as DeleteIcon,
   Edit as EditIcon,
-  AccessTime as TimeIcon
+  AccessTime as TimeIcon,
+  Event as EventIcon
 } from '@mui/icons-material';
 import { apiRequest } from '../../services/apiClient';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
+import { formatDateTime } from '../tickets/ticketLabels';
+import { formatPersianPlainNumber } from '../../utils/text';
 
 type BackendReminderType = 'PREPARATION' | 'APPOINTMENT';
 
@@ -56,7 +59,11 @@ const MAX_LEAD_TIME_MINUTES = 1440;
 const MAX_REMIND_BEFORE_HOURS = 24;
 const MAX_REMIND_BEFORE_MINUTES = 59;
 
-export default function RemindersPage() {
+interface RemindersPageProps {
+  role?: string;
+}
+
+export default function RemindersPage({ role }: RemindersPageProps = {}) {
   const [reminders, setReminders] = useState<BackendReminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,22 +85,43 @@ export default function RemindersPage() {
   // The card switch stores the on/off state immediately, so only one toggle runs at a time.
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
-  const fetchReminders = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const fetchReminders = useCallback(async (options: { silent?: boolean } = {}) => {
+    if (!options.silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
-      const data = await apiRequest<{ content: BackendReminder[] } | BackendReminder[]>('/reminders');
-      const list = Array.isArray(data) ? data : data.content || [];
+      const data = await apiRequest<{ content: BackendReminder[] } | BackendReminder[]>(
+        '/reminders?size=100&sort=remindAt,asc'
+      );
+      const list = Array.isArray(data) ? data : data?.content || [];
       setReminders(list);
     } catch (err: unknown) {
-      setError(extractErrorMessage(err, 'خطا در دریافت لیست یادآورها.'));
+      if (!options.silent) {
+        setError(extractErrorMessage(err, 'خطا در دریافت لیست یادآورها.'));
+      }
     } finally {
-      setLoading(false);
+      if (!options.silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchReminders();
+    void fetchReminders();
+  }, [fetchReminders]);
+
+  // New appointments create their reminders automatically; refresh on focus and periodically.
+  useEffect(() => {
+    const refresh = () => {
+      void fetchReminders({ silent: true });
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('hamyar:appointments-changed', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('hamyar:appointments-changed', refresh);
+    };
   }, [fetchReminders]);
 
   const openEditDialog = (r: BackendReminder) => {
@@ -120,17 +148,17 @@ export default function RemindersPage() {
     const nextFieldErrors: Record<string, string> = {};
     if (!hours.trim() || !Number.isInteger(hoursValue)
       || hoursValue < 0 || hoursValue > MAX_REMIND_BEFORE_HOURS) {
-      nextFieldErrors.hours = `ساعت را عددی بین ۰ و ${MAX_REMIND_BEFORE_HOURS} وارد کنید.`;
+      nextFieldErrors.hours = `ساعت را عددی بین ۰ و ${formatPersianPlainNumber(MAX_REMIND_BEFORE_HOURS)} وارد کنید.`;
     }
     if (!minutes.trim() || !Number.isInteger(minutesValue)
       || minutesValue < 0 || minutesValue > MAX_REMIND_BEFORE_MINUTES) {
-      nextFieldErrors.minutes = `دقیقه را عددی بین ۰ و ${MAX_REMIND_BEFORE_MINUTES} وارد کنید.`;
+      nextFieldErrors.minutes = `دقیقه را عددی بین ۰ و ${formatPersianPlainNumber(MAX_REMIND_BEFORE_MINUTES)} وارد کنید.`;
     }
     const totalMinutes = hoursValue * 60 + minutesValue;
     if (!nextFieldErrors.hours && !nextFieldErrors.minutes
       && (totalMinutes < MIN_LEAD_TIME_MINUTES || totalMinutes > MAX_LEAD_TIME_MINUTES)) {
       nextFieldErrors.minutes =
-        `زمان یادآوری باید بین ${MIN_LEAD_TIME_MINUTES} و ${MAX_LEAD_TIME_MINUTES} دقیقه پیش از نوبت باشد.`;
+        `زمان یادآوری باید بین ${formatPersianPlainNumber(MIN_LEAD_TIME_MINUTES)} و ${formatPersianPlainNumber(MAX_LEAD_TIME_MINUTES)} دقیقه پیش از نوبت باشد.`;
     }
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -192,12 +220,30 @@ export default function RemindersPage() {
     }
   };
 
-  const filteredReminders = reminders.filter((r) => {
-    const completed = r.isCompleted || r.status === 'COMPLETED';
-    if (tab === 'ACTIVE') return !completed;
-    if (tab === 'COMPLETED') return completed;
-    return true;
-  });
+  const filteredReminders = useMemo(() => {
+    const now = Date.now();
+    const startOf = (r: BackendReminder): number => {
+      const value = r.appointmentStartAt ? new Date(r.appointmentStartAt).getTime() : Number.NaN;
+      return Number.isFinite(value) ? value : Number.NaN;
+    };
+    return reminders
+      .filter((r) => {
+        const completed = r.isCompleted || r.status === 'COMPLETED';
+        if (tab === 'ACTIVE') return !completed;
+        if (tab === 'COMPLETED') return completed;
+        return true;
+      })
+      .sort((a, b) => {
+        const aStart = startOf(a);
+        const bStart = startOf(b);
+        const aUpcoming = Number.isFinite(aStart) && aStart >= now;
+        const bUpcoming = Number.isFinite(bStart) && bStart >= now;
+        if (aUpcoming && bUpcoming) return aStart - bStart;
+        if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+        if (Number.isFinite(aStart) && Number.isFinite(bStart)) return bStart - aStart;
+        return new Date(a.remindAt).getTime() - new Date(b.remindAt).getTime();
+      });
+  }, [reminders, tab]);
 
   // Preview of the occurrence the backend will store for the entered offset.
   const appointmentStart = editing?.appointmentStartAt ? new Date(editing.appointmentStartAt) : null;
@@ -217,15 +263,22 @@ export default function RemindersPage() {
             یادآورهای سلامت
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            مدیریت زمان مصرف داروها، آزمایش‌ها و کارهای روزانه
+            یادآورهای نوبت‌های پزشکی؛ نوبت‌های جدید به‌صورت خودکار در این فهرست نمایش داده می‌شوند.
           </Typography>
         </Box>
       </Box>
 
-      {error && <ErrorState message={error} onRetry={fetchReminders} />}
+      {role === 'DOCTOR' && (
+        <Alert severity="info" data-testid="doctor-reminders-notice">
+          یادآور هر نوبت به‌صورت خودکار برای بیمار ساخته می‌شود و نوبت‌های جدید پس از ثبت در این
+          فهرست به‌روزرسانی می‌شوند. افزودن دستی یادآور توسط پزشک در سرویس فعلی پشتیبانی نمی‌شود.
+        </Alert>
+      )}
+
+      {error && <ErrorState message={error} onRetry={() => void fetchReminders()} />}
 
       <Tabs value={tab} onChange={(_, v) => setTab(v)}>
-        <Tab label={`همه (${reminders.length})`} value="ALL" />
+        <Tab label={`همه (${formatPersianPlainNumber(reminders.length)})`} value="ALL" />
         <Tab label="فعال" value="ACTIVE" />
         <Tab label="تکمیل‌شده" value="COMPLETED" />
       </Tabs>
@@ -281,11 +334,26 @@ export default function RemindersPage() {
                         </Typography>
                       )}
 
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary' }}>
-                        <TimeIcon fontSize="small" />
-                        <Typography variant="caption">
-                          {r.remindAt ? new Date(r.remindAt).toLocaleString('fa-IR') : '—'}
-                        </Typography>
+                      <Stack spacing={0.75} sx={{ color: 'text.secondary' }}>
+                        {r.appointmentStartAt && (
+                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                            <EventIcon fontSize="small" color="primary" />
+                            <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                              زمان نوبت: {formatDateTime(r.appointmentStartAt)}
+                            </Typography>
+                            {new Date(r.appointmentStartAt).getTime() >= Date.now() ? (
+                              <Chip size="small" label="نوبت پیش‌رو" color="primary" variant="outlined" />
+                            ) : (
+                              <Chip size="small" label="نوبت گذشته" color="default" variant="outlined" />
+                            )}
+                          </Stack>
+                        )}
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <TimeIcon fontSize="small" />
+                          <Typography variant="caption">
+                            زمان یادآوری: {r.remindAt ? formatDateTime(r.remindAt) : '—'}
+                          </Typography>
+                        </Stack>
                       </Stack>
 
                       <Divider />
@@ -356,7 +424,7 @@ export default function RemindersPage() {
                   fullWidth
                   disabled={saving || !active}
                   error={Boolean(fieldErrors.hours)}
-                  helperText={fieldErrors.hours || `بین ۰ و ${MAX_REMIND_BEFORE_HOURS}`}
+                  helperText={fieldErrors.hours || `بین ۰ و ${formatPersianPlainNumber(MAX_REMIND_BEFORE_HOURS)}`}
                   slotProps={{ htmlInput: { min: 0, max: MAX_REMIND_BEFORE_HOURS, step: 1 } }}
                 />
                 <TextField
@@ -371,7 +439,7 @@ export default function RemindersPage() {
                   fullWidth
                   disabled={saving || !active}
                   error={Boolean(fieldErrors.minutes)}
-                  helperText={fieldErrors.minutes || `بین ۰ و ${MAX_REMIND_BEFORE_MINUTES}`}
+                  helperText={fieldErrors.minutes || `بین ۰ و ${formatPersianPlainNumber(MAX_REMIND_BEFORE_MINUTES)}`}
                   slotProps={{ htmlInput: { min: 0, max: MAX_REMIND_BEFORE_MINUTES, step: 1 } }}
                 />
               </Stack>
@@ -380,7 +448,7 @@ export default function RemindersPage() {
               </Typography>
               {previewRemindAt && (
                 <Typography variant="caption" color="text.secondary">
-                  زمان یادآوری جدید: {previewRemindAt.toLocaleString('fa-IR')}
+                  زمان یادآوری جدید: {formatDateTime(previewRemindAt.toISOString())}
                 </Typography>
               )}
             </Stack>

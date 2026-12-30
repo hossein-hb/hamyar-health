@@ -304,6 +304,7 @@ export default function DoctorBookingPage({
         sessionType,
         ...(trimmedReason ? { reason: trimmedReason } : {})
       });
+      window.dispatchEvent(new Event('hamyar:appointments-changed'));
       setBookingSuccess(
         booked?.status === 'PENDING_PAYMENT'
           ? `نوبت ثبت شد و در انتظار پرداخت است. مهلت پرداخت: ${formatDateTime(booked.paymentExpiresAt)}`
@@ -451,14 +452,7 @@ export default function DoctorBookingPage({
                       <BookIcon fontSize="small" />
                       <Typography variant="body2">
                         {doc.firstAvailableSlot
-                          ? `اولین نوبت آزاد: ${new Date(doc.firstAvailableSlot).toLocaleString('fa-IR', {
-                              weekday: 'short',
-                              month: 'short',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              timeZone: APPOINTMENT_TIME_ZONE
-                            })}`
+                          ? `اولین نوبت آزاد: ${formatDateTime(doc.firstAvailableSlot)}`
                           : NO_FREE_APPOINTMENT}
                       </Typography>
                     </Stack>

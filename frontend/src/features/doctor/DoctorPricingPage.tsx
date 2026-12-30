@@ -259,7 +259,7 @@ export default function DoctorPricingPage() {
   };
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 960, mx: 'auto' }}>
+    <Stack spacing={3} sx={{ width: '100%' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
         <PaymentsIcon color="primary" />
         <Box>

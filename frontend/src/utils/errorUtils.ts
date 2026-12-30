@@ -2,6 +2,20 @@ import { ApiFieldError } from '../types/auth';
 
 const DEFAULT_PERSIAN_ERROR = 'خطایی در انجام عملیات رخ داد. لطفاً دوباره تلاش کنید.';
 const NETWORK_PERSIAN_ERROR = 'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.';
+const GENERIC_FIELD_ERROR = 'مقدار واردشده معتبر نیست. لطفاً ورودی را بررسی کنید.';
+
+/** Understandable Persian messages for common fields when the server returns a raw pattern. */
+const FIELD_FALLBACKS: Record<string, string> = {
+  email: 'نشانی ایمیل معتبر نیست. نمونه صحیح: name@example.com',
+  phone: 'شماره تماس معتبر نیست. نمونه صحیح: ۰۹۱۲۳۴۵۶۷۸۹',
+  nationalId: 'کد ملی باید دقیقاً ۱۰ رقم باشد.',
+  licenseNumber: 'شماره نظام پزشکی معتبر نیست.',
+  medicalLicense: 'شماره نظام پزشکی معتبر نیست.',
+  password: 'رمز عبور باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.',
+  fullName: 'نام و نام خانوادگی را کامل وارد کنید.',
+  hours: 'ساعت باید عددی بین ۰ تا ۲۴ باشد.',
+  minutes: 'دقیقه باید عددی بین ۰ تا ۵۹ باشد.'
+};
 
 function looksLikeInternalDetail(msg: string): boolean {
   const lower = msg.toLowerCase();
@@ -18,12 +32,39 @@ function looksLikeInternalDetail(msg: string): boolean {
   );
 }
 
+/**
+ * True for raw regex patterns and English technical validation text that users must not see.
+ * Messages written in Persian are kept as they are.
+ */
+export function looksLikeTechnicalValidationMessage(msg: string): boolean {
+  const trimmed = msg.trim();
+  if (!trimmed) return false;
+  if (/[\^$\\]|\[[^\]]*\]|\{[^}]*\}|\(\?|\\d|\\w/.test(trimmed)) return true;
+  if (/regex|regexp|pattern|must match|must be|must not|should be|invalid|not valid|constraint|size must/i.test(trimmed)) {
+    return true;
+  }
+  // Latin-only technical text: the UI is Persian.
+  if (!/[\u0600-\u06FF]/.test(trimmed) && /[A-Za-z]/.test(trimmed)) return true;
+  return false;
+}
+
+/** Converts a server field error to a clear Persian message. */
+export function friendlyFieldErrorMessage(field: string | undefined, message: string): string {
+  const trimmed = message.trim();
+  if (!trimmed || looksLikeInternalDetail(trimmed) || looksLikeTechnicalValidationMessage(trimmed)) {
+    return (field && FIELD_FALLBACKS[field]) || GENERIC_FIELD_ERROR;
+  }
+  return trimmed;
+}
+
 export function extractErrorMessage(err: unknown, fallback: string = DEFAULT_PERSIAN_ERROR): string {
   if (!err) return fallback;
 
   if (typeof err === 'string') {
     const trimmed = err.trim();
-    if (!trimmed || looksLikeInternalDetail(trimmed)) return fallback;
+    if (!trimmed || looksLikeInternalDetail(trimmed) || looksLikeTechnicalValidationMessage(trimmed)) {
+      return fallback;
+    }
     return trimmed;
   }
 
@@ -36,10 +77,14 @@ export function extractErrorMessage(err: unknown, fallback: string = DEFAULT_PER
     }
 
     if (typeof record.message === 'string' && record.message.trim()) {
-      if (looksLikeInternalDetail(record.message)) {
+      const message = record.message.trim();
+      if (looksLikeInternalDetail(message)) {
         return err instanceof TypeError ? NETWORK_PERSIAN_ERROR : fallback;
       }
-      return record.message.trim();
+      if (looksLikeTechnicalValidationMessage(message)) {
+        return fallback;
+      }
+      return message;
     }
   }
 
@@ -58,7 +103,7 @@ export function extractFieldErrors(err: unknown): Record<string, string> {
     if (item && typeof item === 'object') {
       const fieldObj = item as Partial<ApiFieldError>;
       if (typeof fieldObj.field === 'string' && typeof fieldObj.message === 'string' && fieldObj.message.trim()) {
-        result[fieldObj.field] = fieldObj.message.trim();
+        result[fieldObj.field] = friendlyFieldErrorMessage(fieldObj.field, fieldObj.message);
       }
     }
   }

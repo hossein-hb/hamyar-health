@@ -20,7 +20,7 @@ export default function DoctorPendingVerificationPage({
   const isRejected = status === 'REJECTED';
 
   return (
-    <Box dir="rtl" sx={{ maxWidth: 620, mx: 'auto', py: { xs: 3, sm: 6 } }}>
+    <Box dir="rtl" sx={{ width: '100%', py: { xs: 3, sm: 6 } }}>
       <Card>
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
           <Stack spacing={3} sx={{ alignItems: 'center', textAlign: 'center' }}>
@@ -50,7 +50,7 @@ export default function DoctorPendingVerificationPage({
             </Box>
 
             {isRejected && rejectionReason && (
-              <Alert severity="error" sx={{ width: '100%', textAlign: 'right' }}>
+              <Alert severity="error" sx={{ width: '100%', textAlign: 'start' }}>
                 <strong>دلیل رد درخواست:</strong> {rejectionReason}
               </Alert>
             )}

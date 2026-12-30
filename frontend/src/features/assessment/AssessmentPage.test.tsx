@@ -146,4 +146,69 @@ describe('AssessmentPage', () => {
 
     await waitFor(() => expect(screen.getByText('خطا در تحلیل علائم.')).toBeTruthy());
   });
+
+  it('shows an error and no success message when feedback submission fails', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return {
+          content: [assessment()],
+          totalElements: 1,
+          totalPages: 1,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      if (url === '/assessments/77' && !options?.method) {
+        return assessment() as never;
+      }
+      if (url === '/assessments/77/feedback' && options?.method === 'POST') {
+        throw new Error('برای این ارزیابی قبلاً بازخورد ثبت شده است');
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    await screen.findByText('مغز و اعصاب');
+    fireEvent.click(screen.getByRole('button', { name: 'جزئیات' }));
+    await waitFor(() => expect(screen.getByTestId('assessment-details')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText('امتیاز ۴'));
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت بازخورد' }));
+
+    expect(await screen.findByTestId('feedback-error')).toBeTruthy();
+    expect(screen.getByTestId('feedback-error').textContent).toContain('بازخورد');
+    expect(screen.queryByTestId('feedback-success')).toBeNull();
+  });
+
+  it('shows a success message only after the feedback request resolves', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return {
+          content: [assessment()],
+          totalElements: 1,
+          totalPages: 1,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      if (url === '/assessments/77' && !options?.method) {
+        return assessment() as never;
+      }
+      if (url === '/assessments/77/feedback' && options?.method === 'POST') {
+        return assessment({ usefulnessRating: 4 }) as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    await screen.findByText('مغز و اعصاب');
+    fireEvent.click(screen.getByRole('button', { name: 'جزئیات' }));
+    await waitFor(() => expect(screen.getByTestId('assessment-details')).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText('امتیاز ۴'));
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت بازخورد' }));
+
+    expect(await screen.findByTestId('feedback-recorded')).toBeTruthy();
+    expect(screen.queryByTestId('feedback-error')).toBeNull();
+  });
 });

@@ -86,8 +86,8 @@ describe('AdminDashboardPage review moderation', () => {
     });
     const card = await screen.findByTestId('review-card-77');
     expect(within(card).getByText('در انتظار بررسی')).toBeDefined();
-    expect(within(card).getByText('پزشک: دکتر مریم احمدی (شناسه 12) — نویسنده: سارا محمدی (شناسه 41)')).toBeDefined();
-    expect(within(card).getByText('امتیاز: 5 از ۵')).toBeDefined();
+    expect(within(card).getByText('پزشک: دکتر مریم احمدی (شناسه ۱۲) — نویسنده: سارا محمدی (شناسه ۴۱)')).toBeDefined();
+    expect(within(card).getByText('امتیاز: ۵ از ۵')).toBeDefined();
   });
 
   it('opens complete review details for the admin', async () => {
@@ -102,17 +102,17 @@ describe('AdminDashboardPage review moderation', () => {
     await waitFor(() => {
       expect(mockedService.getReview).toHaveBeenCalledWith(77);
     });
-    expect(within(dialog).getByText('شناسه نظر: 77')).toBeDefined();
+    expect(within(dialog).getByText('شناسه نظر: ۷۷')).toBeDefined();
     expect(
       within(dialog).getByText('متن نظر: برخورد بسیار خوب و توضیحات کامل بود.')
     ).toBeDefined();
-    expect(within(dialog).getByText('امتیاز: 5 از ۵')).toBeDefined();
-    expect(within(dialog).getByText('پزشک: دکتر مریم احمدی (شناسه 12)')).toBeDefined();
-    expect(within(dialog).getByText('نویسنده: سارا محمدی (شناسه 41)')).toBeDefined();
+    expect(within(dialog).getByText('امتیاز: ۵ از ۵')).toBeDefined();
+    expect(within(dialog).getByText('پزشک: دکتر مریم احمدی (شناسه ۱۲)')).toBeDefined();
+    expect(within(dialog).getByText('نویسنده: سارا محمدی (شناسه ۴۱)')).toBeDefined();
     expect(within(dialog).getByText('تأیید شده')).toBeDefined();
     expect(within(dialog).getByText(/تاریخ ثبت:/)).toBeDefined();
     expect(within(dialog).getByText(/تاریخ بررسی:/)).toBeDefined();
-    expect(within(dialog).getByText('بررسی‌کننده: مدیر سامانه (شناسه 1)')).toBeDefined();
+    expect(within(dialog).getByText('بررسی‌کننده: مدیر سامانه (شناسه ۱)')).toBeDefined();
   });
 
   it('filters by all, approved and rejected statuses', async () => {

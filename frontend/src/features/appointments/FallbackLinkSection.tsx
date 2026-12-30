@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Link,
   Stack,
   TextField,
   Typography
@@ -474,13 +475,27 @@ export default function FallbackLinkSection({
             <Box data-testid="fallback-link-current">
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography
-                    variant="body1"
-                    data-testid="fallback-link-url"
-                    sx={{ wordBreak: 'break-all' }}
-                  >
-                    {link.url}
-                  </Typography>
+                  {!expired && safeUrl ? (
+                    <Link
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      dir="ltr"
+                      underline="hover"
+                      data-testid="fallback-link-url"
+                      sx={{ wordBreak: 'break-all', fontWeight: 600, textAlign: 'start' }}
+                    >
+                      {link.url}
+                    </Link>
+                  ) : (
+                    <Typography
+                      variant="body1"
+                      data-testid="fallback-link-url"
+                      sx={{ wordBreak: 'break-all' }}
+                    >
+                      {link.url}
+                    </Typography>
+                  )}
                   {expired && (
                     <Typography variant="caption" color="error" data-testid="fallback-link-expired">
                       منقضی شده

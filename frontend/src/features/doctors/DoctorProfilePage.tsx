@@ -17,7 +17,7 @@ import {
   Stack,
   Typography
 } from '@mui/material';
-import { ArrowBack as BackIcon } from '@mui/icons-material';
+import { ArrowForward as BackIcon } from '@mui/icons-material';
 import {
   appointmentService,
   type AppointmentSummary,
@@ -360,7 +360,7 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
     selectedAppointmentId !== null && submittedAppointmentIds.has(selectedAppointmentId);
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 920, mx: 'auto' }}>
+    <Stack spacing={3} sx={{ width: '100%' }}>
       <Box>
         <Button
           variant="text"
@@ -398,6 +398,7 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
                     precision={0.1}
                     readOnly
                     size="small"
+                    getLabelText={(value) => `امتیاز ${Number(value).toLocaleString('fa-IR')}`}
                     aria-label="میانگین امتیاز"
                   />
                   <Typography variant="body2" data-testid="doctor-rating-summary">
@@ -559,6 +560,7 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
                               value={review.rating}
                               readOnly
                               size="small"
+                              getLabelText={(value) => `امتیاز ${value.toLocaleString('fa-IR')}`}
                               aria-label={`امتیاز ${review.rating.toLocaleString('fa-IR')} از ۵`}
                             />
                             <Typography variant="caption" color="text.secondary">

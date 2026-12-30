@@ -5,7 +5,13 @@ import { appointmentService, AppointmentSummary } from '../../services/appointme
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
-import { appointmentSessionTypeLabel, appointmentStatusColor, appointmentStatusLabel } from '../appointments/appointmentLabels';
+import {
+  appointmentSessionTypeLabel,
+  appointmentStatusColor,
+  appointmentStatusLabel
+} from '../appointments/appointmentLabels';
+import { formatDateTime } from '../tickets/ticketLabels';
+import { formatPersianPlainNumber } from '../../utils/text';
 
 interface PatientDashboardPageProps {
   onNavigate: (screenId: string, params?: Record<string, unknown>) => void;
@@ -20,8 +26,18 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
     setLoading(true);
     setError('');
     try {
-      const data = await appointmentService.listMyAppointments({ size: 5 });
-      setAppointments(data?.content || []);
+      const data = await appointmentService.listMyAppointments({ page: 0, size: 20 });
+      const now = Date.now();
+      const sorted = [...(data?.content || [])].sort((a, b) => {
+        const aTime = new Date(a.startAt).getTime();
+        const bTime = new Date(b.startAt).getTime();
+        const aUpcoming = aTime >= now;
+        const bUpcoming = bTime >= now;
+        if (aUpcoming && bUpcoming) return aTime - bTime;
+        if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+        return bTime - aTime;
+      });
+      setAppointments(sorted.slice(0, 5));
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری داشبورد.'));
     } finally {
@@ -63,9 +79,9 @@ export default function PatientDashboardPage({ onNavigate }: PatientDashboardPag
             <Button size="small" startIcon={<AddIcon />} onClick={() => onNavigate('doctors-list')}>رزرو نوبت</Button>
           </Box>
           {appointments.length === 0 ? <EmptyState title="نوبتی ثبت نشده است" /> : <Stack spacing={1.5}>
-            {appointments.map((a) => <Box key={a.id} sx={{ p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
-              <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{a.doctor?.name || a.doctorName || `نوبت #${a.id}`}</Typography>
-                <Typography variant="caption" color="text.secondary">{new Date(a.startAt).toLocaleString('fa-IR')} — {appointmentSessionTypeLabel(a.sessionType)}</Typography></Box>
+            {appointments.map((a) => <Box key={a.id} sx={{ p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+              <Box><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{a.doctor?.name || a.doctorName || `نوبت #${formatPersianPlainNumber(a.id)}`}</Typography>
+                <Typography variant="caption" color="text.secondary">{formatDateTime(a.startAt)} — {appointmentSessionTypeLabel(a.sessionType)}</Typography></Box>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                 <Chip size="small" label={appointmentStatusLabel(a.status)} color={appointmentStatusColor(a.status)} />
                 <Button size="small" onClick={() => onNavigate('appointment-detail', { id: a.id })}>

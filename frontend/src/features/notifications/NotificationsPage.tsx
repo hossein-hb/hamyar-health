@@ -107,6 +107,7 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
         setItems((previous) =>
           previous.map((entry) => (entry.id === item.id ? { ...entry, isRead: true } : entry))
         );
+        window.dispatchEvent(new Event('hamyar:notifications-changed'));
       } catch {
         // A failed read receipt must not block opening the referenced item.
       }
@@ -124,6 +125,7 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
     setActionError('');
     try {
       await notificationService.markAllRead();
+      window.dispatchEvent(new Event('hamyar:notifications-changed'));
       await loadNotifications();
     } catch (err: unknown) {
       setActionError(extractErrorMessage(err, 'خطا در خواندن همه اعلان‌ها.'));

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppBar,
+  Badge,
   Box,
   Divider,
   Drawer,
@@ -41,6 +42,8 @@ import {
   AccountBalanceWallet as WalletIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
+import { notificationService } from '../../services/notificationService';
+import { formatPersianNumber } from '../../utils/text';
 
 const DRAWER_WIDTH = 272;
 
@@ -76,6 +79,83 @@ export function AppShell({
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  const refreshUnread = useCallback(async () => {
+    if (!currentUser) {
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const result = await notificationService.list({ unreadOnly: true, page: 0, size: 1 });
+      const count =
+        typeof result?.totalElements === 'number'
+          ? result.totalElements
+          : Array.isArray(result?.content)
+          ? result.content.length
+          : 0;
+      setUnreadCount(Math.max(0, count));
+    } catch {
+      // The badge is a hint only; a failed poll must not disturb the page.
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    void refreshUnread();
+    const handleRefresh = () => {
+      void refreshUnread();
+    };
+    const timer = window.setInterval(handleRefresh, 60_000);
+    window.addEventListener('focus', handleRefresh);
+    window.addEventListener('hamyar:notifications-changed', handleRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleRefresh);
+      window.removeEventListener('hamyar:notifications-changed', handleRefresh);
+    };
+  }, [refreshUnread, activeScreen]);
+
+  // Reveal animation for cards that enter the viewport; disabled for reduced motion.
+  useEffect(() => {
+    const root = mainRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return undefined;
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return undefined;
+
+    const observed = new WeakSet<Element>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('reveal-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.06, rootMargin: '0px 0px -32px 0px' }
+    );
+
+    const scan = () => {
+      root.querySelectorAll<HTMLElement>('.MuiCard-root, [data-reveal]').forEach((element, index) => {
+        if (observed.has(element) || element.closest('.MuiDialog-root, .MuiPopover-root')) return;
+        observed.add(element);
+        element.classList.add('reveal-item');
+        element.style.setProperty('--reveal-delay', `${Math.min(index % 8, 7) * 40}ms`);
+        observer.observe(element);
+      });
+    };
+
+    scan();
+    const mutationObserver = new MutationObserver(scan);
+    mutationObserver.observe(root, { childList: true, subtree: true });
+    return () => {
+      mutationObserver.disconnect();
+      observer.disconnect();
+    };
+  }, [activeScreen]);
 
   const patientNavItems: NavItem[] = [
     { id: 'patient-dashboard', label: 'داشبورد سلامت', icon: <DashboardIcon /> },
@@ -121,6 +201,10 @@ export function AppShell({
     if (isMobile) setMobileOpen(false);
   };
 
+  const bellLabel = unreadCount
+    ? `اعلان‌ها، ${formatPersianNumber(unreadCount)} اعلان خوانده‌نشده`
+    : 'اعلان‌ها';
+
   const drawerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <Toolbar sx={{ px: 2.5, py: 2, gap: 1.5 }}>
@@ -157,6 +241,8 @@ export function AppShell({
                 sx={{
                   borderRadius: 2.5,
                   py: elderlyMode ? 1.5 : 1,
+                  transition: 'background-color .18s ease, transform .18s ease',
+                  '&:hover': { transform: 'translateX(-2px)' },
                   '&.Mui-selected': {
                     bgcolor: 'primary.main',
                     color: 'primary.contrastText',
@@ -186,7 +272,7 @@ export function AppShell({
               <ListItemButton
                 selected={selected}
                 onClick={() => handleNavClick(item.id)}
-                sx={{ borderRadius: 2.5 }}
+                sx={{ borderRadius: 2.5, transition: 'background-color .18s ease' }}
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
                 <ListItemText primary={item.label} />
@@ -205,10 +291,11 @@ export function AppShell({
         color="inherit"
         sx={{
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
-          ml: { md: `${DRAWER_WIDTH}px` },
+          ms: { md: `${DRAWER_WIDTH}px` },
           borderBottom: '1px solid',
           borderColor: 'divider',
-          bgcolor: 'background.paper'
+          bgcolor: 'background.paper',
+          boxShadow: '0 1px 0 rgba(15,23,42,.04)'
         }}
       >
         <Toolbar sx={{ justifyContent: 'space-between', gap: 1 }}>
@@ -233,6 +320,37 @@ export function AppShell({
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            {currentUser && (
+              <Tooltip title={bellLabel}>
+                <IconButton
+                  onClick={() => onNavigate('notifications')}
+                  aria-label={bellLabel}
+                  size="small"
+                  data-testid="notification-bell"
+                >
+                  <Badge
+                    badgeContent={
+                      unreadCount > 99 ? '۹۹+' : unreadCount > 0 ? formatPersianNumber(unreadCount) : 0
+                    }
+                    color="error"
+                    overlap="circular"
+                    max={99}
+                    className={unreadCount > 0 ? 'notification-badge-pulse' : undefined}
+                    anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
+                    sx={{
+                      '& .MuiBadge-badge': {
+                        bgcolor: '#DC2626',
+                        color: '#FFFFFF',
+                        fontWeight: 700,
+                        fontSize: '0.68rem'
+                      }
+                    }}
+                  >
+                    <NotificationsIcon />
+                  </Badge>
+                </IconButton>
+              </Tooltip>
+            )}
             {currentUser ? (
               <>
                 <IconButton
@@ -298,7 +416,7 @@ export function AppShell({
             '& .MuiDrawer-paper': {
               boxSizing: 'border-box',
               width: DRAWER_WIDTH,
-              borderLeft: '1px solid',
+              borderInlineEnd: '1px solid',
               borderColor: 'divider'
             }
           }}
@@ -309,14 +427,17 @@ export function AppShell({
 
       <Box
         component="main"
+        ref={mainRef}
         sx={{
           flexGrow: 1,
+          minWidth: 0,
           p: { xs: 2, sm: 3, md: 4 },
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          minHeight: '100vh',
           mt: 8
         }}
       >
-        <Box sx={{ maxWidth: 1280, mx: 'auto', width: '100%' }}>
+        <Box key={activeScreen} className="page-transition" sx={{ width: '100%' }}>
           {children}
         </Box>
       </Box>

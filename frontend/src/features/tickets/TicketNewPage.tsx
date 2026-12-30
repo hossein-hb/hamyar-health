@@ -152,10 +152,19 @@ function appointmentOptionLabel(appointment: AppointmentSummary, role: 'PATIENT'
   const date = new Date(appointment.startAt);
   const datePart = Number.isNaN(date.getTime())
     ? '—'
-    : date.toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
+    : date.toLocaleDateString('fa-IR-u-ca-persian', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        timeZone: 'Asia/Tehran'
+      });
   const timePart = Number.isNaN(date.getTime())
     ? '—'
-    : date.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    : date.toLocaleTimeString('fa-IR-u-ca-persian', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Tehran'
+      });
   const otherParty =
     role === 'PATIENT'
       ? appointment.doctor?.name || appointment.doctorName || 'پزشک'
@@ -544,7 +553,7 @@ export default function TicketNewPage({ role, initialParams, onNavigate }: Ticke
                     error={Boolean(fieldErrors.description)}
                     helperText={
                       fieldErrors.description ||
-                      `حداقل ۱۰ و حداکثر 2000 کاراکتر — ${description.length.toLocaleString(
+                      `حداقل ۱۰ و حداکثر ۲۰۰۰ کاراکتر — ${description.length.toLocaleString(
                         'fa-IR'
                       )} از ۲۰۰۰`
                     }

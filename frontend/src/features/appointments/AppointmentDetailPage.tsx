@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 import {
   AccountBalanceWallet as WalletIcon,
-  ArrowBack as BackIcon,
+  ArrowForward as BackIcon,
   Cancel as CancelIcon,
   EventAvailable as EventIcon,
   Payment as PaymentIcon,
@@ -45,8 +45,10 @@ import {
   formatAppointmentTime,
   formatCountdown,
   formatDurationMinutes,
-  paymentStatusLabel
+  paymentStatusLabel,
+  sessionStatusLabel
 } from './appointmentLabels';
+import { formatPersianPlainNumber } from '../../utils/text';
 import { isDeadlinePassed, usePaymentCountdown } from './usePaymentCountdown';
 import ReviewForm from '../reviews/ReviewForm';
 import MedicalDocumentsSection from './MedicalDocumentsSection';
@@ -62,6 +64,7 @@ interface AppointmentDetailPageProps {
 
 const isInsufficientBalance = (_err: unknown, message: string): boolean =>
   message.includes('موجودی کیف پول');
+
 
 const isExpiredError = (err: unknown, message: string): boolean => {
   const record = err as { status?: number; code?: string } | null;
@@ -521,7 +524,7 @@ export default function AppointmentDetailPage({
     session?.sessionType === 'VIRTUAL' ? toJaasMeetingConfig(session.meeting) : null;
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 880, mx: 'auto' }}>
+    <Stack spacing={3} sx={{ width: '100%' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
         <Button
           variant="text"
@@ -605,7 +608,7 @@ export default function AppointmentDetailPage({
 
             <Stack spacing={1}>
               <Typography variant="body1" data-testid="appointment-id">
-                شناسه نوبت: #{appointment.id}
+                شناسه نوبت: #{formatPersianPlainNumber(appointment.id)}
               </Typography>
               <Typography variant="body1" data-testid="appointment-date">
                 تاریخ: {formatAppointmentDate(appointment.startAt)}
@@ -782,8 +785,8 @@ export default function AppointmentDetailPage({
                   {!sessionLoading && !sessionError && !sessionNotice && session && (
                     <>
                       <Typography variant="body2" color="text.secondary" data-testid="session-details">
-                        وضعیت جلسه: {session.status} — زمان جلسه: {formatDateTime(session.startAt)} تا{' '}
-                        {formatDateTime(session.endAt)}
+                        وضعیت جلسه: {sessionStatusLabel(session.status)} — زمان جلسه:{' '}
+                        {formatDateTime(session.startAt)} تا {formatDateTime(session.endAt)}
                       </Typography>
                       {activeMeeting ? (
                         <JaasMeeting meeting={activeMeeting} onClose={handleCloseMeeting} />

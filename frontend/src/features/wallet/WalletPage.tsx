@@ -13,7 +13,7 @@ import {
 import {
   AccountBalanceWallet as WalletIcon,
   Add as AddIcon,
-  ArrowBack as BackIcon,
+  ArrowForward as BackIcon,
   ReceiptLong as ReceiptIcon
 } from '@mui/icons-material';
 import {
@@ -154,7 +154,7 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
   };
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 920, mx: 'auto' }}>
+    <Stack spacing={3} sx={{ width: '100%' }}>
       <Box>
         <Typography variant="h4" sx={{ fontWeight: 800 }} gutterBottom>
           کیف پول من

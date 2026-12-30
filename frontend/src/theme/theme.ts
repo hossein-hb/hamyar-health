@@ -162,7 +162,10 @@ export function createHamyarTheme({
             borderRadius: 10,
             fontSize: scalePx(14, scale),
             padding: elderlyMode ? '12px 22px' : '8px 18px',
-            minHeight: elderlyMode ? 48 : 40
+            minHeight: elderlyMode ? 48 : 40,
+            transition:
+              'background-color 180ms cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 0.61, 0.36, 1), transform 150ms cubic-bezier(0.22, 0.61, 0.36, 1), border-color 180ms ease',
+            '&:active': { transform: 'scale(0.98)' }
           },
           sizeLarge: {
             fontSize: scalePx(15.5, scale)
@@ -187,13 +190,44 @@ export function createHamyarTheme({
         styleOverrides: {
           root: {
             border: highContrast ? '1.5px solid #94A3B8' : '1px solid #E2E8F0',
-            borderRadius: 14
+            borderRadius: 14,
+            transition:
+              'box-shadow 220ms cubic-bezier(0.22, 0.61, 0.36, 1), border-color 220ms ease, transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1)'
           }
         }
       },
       MuiPaper: {
         defaultProps: {
           elevation: 0
+        }
+      },
+      MuiDialog: {
+        styleOverrides: {
+          paper: {
+            borderRadius: 18,
+            animation: 'hamyar-dialog-in 220ms cubic-bezier(0.22, 0.61, 0.36, 1)'
+          }
+        }
+      },
+      MuiPopover: {
+        styleOverrides: {
+          paper: {
+            animation: 'hamyar-menu-pop 180ms cubic-bezier(0.22, 0.61, 0.36, 1)'
+          }
+        }
+      },
+      MuiMenu: {
+        styleOverrides: {
+          paper: {
+            animation: 'hamyar-menu-pop 180ms cubic-bezier(0.22, 0.61, 0.36, 1)'
+          }
+        }
+      },
+      MuiSkeleton: {
+        styleOverrides: {
+          root: {
+            borderRadius: 8
+          }
         }
       },
       MuiTextField: {

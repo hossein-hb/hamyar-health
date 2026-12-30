@@ -99,7 +99,7 @@ export default function OtpVerificationStep({
           <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>
             کد تأیید به ایمیل زیر ارسال شد:
           </div>
-          <div style={{ fontWeight: '700', fontSize: 'var(--font-size-sm)', direction: 'ltr', textAlign: 'right' }}>
+          <div style={{ fontWeight: '700', fontSize: 'var(--font-size-sm)', direction: 'ltr', textAlign: 'center' }}>
             {email}
           </div>
         </div>
