@@ -667,23 +667,31 @@ export default function App() {
           <AdminDashboardPage initialTab="OVERVIEW" onNavigate={navigate} />
         ) : null;
       case 'admin-users':
-        return <AdminUsersPage />;
+        return currentUser?.role === 'ADMIN' ? <AdminUsersPage /> : null;
       case 'admin-doctors':
-        return <AdminDashboardPage initialTab="DOCTORS" onNavigate={navigate} />;
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminDashboardPage initialTab="DOCTORS" onNavigate={navigate} />
+        ) : null;
       case 'admin-reviews':
-        return <AdminDashboardPage initialTab="REVIEWS" onNavigate={navigate} />;
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminDashboardPage initialTab="REVIEWS" onNavigate={navigate} />
+        ) : null;
       case 'admin-specialties':
-        return <AdminDashboardPage initialTab="SPECIALTIES" onNavigate={navigate} />;
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminDashboardPage initialTab="SPECIALTIES" onNavigate={navigate} />
+        ) : null;
       case 'admin-commission':
-        return <AdminDashboardPage initialTab="COMMISSION" onNavigate={navigate} />;
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminDashboardPage initialTab="COMMISSION" onNavigate={navigate} />
+        ) : null;
       case 'admin-payments':
-        return <AdminPaymentsPage />;
+        return currentUser?.role === 'ADMIN' ? <AdminPaymentsPage /> : null;
       case 'admin-finance':
-        return <AdminFinancePage />;
+        return currentUser?.role === 'ADMIN' ? <AdminFinancePage /> : null;
       case 'admin-cancellation-policy':
-        return <AdminCancellationPolicyPage />;
+        return currentUser?.role === 'ADMIN' ? <AdminCancellationPolicyPage /> : null;
       case 'admin-scenarios':
-        return <AdminScenariosPage />;
+        return currentUser?.role === 'ADMIN' ? <AdminScenariosPage /> : null;
       case 'admin-tickets':
         return currentUser?.role === 'ADMIN' ? (
           <AdminTicketListPage initialParams={routeParams} onNavigate={navigate} />

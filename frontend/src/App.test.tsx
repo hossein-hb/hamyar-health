@@ -7,6 +7,18 @@ import { userService } from './services/userService';
 import { appointmentService } from './services/appointmentService';
 import * as apiClient from './services/apiClient';
 
+const adminOnlyRoutes: Array<{ path: string; heading: string; tab?: string }> = [
+  { path: '/admin/users', heading: 'مدیریت کاربران' },
+  { path: '/admin/doctors', heading: 'پنل مدیریت سامانه', tab: 'مدیریت پزشکان' },
+  { path: '/admin/reviews', heading: 'پنل مدیریت سامانه', tab: 'تأیید نظرات' },
+  { path: '/admin/specialties', heading: 'پنل مدیریت سامانه', tab: 'تخصص‌های پزشکی' },
+  { path: '/admin/commission', heading: 'پنل مدیریت سامانه', tab: 'سیاست کارمزد' },
+  { path: '/admin/payments', heading: 'مدیریت پرداخت‌ها' },
+  { path: '/admin/finance', heading: 'مالی پلتفرم' },
+  { path: '/admin/cancellation-policy', heading: 'سیاست لغو و انصراف' },
+  { path: '/admin/scenarios', heading: 'سناریوهای ارزیابی علائم' }
+];
+
 describe('App role-aware routing, accessibility preferences, and doctor verification guard', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -883,4 +895,73 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       apiSpy.mock.calls.some(([url]) => String(url).startsWith('/admin/tickets'))
     ).toBe(false);
   });
+
+  it.each(adminOnlyRoutes)('lets ADMIN open $path', async ({ path, heading, tab }) => {
+    window.history.pushState({}, '', path);
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 4,
+      email: 'admin@hamyar.ir',
+      fullName: 'مدیر پشتیبانی',
+      role: 'ADMIN'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+      fontSize: 'MEDIUM',
+      simpleMode: false,
+      voiceEnabled: true,
+      highContrast: false
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (typeof url === 'string' && url.startsWith('/financial/admin/commission-policy')) {
+        return null as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect((await screen.findAllByText(heading)).length).toBeGreaterThan(0);
+    if (tab) {
+      expect(screen.getByRole('tab', { name: tab, selected: true })).toBeDefined();
+    }
+    expect(window.location.pathname).toBe(path);
+  });
+
+  it.each(adminOnlyRoutes)(
+    'redirects a PATIENT away from $path to the patient dashboard without calling the admin API',
+    async ({ path }) => {
+      window.history.pushState({}, '', path);
+
+      vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+      vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+        id: 10,
+        email: 'patient@hamyar.ir',
+        fullName: 'سارا محمدی',
+        role: 'PATIENT'
+      });
+      vi.spyOn(userService, 'getPreferences').mockResolvedValue({
+        fontSize: 'MEDIUM',
+        simpleMode: false,
+        voiceEnabled: true,
+        highContrast: false
+      });
+      const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
+      vi.spyOn(appointmentService, 'listMyAppointments').mockResolvedValue({
+        content: [],
+        totalElements: 0,
+        totalPages: 0,
+        page: 0,
+        size: 5
+      });
+
+      render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
+      });
+      expect(window.location.pathname).toBe('/dashboard');
+      expect(apiSpy.mock.calls.some(([url]) => String(url).startsWith('/admin'))).toBe(false);
+    }
+  );
 });
