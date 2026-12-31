@@ -181,7 +181,7 @@ describe('AdminTicketListPage', () => {
     render(<AdminTicketListPage onNavigate={vi.fn()} />);
     await screen.findByText('برداشت ناموفق');
 
-    fireEvent.click(screen.getByRole('button', { name: /page 2|صفحه ۲/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
     await waitFor(() => {
       expect(mockedService.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ page: 1 })

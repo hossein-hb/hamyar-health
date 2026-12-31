@@ -10,7 +10,6 @@ import {
   Grid,
   InputLabel,
   MenuItem,
-  Pagination,
   Select,
   Stack,
   Table,
@@ -29,6 +28,7 @@ import {
   FilterAltOff as ClearFilterIcon,
   Search as SearchIcon
 } from '@mui/icons-material';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { TicketStatusChip } from '../../components/tickets/TicketStatusChip';
 import {
@@ -692,18 +692,12 @@ export default function AdminTicketListPage({
             </Stack>
           )}
 
-          {totalPages > 1 && (
-            <Box sx={{ display: 'flex', justifyContent: 'center', pt: 1 }}>
-              <Pagination
-                count={totalPages}
-                page={filters.page + 1}
-                onChange={(_, nextPage) => updateFilters({ page: nextPage - 1 })}
-                color="primary"
-                showFirstButton
-                showLastButton
-              />
-            </Box>
-          )}
+          <SimplePagination
+            page={filters.page}
+            totalPages={totalPages}
+            onChange={(nextPage) => updateFilters({ page: nextPage })}
+            ariaLabel="صفحه‌بندی تیکت‌های پشتیبانی"
+          />
 
           <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button variant="text" onClick={retire}>

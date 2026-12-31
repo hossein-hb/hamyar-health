@@ -12,7 +12,6 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
-  Pagination,
   Stack,
   Tab,
   Tabs,
@@ -30,6 +29,7 @@ import {
   DoneAll as DoneAllIcon,
   ErrorOutlined as ExpiredIcon
 } from '@mui/icons-material';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import {
   notificationService,
@@ -266,18 +266,12 @@ export default function NotificationsPage({ onNavigate }: NotificationsPageProps
             </List>
           </Card>
 
-          {totalPages > 1 && (
-            <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-              <Pagination
-                count={totalPages}
-                page={page + 1}
-                onChange={(_, nextPage) => setPage(nextPage - 1)}
-                color="primary"
-                showFirstButton
-                showLastButton
-              />
-            </Box>
-          )}
+          <SimplePagination
+            page={page}
+            totalPages={totalPages}
+            onChange={setPage}
+            ariaLabel="صفحه‌بندی اعلان‌ها"
+          />
         </>
       )}
     </Stack>

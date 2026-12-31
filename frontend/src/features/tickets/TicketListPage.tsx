@@ -8,7 +8,6 @@ import {
   Grid,
   InputLabel,
   MenuItem,
-  Pagination,
   Select,
   Stack,
   Typography
@@ -17,6 +16,7 @@ import {
   Add as AddIcon,
   ConfirmationNumber as TicketIcon
 } from '@mui/icons-material';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { TicketStatusChip } from '../../components/tickets/TicketStatusChip';
 import {
@@ -260,18 +260,12 @@ export default function TicketListPage({ onNavigate }: TicketListPageProps) {
             ))}
           </Grid>
 
-          {totalPages > 1 && (
-            <Box sx={{ display: 'flex', justifyContent: 'center', pt: 1 }}>
-              <Pagination
-                count={totalPages}
-                page={page + 1}
-                onChange={(_, nextPage) => setPage(nextPage - 1)}
-                color="primary"
-                showFirstButton
-                showLastButton
-              />
-            </Box>
-          )}
+          <SimplePagination
+            page={page}
+            totalPages={totalPages}
+            onChange={setPage}
+            ariaLabel="صفحه‌بندی تیکت‌های من"
+          />
         </>
       )}
     </Stack>
