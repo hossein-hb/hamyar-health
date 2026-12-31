@@ -88,6 +88,41 @@ describe('appointmentService reviews', () => {
 
     expect(mockedApiRequest).toHaveBeenCalledWith('/doctors/12/reviews');
   });
+
+  it('adds page and size to the listMyAppointments query string', async () => {
+    mockedApiRequest.mockResolvedValue({
+      content: [],
+      page: 1,
+      size: 10,
+      totalElements: 0,
+      totalPages: 3
+    } as never);
+
+    await appointmentService.listMyAppointments({
+      from: '2026-12-17T00:00:00.000Z',
+      to: '2026-12-18T00:00:00.000Z',
+      page: 1,
+      size: 10
+    });
+
+    expect(mockedApiRequest).toHaveBeenCalledWith(
+      '/appointments?from=2026-12-17T00%3A00%3A00.000Z&to=2026-12-18T00%3A00%3A00.000Z&page=1&size=10'
+    );
+  });
+
+  it('adds page and size to the getDoctorOwnAppointments query string', async () => {
+    mockedApiRequest.mockResolvedValue({
+      content: [],
+      page: 1,
+      size: 10,
+      totalElements: 0,
+      totalPages: 3
+    } as never);
+
+    await appointmentService.getDoctorOwnAppointments({ page: 1, size: 10 });
+
+    expect(mockedApiRequest).toHaveBeenCalledWith('/doctors/me/appointments?page=1&size=10');
+  });
 });
 
 describe('appointmentService session', () => {

@@ -1,36 +1,50 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MySchedulePage from './MySchedulePage';
 import { apiRequest } from '../../services/apiClient';
-import { formatJalaliDateKey, todayDateKey } from '../../utils/jalali';
+import {
+  dateKeyToJalali,
+  formatJalaliDate,
+  formatJalaliDateKey,
+  jalaliToDateKey,
+  todayDateKey
+} from '../../utils/jalali';
 
 vi.mock('../../services/apiClient', () => ({ apiRequest: vi.fn() }));
 
 const mockedApiRequest = vi.mocked(apiRequest);
 
+const mockAppointmentsPage = (totalPages: number) =>
+  mockedApiRequest.mockResolvedValue({
+    content: [
+      {
+        id: 501,
+        status: 'CONFIRMED',
+        sessionType: 'VIRTUAL',
+        startAt: new Date().toISOString(),
+        endAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        doctor: { id: 12, name: 'دکتر تست' },
+        patientId: 4,
+        doctorId: 12,
+        priceAmount: 400000,
+        priceCurrency: 'IRT'
+      }
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages
+  } as never);
+
+const lastRequestUrl = (): string => {
+  const calls = mockedApiRequest.mock.calls;
+  return String(calls[calls.length - 1][0]);
+};
+
 describe('MySchedulePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedApiRequest.mockResolvedValue({
-      content: [
-        {
-          id: 501,
-          status: 'CONFIRMED',
-          sessionType: 'VIRTUAL',
-          startAt: new Date().toISOString(),
-          endAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-          doctor: { id: 12, name: 'دکتر تست' },
-          patientId: 4,
-          doctorId: 12,
-          priceAmount: 400000,
-          priceCurrency: 'IRT'
-        }
-      ],
-      page: 0,
-      size: 100,
-      totalElements: 1,
-      totalPages: 1
-    } as never);
+    mockAppointmentsPage(1);
   });
 
   it('shows the current Tehran day as a Jalali date and orders appointments by start time', async () => {
@@ -44,5 +58,57 @@ describe('MySchedulePage', () => {
     expect(await screen.findByText(/نوبت پزشکی: دکتر تست/)).toBeDefined();
     expect(screen.queryByText('در حال بارگذاری اطلاعات...')).toBeNull();
     expect(mockedApiRequest).toHaveBeenCalledWith(expect.stringContaining('/appointments?'));
+  });
+
+  it('sends the new page number to listMyAppointments when the page changes', async () => {
+    mockAppointmentsPage(3);
+    render(<MySchedulePage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: /صفحه بعد/ })).toBeDefined();
+    expect(lastRequestUrl()).toContain('page=0&size=10');
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(lastRequestUrl()).toContain('page=1&size=10');
+    });
+  });
+
+  it('renders the pagination buttons when the response has totalPages greater than 1', async () => {
+    mockAppointmentsPage(3);
+    render(<MySchedulePage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText(/نوبت پزشکی: دکتر تست/)).toBeDefined();
+    const nav = screen.getByRole('navigation', { name: 'صفحه‌بندی نوبت‌های من' });
+    expect(nav).toBeDefined();
+    expect(screen.getByRole('button', { name: /صفحه قبل/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: /صفحه بعد/ })).toBeDefined();
+    expect(screen.getByText(/صفحه ۱ از ۳/)).toBeDefined();
+  });
+
+  it('resets the page to zero when the date filter changes', async () => {
+    mockAppointmentsPage(3);
+    render(<MySchedulePage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: /صفحه بعد/ })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await waitFor(() => {
+      expect(lastRequestUrl()).toContain('page=1');
+    });
+
+    const today = todayDateKey();
+    const jalali = dateKeyToJalali(today)!;
+    const targetDay = jalali.jd === 1 ? 2 : 1;
+    const targetKey = jalaliToDateKey(jalali.jy, jalali.jm, targetDay);
+
+    fireEvent.click(screen.getByLabelText('انتخاب تاریخ'));
+    fireEvent.click(
+      screen.getByLabelText(formatJalaliDate(jalali.jy, jalali.jm, targetDay, { withWeekday: true }))
+    );
+
+    await waitFor(() => {
+      expect(lastRequestUrl()).toContain('page=0');
+    });
+    expect(targetKey).not.toBe(today);
   });
 });

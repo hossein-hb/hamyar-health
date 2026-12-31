@@ -20,6 +20,7 @@ import {
   SlotStatus
 } from '../../services/appointmentService';
 import JalaliDatePicker from '../../components/common/JalaliDatePicker';
+import SimplePagination from '../../components/common/SimplePagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage } from '../../utils/errorUtils';
@@ -43,6 +44,7 @@ interface MySchedulePageProps {
 }
 
 const RESCHEDULE_WINDOW_DAYS = 14;
+const APPOINTMENTS_PAGE_SIZE = 10;
 
 const slotStatusOf = (slot: AvailabilitySlot): SlotStatus =>
   slot.status ?? (slot.isBookable === false || slot.isBooked ? 'BOOKED' : 'AVAILABLE');
@@ -50,6 +52,8 @@ const slotStatusOf = (slot: AvailabilitySlot): SlotStatus =>
 export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
   const [date, setDate] = useState(() => todayDateKey());
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
+  const [appointmentsPage, setAppointmentsPage] = useState(0);
+  const [appointmentsTotalPages, setAppointmentsTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -74,18 +78,20 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
       const result = await appointmentService.listMyAppointments({
         from: start.toISOString(),
         to: end.toISOString(),
-        size: 100
+        page: appointmentsPage,
+        size: APPOINTMENTS_PAGE_SIZE
       });
       const list = (result?.content || [])
         .filter((item) => dateKeyInTehran(item.startAt) === date)
         .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
       setAppointments(list);
+      setAppointmentsTotalPages(result?.totalPages ?? 0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در دریافت برنامه روزانه.'));
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [date, appointmentsPage]);
 
   useEffect(() => {
     void fetchAppointments();
@@ -210,6 +216,7 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
             value={date}
             onChange={(nextDate) => {
               setSuccess('');
+              setAppointmentsPage(0);
               setDate(nextDate);
             }}
             data-testid="schedule-date"
@@ -276,6 +283,13 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
               </CardContent>
             </Card>
           ))}
+          <SimplePagination
+            page={appointmentsPage}
+            totalPages={appointmentsTotalPages}
+            onChange={setAppointmentsPage}
+            disabled={loading}
+            ariaLabel="صفحه‌بندی نوبت‌های من"
+          />
         </Stack>
       )}
 
