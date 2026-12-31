@@ -663,7 +663,9 @@ export default function App() {
       case 'doctor-pricing':
         return currentUser?.role === 'DOCTOR' ? <DoctorPricingPage /> : null;
       case 'admin-dashboard':
-        return <AdminDashboardPage initialTab="OVERVIEW" onNavigate={navigate} />;
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminDashboardPage initialTab="OVERVIEW" onNavigate={navigate} />
+        ) : null;
       case 'admin-users':
         return <AdminUsersPage />;
       case 'admin-doctors':
@@ -683,15 +685,17 @@ export default function App() {
       case 'admin-scenarios':
         return <AdminScenariosPage />;
       case 'admin-tickets':
-        return <AdminTicketListPage initialParams={routeParams} onNavigate={navigate} />;
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminTicketListPage initialParams={routeParams} onNavigate={navigate} />
+        ) : null;
       case 'admin-ticket-detail':
-        return (
+        return currentUser?.role === 'ADMIN' ? (
           <AdminTicketDetailPage
             ticketId={Number(routeParams.id)}
             initialParams={routeParams}
             onNavigate={navigate}
           />
-        );
+        ) : null;
       case 'admin-appointments':
         return currentUser?.role === 'ADMIN' ? (
           <AdminAppointmentsPage initialParams={routeParams} onNavigate={navigate} />
