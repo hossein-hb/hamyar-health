@@ -19,6 +19,7 @@ import ir.ArkByte.hamyar.admin.api.dto.AdminRejectDoctorRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AdminReviewSummaryResponse;
 import ir.ArkByte.hamyar.admin.api.dto.AdminSpecialtyRequest;
 import ir.ArkByte.hamyar.admin.api.dto.AdminUpdateUserStatusRequest;
+import ir.ArkByte.hamyar.admin.api.dto.AdminUserSummaryResponse;
 import ir.ArkByte.hamyar.admin.api.dto.AssessmentScenarioResponse;
 import ir.ArkByte.hamyar.admin.mapper.AdminMapper;
 import ir.ArkByte.hamyar.appointment.domain.DoctorReview;
@@ -44,7 +45,9 @@ import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
 import ir.ArkByte.hamyar.notification.service.NotificationService;
 import ir.ArkByte.hamyar.user.api.dto.UserSummaryResponse;
+import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
+import ir.ArkByte.hamyar.user.repository.UserSpecifications;
 import ir.ArkByte.hamyar.user.mapper.UserMapper;
 import ir.ArkByte.hamyar.user.repository.RefreshTokenRepository;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
@@ -146,6 +149,26 @@ public class AdminService {
                 "حساب پزشکی رد شد", "دلیل رد: " + request.reason(),
                 NotificationEntityType.DOCTOR, saved.getId());
         return adminMapper.toDoctorSummary(saved);
+    }
+
+    /** GET /admin/users - account search by role, active flag and text. */
+    public PageResponse<AdminUserSummaryResponse> users(RoleName role, Boolean isActive, String q,
+                                                        Pageable pageable) {
+        Page<User> page = userRepository.findAll(
+                UserSpecifications.adminSearch(role, isActive, q), pageable);
+        return PageMapper.toPageResponse(page, this::toAdminUserSummary);
+    }
+
+    private AdminUserSummaryResponse toAdminUserSummary(User user) {
+        return new AdminUserSummaryResponse(
+                user.getId(),
+                user.getRole().getName(),
+                user.getFullName(),
+                user.getEmail(),
+                user.getPhone(),
+                user.isActive(),
+                user.getCreatedAt(),
+                user.getLastLoginAt());
     }
 
     /** Sprint 3: PATCH /admin/users/{id}/status - enable or disable an account. */

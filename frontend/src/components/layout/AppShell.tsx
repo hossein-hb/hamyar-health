@@ -40,7 +40,16 @@ import {
   ConfirmationNumber as TicketIcon,
   Event as EventIcon,
   Notifications as NotificationsIcon,
-  AccountBalanceWallet as WalletIcon
+  AccountBalanceWallet as WalletIcon,
+  AdminPanelSettings as AdminPanelIcon,
+  HowToReg as VerifyDoctorIcon,
+  RateReview as ReviewsIcon,
+  MedicalServices as SpecialtiesIcon,
+  Percent as CommissionIcon,
+  AccountBalance as FinanceIcon,
+  Policy as PolicyIcon,
+  Science as ScenariosIcon,
+  ManageAccounts as UsersIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 import { notificationService } from '../../services/notificationService';
@@ -52,6 +61,7 @@ export interface NavItem {
   id: string;
   label: string;
   icon: React.ReactNode;
+  section?: string;
   roles?: ('PATIENT' | 'ELDERLY' | 'DOCTOR' | 'ADMIN')[];
 }
 
@@ -180,9 +190,19 @@ export function AppShell({
   ];
 
   const adminNavItems: NavItem[] = [
-    { id: 'admin-dashboard', label: 'مدیریت سامانه', icon: <DashboardIcon /> },
+    { id: 'admin-dashboard', label: 'نمای کلی مدیریت', icon: <AdminPanelIcon />, section: 'مدیریت سامانه' },
+    { id: 'admin-users', label: 'مدیریت کاربران', icon: <UsersIcon /> },
+    { id: 'admin-doctors', label: 'تأیید پزشکان', icon: <VerifyDoctorIcon /> },
+    { id: 'admin-reviews', label: 'مدیریت نظرات', icon: <ReviewsIcon /> },
+    { id: 'admin-specialties', label: 'تخصص‌های پزشکی', icon: <SpecialtiesIcon /> },
+    { id: 'admin-commission', label: 'سیاست کارمزد', icon: <CommissionIcon /> },
+    { id: 'admin-payments', label: 'پرداخت‌های سامانه', icon: <PaymentsIcon />, section: 'مالی و پشتیبانی' },
+    { id: 'admin-finance', label: 'مالی پلتفرم', icon: <FinanceIcon /> },
+    { id: 'admin-cancellation-policy', label: 'سیاست لغو و انصراف', icon: <PolicyIcon /> },
     { id: 'admin-tickets', label: 'تیکت‌های پشتیبانی', icon: <TicketIcon /> },
-    { id: 'admin-appointments', label: 'نوبت‌ها', icon: <EventIcon /> }
+    { id: 'admin-appointments', label: 'نوبت‌ها', icon: <EventIcon /> },
+    { id: 'notifications', label: 'اعلان‌ها', icon: <NotificationsIcon />, section: 'ارتباطات و سامانه' },
+    { id: 'admin-scenarios', label: 'سناریوهای ارزیابی', icon: <ScenariosIcon /> }
   ];
 
   const generalNavItems: NavItem[] = [
@@ -223,8 +243,9 @@ export function AppShell({
         </Box>
       </Toolbar>
       <Divider />
-      <List sx={{ px: 1.5, py: 1.5, flexGrow: 1 }}>
-        {mainNavItems.map((item) => {
+      <List sx={{ px: 1.5, py: 1.5, flexGrow: 1, overflowY: 'auto' }}>
+        {mainNavItems.map((item, index) => {
+          const showSection = Boolean(item.section) && item.section !== mainNavItems[index - 1]?.section;
           const selected =
             item.id === 'tickets-list'
               ? ['tickets-list', 'ticket-new', 'ticket-detail'].includes(activeScreen)
@@ -236,32 +257,44 @@ export function AppShell({
               ? ['doctors-list', 'appointment-booking', 'appointment-summary'].includes(activeScreen)
               : activeScreen === item.id;
           return (
-            <ListItem key={item.id} disablePadding sx={{ mb: 0.5 }}>
-              <ListItemButton
-                selected={selected}
-                onClick={() => handleNavClick(item.id)}
-                sx={{
-                  borderRadius: 2.5,
-                  py: elderlyMode ? 1.5 : 1,
-                  transition: 'background-color .18s ease, transform .18s ease',
-                  '&:hover': { transform: 'translateX(-2px)' },
-                  '&.Mui-selected': {
-                    bgcolor: 'primary.main',
-                    color: 'primary.contrastText',
-                    '& .MuiListItemIcon-root': { color: 'primary.contrastText' },
-                    '&:hover': { bgcolor: 'primary.dark' }
-                  }
-                }}
-              >
-                <ListItemIcon sx={{ minWidth: 40, color: selected ? 'inherit' : 'text.secondary' }}>
-                  {item.icon}
-                </ListItemIcon>
-                <ListItemText
-                  primary={item.label}
-                  slotProps={{ primary: { sx: { fontWeight: selected ? 700 : 500 } } }}
-                />
-              </ListItemButton>
-            </ListItem>
+            <React.Fragment key={item.id}>
+              {showSection && (
+                <ListItem disablePadding sx={{ px: 1, pt: index === 0 ? 0 : 1.5, pb: 0.5 }}>
+                  <Typography
+                    variant="caption"
+                    sx={{ fontWeight: 700, color: 'text.secondary', letterSpacing: 0.2 }}
+                  >
+                    {item.section}
+                  </Typography>
+                </ListItem>
+              )}
+              <ListItem disablePadding sx={{ mb: 0.5 }}>
+                <ListItemButton
+                  selected={selected}
+                  onClick={() => handleNavClick(item.id)}
+                  sx={{
+                    borderRadius: 2.5,
+                    py: elderlyMode ? 1.5 : 1,
+                    transition: 'background-color .18s ease, transform .18s ease',
+                    '&:hover': { transform: 'translateX(-2px)' },
+                    '&.Mui-selected': {
+                      bgcolor: 'primary.main',
+                      color: 'primary.contrastText',
+                      '& .MuiListItemIcon-root': { color: 'primary.contrastText' },
+                      '&:hover': { bgcolor: 'primary.dark' }
+                    }
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 40, color: selected ? 'inherit' : 'text.secondary' }}>
+                    {item.icon}
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={item.label}
+                    slotProps={{ primary: { sx: { fontWeight: selected ? 700 : 500 } } }}
+                  />
+                </ListItemButton>
+              </ListItem>
+            </React.Fragment>
           );
         })}
       </List>

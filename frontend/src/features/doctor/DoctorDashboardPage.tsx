@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -24,7 +24,17 @@ import {
 import {
   Add as AddIcon,
   CheckCircle as CompleteIcon,
-  Delete as DeleteIcon
+  Delete as DeleteIcon,
+  EventAvailable as AvailabilityIcon,
+  Payments as PaymentsIcon,
+  NotificationsActive as ReminderIcon,
+  ConfirmationNumber as TicketIcon,
+  CalendarMonth as TodayIcon,
+  Event as UpcomingIcon,
+  ListAlt as TotalIcon,
+  Schedule as SlotIcon,
+  MedicalServices as DoctorIcon,
+  ArrowBack as ArrowIcon
 } from '@mui/icons-material';
 import {
   appointmentService,
@@ -33,6 +43,7 @@ import {
 } from '../../services/appointmentService';
 import JalaliDateTimePicker from '../../components/common/JalaliDateTimePicker';
 import SimplePagination from '../../components/common/SimplePagination';
+import DashboardHero from '../../components/common/DashboardHero';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import TicketReportButton from '../../components/tickets/TicketReportButton';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
@@ -50,13 +61,22 @@ interface DoctorDashboardPageProps {
 
 const APPOINTMENTS_PAGE_SIZE = 10;
 
-const byStartAtAscending = (a: AppointmentSummary, b: AppointmentSummary): number =>
+const byStartAtAscending = <T extends { startAt: string }>(a: T, b: T): number =>
   new Date(a.startAt).getTime() - new Date(b.startAt).getTime();
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
 
 export default function DoctorDashboardPage({ initialSection = 'overview', onNavigate }: DoctorDashboardPageProps) {
   const [appointments, setAppointments] = useState<AppointmentSummary[]>([]);
   const [appointmentsPage, setAppointmentsPage] = useState(0);
   const [appointmentsTotalPages, setAppointmentsTotalPages] = useState(0);
+  const [appointmentsTotalElements, setAppointmentsTotalElements] = useState(0);
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -85,6 +105,7 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
       const content = [...(apptsRes?.content || [])].sort(byStartAtAscending);
       setAppointments(content);
       setAppointmentsTotalPages(apptsRes?.totalPages ?? 0);
+      setAppointmentsTotalElements(apptsRes?.totalElements ?? content.length);
       setSlots(Array.isArray(slotsRes) ? slotsRes : []);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری میز کار پزشک.'));
@@ -96,6 +117,20 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   useEffect(() => {
     loadDoctorData();
   }, [loadDoctorData]);
+
+  const stats = useMemo(() => {
+    const now = new Date();
+    const todayCount = appointments.filter(
+      (a) => !Number.isNaN(new Date(a.startAt).getTime()) && isSameDay(new Date(a.startAt), now)
+    ).length;
+    const upcomingCount = appointments.filter(
+      (a) => new Date(a.startAt).getTime() >= now.getTime()
+    ).length;
+    const nowMs = now.getTime();
+    const futureSlots = slots.filter((s) => new Date(s.startAt).getTime() >= nowMs);
+    const nextSlot = [...(futureSlots.length > 0 ? futureSlots : slots)].sort(byStartAtAscending)[0];
+    return { todayCount, upcomingCount, nextSlot };
+  }, [appointments, slots]);
 
   const openSlotDialog = () => {
     setDialogError('');
@@ -170,9 +205,22 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   const appointmentsCard = (
     <Card>
       <CardContent>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
-          نوبت‌های رزروشده
-        </Typography>
+        <Stack
+          direction="row"
+          sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}
+        >
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <TodayIcon color="primary" />
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              نوبت‌های رزروشده
+            </Typography>
+          </Stack>
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`${formatPersianPlainNumber(appointmentsTotalElements)} نوبت`}
+          />
+        </Stack>
         {appointments.length === 0 ? (
           <EmptyState title="نوبتی ثبت نشده است" />
         ) : (
@@ -249,12 +297,22 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   const slotsCard = (
     <Card sx={{ height: '100%' }}>
       <CardContent>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
-          ساعات حضور تعریف‌شده
-        </Typography>
+        <Stack
+          direction="row"
+          sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}
+        >
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <SlotIcon color="secondary" />
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              ساعات حضور تعریف‌شده
+            </Typography>
+          </Stack>
+          <Chip size="small" variant="outlined" label={`${formatPersianPlainNumber(slots.length)} ساعت`} />
+        </Stack>
         {slots.length === 0 ? (
           <EmptyState
             title="ساعت حضوری تعریف نشده است"
+            description="برای اینکه بیماران بتوانند نوبت رزرو کنند، ساعت‌های حضور خود را ثبت کنید."
             actionLabel="افزودن ساعت حضور"
             onAction={openSlotDialog}
           />
@@ -272,7 +330,9 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: 1.5
+                  gap: 1.5,
+                  transition: 'border-color .2s ease, box-shadow .2s ease',
+                  '&:hover': { borderColor: 'secondary.light', boxShadow: '0 4px 14px rgba(29,78,216,.08)' }
                 }}
               >
                 <Box sx={{ minWidth: 0 }}>
@@ -299,30 +359,190 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
     </Card>
   );
 
+  const statCards = (
+    <Grid container spacing={2}>
+      {[
+        {
+          label: 'نوبت‌های امروز',
+          value: stats.todayCount,
+          icon: <TodayIcon fontSize="small" />,
+          color: 'primary'
+        },
+        {
+          label: 'نوبت‌های پیش‌رو (این صفحه)',
+          value: stats.upcomingCount,
+          icon: <UpcomingIcon fontSize="small" />,
+          color: 'info'
+        },
+        {
+          label: 'کل نوبت‌ها',
+          value: appointmentsTotalElements,
+          icon: <TotalIcon fontSize="small" />,
+          color: 'secondary'
+        },
+        {
+          label: 'ساعات حضور فعال',
+          value: slots.length,
+          icon: <SlotIcon fontSize="small" />,
+          color: 'success'
+        }
+      ].map((card) => (
+        <Grid key={card.label} size={{ xs: 6, md: 3 }}>
+          <Card
+            sx={{
+              height: '100%',
+              transition: 'transform .2s ease, box-shadow .2s ease',
+              '&:hover': { transform: 'translateY(-3px)', boxShadow: '0 12px 26px -18px rgba(15,23,42,.35)' }
+            }}
+          >
+            <CardContent>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                <Box
+                  sx={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 2.5,
+                    display: 'grid',
+                    placeItems: 'center',
+                    bgcolor: `${card.color}.main`,
+                    color: '#fff'
+                  }}
+                >
+                  {card.icon}
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    {card.label}
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 800 }}>
+                    {formatPersianPlainNumber(card.value)}
+                  </Typography>
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+      ))}
+    </Grid>
+  );
+
+  const quickActions =
+    initialSection === 'overview' && onNavigate ? (
+      <Grid container spacing={2}>
+        {[
+          {
+            screen: 'doctor-availability',
+            title: 'مدیریت ساعات حضور',
+            description: 'تعریف و حذف زمان‌های آزاد ویزیت',
+            icon: <AvailabilityIcon color="primary" fontSize="large" />
+          },
+          {
+            screen: 'doctor-pricing',
+            title: 'تعرفه‌های ویزیت',
+            description: 'تعیین مبلغ ویزیت حضوری و مجازی',
+            icon: <PaymentsIcon color="success" fontSize="large" />
+          },
+          {
+            screen: 'reminders-list',
+            title: 'یادآورهای من',
+            description: 'مشاهده یادآورهای نوبت‌ها',
+            icon: <ReminderIcon color="warning" fontSize="large" />
+          },
+          {
+            screen: 'tickets-list',
+            title: 'تیکت‌ها',
+            description: 'پیگیری درخواست‌های پشتیبانی',
+            icon: <TicketIcon color="secondary" fontSize="large" />
+          }
+        ].map((item) => (
+          <Grid key={item.screen} size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card sx={{ height: '100%' }}>
+              <CardContent>
+                <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+                  {item.icon}
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    {item.title}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {item.description}
+                  </Typography>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    endIcon={<ArrowIcon />}
+                    onClick={() => onNavigate(item.screen)}
+                  >
+                    مشاهده
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
+      </Grid>
+    ) : null;
+
   return (
     <Stack spacing={3}>
-      <Box
-        sx={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: { xs: 'stretch', sm: 'center' },
-          flexDirection: { xs: 'column', sm: 'row' },
-          flexWrap: 'wrap',
-          gap: 2
-        }}
+      <DashboardHero
+        title={initialSection === 'availability' ? 'مدیریت ساعات حضور پزشک' : 'میز کار پزشک'}
+        subtitle="مدیریت نوبت‌های بیماران و زمان‌های آزاد ویزیت حضوری و مجازی"
+        icon={<DoctorIcon />}
+        gradient="linear-gradient(135deg, #115E59 0%, #0F766E 45%, #1D4ED8 100%)"
+        actions={
+          <>
+            {initialSection === 'availability' && onNavigate && (
+              <Button
+                size="small"
+                variant="contained"
+                color="inherit"
+                startIcon={<ArrowIcon />}
+                onClick={() => onNavigate('doctor-dashboard')}
+                sx={{
+                  bgcolor: 'rgba(255,255,255,.18)',
+                  color: '#fff',
+                  '&:hover': { bgcolor: 'rgba(255,255,255,.28)' }
+                }}
+              >
+                بازگشت به میز کار
+              </Button>
+            )}
+            <Button
+              variant="contained"
+              color="inherit"
+              startIcon={<AddIcon />}
+              onClick={openSlotDialog}
+              sx={{
+                bgcolor: 'rgba(255,255,255,.18)',
+                color: '#fff',
+                '&:hover': { bgcolor: 'rgba(255,255,255,.28)' }
+              }}
+            >
+              افزودن ساعت حضور
+            </Button>
+          </>
+        }
       >
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 800 }}>
-            {initialSection === 'availability' ? 'مدیریت ساعات حضور پزشک' : 'میز کار پزشک'}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            مدیریت نوبت‌های بیماران و زمان‌های آزاد ویزیت حضوری و مجازی
-          </Typography>
-        </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={openSlotDialog}>
-          افزودن ساعت حضور
-        </Button>
-      </Box>
+        {initialSection === 'overview' && stats.nextSlot && (
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1,
+              px: 1.5,
+              py: 0.75,
+              borderRadius: 2,
+              bgcolor: 'rgba(255,255,255,.14)',
+              border: '1px solid rgba(255,255,255,.22)'
+            }}
+          >
+            <UpcomingIcon fontSize="small" />
+            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,.92)' }}>
+              نزدیک‌ترین ساعت حضور: {formatDateTime(stats.nextSlot.startAt)}
+            </Typography>
+          </Box>
+        )}
+      </DashboardHero>
 
       {error && <ErrorState message={error} onRetry={loadDoctorData} />}
 
@@ -331,10 +551,14 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
       ) : initialSection === 'availability' ? (
         slotsCard
       ) : (
-        <Grid container spacing={3} sx={{ alignItems: 'stretch' }}>
-          <Grid size={{ xs: 12, md: 6 }}>{appointmentsCard}</Grid>
-          <Grid size={{ xs: 12, md: 6 }}>{slotsCard}</Grid>
-        </Grid>
+        <>
+          {statCards}
+          {quickActions}
+          <Grid container spacing={3} sx={{ alignItems: 'stretch' }}>
+            <Grid size={{ xs: 12, md: 7 }}>{appointmentsCard}</Grid>
+            <Grid size={{ xs: 12, md: 5 }}>{slotsCard}</Grid>
+          </Grid>
+        </>
       )}
 
       <Dialog open={slotDialogOpen} onClose={() => !saving && setSlotDialogOpen(false)} maxWidth="sm" fullWidth>

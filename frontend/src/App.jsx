@@ -22,6 +22,11 @@ import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPricingPage from './features/doctor/DoctorPricingPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
+import AdminPaymentsPage from './features/admin/AdminPaymentsPage';
+import AdminFinancePage from './features/admin/AdminFinancePage';
+import AdminCancellationPolicyPage from './features/admin/AdminCancellationPolicyPage';
+import AdminScenariosPage from './features/admin/AdminScenariosPage';
+import AdminUsersPage from './features/admin/AdminUsersPage';
 import AdminTicketListPage from './features/admin/AdminTicketListPage';
 import AdminTicketDetailPage from './features/admin/AdminTicketDetailPage';
 import AdminAppointmentsPage from './features/admin/AdminAppointmentsPage';
@@ -52,6 +57,15 @@ const protectedScreens = new Set([
   'doctor-availability',
   'doctor-pricing',
   'admin-dashboard',
+  'admin-users',
+  'admin-doctors',
+  'admin-reviews',
+  'admin-specialties',
+  'admin-commission',
+  'admin-payments',
+  'admin-finance',
+  'admin-cancellation-policy',
+  'admin-scenarios',
   'admin-tickets',
   'admin-ticket-detail',
   'admin-appointments',
@@ -81,6 +95,15 @@ const paths = {
   'doctor-availability': '/doctor/availability',
   'doctor-pricing': '/doctor/pricing',
   'admin-dashboard': '/admin',
+  'admin-users': '/admin/users',
+  'admin-doctors': '/admin/doctors',
+  'admin-reviews': '/admin/reviews',
+  'admin-specialties': '/admin/specialties',
+  'admin-commission': '/admin/commission',
+  'admin-payments': '/admin/payments',
+  'admin-finance': '/admin/finance',
+  'admin-cancellation-policy': '/admin/cancellation-policy',
+  'admin-scenarios': '/admin/scenarios',
   'admin-tickets': '/admin/tickets',
   'admin-appointments': '/admin/appointments',
   'initial-assessment': '/assessment',
@@ -130,9 +153,19 @@ const doctorAllowedScreens = new Set([
 
 const adminAllowedScreens = new Set([
   'admin-dashboard',
+  'admin-users',
+  'admin-doctors',
+  'admin-reviews',
+  'admin-specialties',
+  'admin-commission',
+  'admin-payments',
+  'admin-finance',
+  'admin-cancellation-policy',
+  'admin-scenarios',
   'admin-tickets',
   'admin-ticket-detail',
   'admin-appointments',
+  'notifications',
   'settings',
   'accessibility-guidelines',
   'api-explorer'
@@ -630,7 +663,25 @@ export default function App() {
       case 'doctor-pricing':
         return currentUser?.role === 'DOCTOR' ? <DoctorPricingPage /> : null;
       case 'admin-dashboard':
-        return <AdminDashboardPage />;
+        return <AdminDashboardPage initialTab="OVERVIEW" onNavigate={navigate} />;
+      case 'admin-users':
+        return <AdminUsersPage />;
+      case 'admin-doctors':
+        return <AdminDashboardPage initialTab="DOCTORS" onNavigate={navigate} />;
+      case 'admin-reviews':
+        return <AdminDashboardPage initialTab="REVIEWS" onNavigate={navigate} />;
+      case 'admin-specialties':
+        return <AdminDashboardPage initialTab="SPECIALTIES" onNavigate={navigate} />;
+      case 'admin-commission':
+        return <AdminDashboardPage initialTab="COMMISSION" onNavigate={navigate} />;
+      case 'admin-payments':
+        return <AdminPaymentsPage />;
+      case 'admin-finance':
+        return <AdminFinancePage />;
+      case 'admin-cancellation-policy':
+        return <AdminCancellationPolicyPage />;
+      case 'admin-scenarios':
+        return <AdminScenariosPage />;
       case 'admin-tickets':
         return <AdminTicketListPage initialParams={routeParams} onNavigate={navigate} />;
       case 'admin-ticket-detail':
