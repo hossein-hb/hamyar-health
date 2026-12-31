@@ -1,5 +1,21 @@
 import { apiRequest } from './apiClient';
-import type { DoctorProfile, PageResponse, Specialty } from './appointmentService';
+import type {
+  AppointmentStatus,
+  AppointmentSummary,
+  DoctorProfile,
+  PageResponse,
+  Specialty
+} from './appointmentService';
+
+export interface AdminAppointmentListParams {
+  status?: AppointmentStatus[];
+  from?: string;
+  to?: string;
+  patientId?: number;
+  doctorId?: number;
+  page?: number;
+  size?: number;
+}
 
 export type ReviewModerationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
@@ -93,5 +109,32 @@ export const adminService = {
     apiRequest<CommissionPolicy>('/financial/admin/commission-policy', {
       method: 'POST',
       body: { rate }
+    }),
+
+  listAppointments: (params: AdminAppointmentListParams = {}) => {
+    const query = new URLSearchParams();
+    (params.status ?? []).forEach((status) => query.append('status', status));
+    if (params.from !== undefined) query.set('from', params.from);
+    if (params.to !== undefined) query.set('to', params.to);
+    if (params.patientId !== undefined) query.set('patientId', String(params.patientId));
+    if (params.doctorId !== undefined) query.set('doctorId', String(params.doctorId));
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<PageResponse<AppointmentSummary>>(
+      `/admin/appointments${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  cancelAppointmentAsAdmin: (id: number, reason?: string) =>
+    apiRequest<unknown>(`/appointments/admin/${id}/cancel`, {
+      method: 'PATCH',
+      body: reason !== undefined ? { reason } : undefined
+    }),
+
+  approveEmergencyExemption: (id: number, reason: string) =>
+    apiRequest<unknown>(`/appointments/admin/${id}/emergency-exemption`, {
+      method: 'PATCH',
+      body: { reason }
     })
 };

@@ -53,6 +53,35 @@ public final class AppointmentSpecifications {
     }
 
     /**
+     * The administrator list: every filter is optional and no ownership predicate is added. A
+     * {@code null} collection or empty list disables the status filter; {@code from} and {@code to}
+     * bound {@code startAt} as {@code [from, to)}.
+     */
+    public static Specification<Appointment> forAdmin(Collection<AppointmentStatus> statuses,
+                                                      Instant from, Instant to,
+                                                      Long patientId, Long doctorId) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (statuses != null && !statuses.isEmpty()) {
+                predicates.add(root.get("status").in(statuses));
+            }
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.<Instant>get("startAt"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThan(root.<Instant>get("startAt"), to));
+            }
+            if (patientId != null) {
+                predicates.add(cb.equal(root.get("patient").get("id"), patientId));
+            }
+            if (doctorId != null) {
+                predicates.add(cb.equal(root.get("doctor").get("id"), doctorId));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    /**
      * A doctor's appointments: {@code doctorId} is mandatory, while {@code status},
      * {@code sessionType} and the {@code [dayStart, dayEnd)} window are optional.
      */

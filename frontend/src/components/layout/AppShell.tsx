@@ -38,6 +38,7 @@ import {
   Api as ApiIcon,
   SmartToy as AssistantIcon,
   ConfirmationNumber as TicketIcon,
+  Event as EventIcon,
   Notifications as NotificationsIcon,
   AccountBalanceWallet as WalletIcon
 } from '@mui/icons-material';
@@ -180,7 +181,8 @@ export function AppShell({
 
   const adminNavItems: NavItem[] = [
     { id: 'admin-dashboard', label: 'مدیریت سامانه', icon: <DashboardIcon /> },
-    { id: 'admin-tickets', label: 'تیکت‌های پشتیبانی', icon: <TicketIcon /> }
+    { id: 'admin-tickets', label: 'تیکت‌های پشتیبانی', icon: <TicketIcon /> },
+    { id: 'admin-appointments', label: 'نوبت‌ها', icon: <EventIcon /> }
   ];
 
   const generalNavItems: NavItem[] = [

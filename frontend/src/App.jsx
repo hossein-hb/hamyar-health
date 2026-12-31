@@ -24,6 +24,7 @@ import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerifi
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
 import AdminTicketListPage from './features/admin/AdminTicketListPage';
 import AdminTicketDetailPage from './features/admin/AdminTicketDetailPage';
+import AdminAppointmentsPage from './features/admin/AdminAppointmentsPage';
 import AssessmentPage from './features/assessment/AssessmentPage';
 import AssistantPage from './features/assistant/AssistantPage';
 import SettingsPage from './features/settings/SettingsPage';
@@ -53,6 +54,7 @@ const protectedScreens = new Set([
   'admin-dashboard',
   'admin-tickets',
   'admin-ticket-detail',
+  'admin-appointments',
   'initial-assessment',
   'assessment-result',
   'assistant',
@@ -80,6 +82,7 @@ const paths = {
   'doctor-pricing': '/doctor/pricing',
   'admin-dashboard': '/admin',
   'admin-tickets': '/admin/tickets',
+  'admin-appointments': '/admin/appointments',
   'initial-assessment': '/assessment',
   'assessment-result': '/assessment/result',
   'assistant': '/assistant',
@@ -129,6 +132,7 @@ const adminAllowedScreens = new Set([
   'admin-dashboard',
   'admin-tickets',
   'admin-ticket-detail',
+  'admin-appointments',
   'settings',
   'accessibility-guidelines',
   'api-explorer'
@@ -151,6 +155,15 @@ const ADMIN_TICKET_QUERY_KEYS = [
   'unassigned',
   'q',
   'sort',
+  'page'
+];
+
+const ADMIN_APPOINTMENT_QUERY_KEYS = [
+  'status',
+  'from',
+  'to',
+  'patientId',
+  'doctorId',
   'page'
 ];
 
@@ -179,6 +192,15 @@ const resolveRoute = (pathname, search = '', state = null) => {
         if (value !== null) params[key] = value;
       });
       return { screen: 'admin-tickets', params };
+    }
+    if (exact[0] === 'admin-appointments') {
+      const params = {};
+      const query = new URLSearchParams(search || '');
+      ADMIN_APPOINTMENT_QUERY_KEYS.forEach((key) => {
+        const value = query.get(key);
+        if (value !== null) params[key] = value;
+      });
+      return { screen: 'admin-appointments', params };
     }
     if (exact[0] === 'doctors-list') {
       const params = {};
@@ -254,6 +276,16 @@ const buildPath = (screenId, params = {}) => {
     });
     const qs = query.toString();
     return `/admin/tickets${qs ? `?${qs}` : ''}`;
+  }
+  if (screenId === 'admin-appointments') {
+    const query = new URLSearchParams();
+    ADMIN_APPOINTMENT_QUERY_KEYS.forEach((key) => {
+      if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
+        query.set(key, String(params[key]));
+      }
+    });
+    const qs = query.toString();
+    return `/admin/appointments${qs ? `?${qs}` : ''}`;
   }
   if (screenId === 'ticket-detail') {
     return params.id !== undefined && params.id !== null ? `/tickets/${params.id}` : '/tickets';
@@ -609,6 +641,10 @@ export default function App() {
             onNavigate={navigate}
           />
         );
+      case 'admin-appointments':
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminAppointmentsPage initialParams={routeParams} onNavigate={navigate} />
+        ) : null;
       case 'initial-assessment':
       case 'assessment-result':
         return <AssessmentPage onNavigate={navigate} />;

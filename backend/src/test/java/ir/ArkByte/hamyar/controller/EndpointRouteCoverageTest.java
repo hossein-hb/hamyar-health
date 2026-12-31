@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import ir.ArkByte.hamyar.admin.api.AdminAppointmentController;
 import ir.ArkByte.hamyar.admin.api.AdminController;
 import ir.ArkByte.hamyar.appointment.api.AppointmentController;
 import ir.ArkByte.hamyar.appointment.api.BookingProposalController;
@@ -56,7 +57,8 @@ class EndpointRouteCoverageTest {
             MedicalDocumentController.class, PrescriptionDocumentController.class,
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
-            AssessmentController.class, AdminController.class, WalletController.class,
+            AssessmentController.class, AdminController.class, AdminAppointmentController.class,
+            WalletController.class,
             PaymentController.class, AdminPaymentController.class, TicketController.class,
             AdminTicketController.class
     };
@@ -133,6 +135,7 @@ class EndpointRouteCoverageTest {
             {"4.1.6", "POST", "/assessments/{id}/feedback"},
             {"4.1.7", "DELETE", "/assessments/{id}"},
             {"4.2.1", "GET", "/admin/assessment-scenarios"},
+            {"ADMIN-APPT-1", "GET", "/admin/appointments"},
             {"4.3.2", "POST", "/appointments/{id}/review"},
             {"4.3.3", "GET", "/doctors/{id}/reviews"},
             {"4.3.4", "DELETE", "/reviews/{id}"},
