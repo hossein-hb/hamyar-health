@@ -164,10 +164,16 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
 
     render(<App />);
 
-    expect(await screen.findByText('مدیریت تیکت‌های پشتیبانی')).toBeDefined();
-    await waitFor(() => {
-      expect(screen.getAllByText('برداشت ناموفق').length).toBeGreaterThan(0);
-    });
+    // The full App render can pass the default 1000 ms wait under CPU load.
+    expect(
+      await screen.findByRole('heading', { name: 'مدیریت تیکت‌های پشتیبانی' }, { timeout: 3000 })
+    ).toBeDefined();
+    await waitFor(
+      () => {
+        expect(screen.getAllByText('برداشت ناموفق').length).toBeGreaterThan(0);
+      },
+      { timeout: 3000 }
+    );
     expect(screen.getAllByText('تیکت‌های پشتیبانی').length).toBeGreaterThan(0);
     expect(apiSpy).toHaveBeenCalledWith(expect.stringContaining('/admin/tickets?status=OPEN'));
   });

@@ -9,6 +9,8 @@ interface SimplePaginationProps {
   onChange: (page: number) => void;
   disabled?: boolean;
   ariaLabel?: string;
+  prevLabel?: string;
+  nextLabel?: string;
 }
 
 /**
@@ -20,7 +22,9 @@ export default function SimplePagination({
   totalPages,
   onChange,
   disabled = false,
-  ariaLabel = 'صفحه‌بندی'
+  ariaLabel = 'صفحه‌بندی',
+  prevLabel = 'صفحه قبل',
+  nextLabel = 'صفحه بعد'
 }: SimplePaginationProps) {
   if (totalPages <= 1) return null;
   const current = Math.min(Math.max(page, 0), totalPages - 1);
@@ -39,7 +43,7 @@ export default function SimplePagination({
         disabled={disabled || current === 0}
         onClick={() => onChange(current - 1)}
       >
-        صفحه قبل
+        {prevLabel}
       </Button>
       <Typography variant="body2" color="text.secondary" aria-live="polite">
         صفحه {formatPersianPlainNumber(current + 1)} از {formatPersianPlainNumber(totalPages)}
@@ -51,7 +55,7 @@ export default function SimplePagination({
         disabled={disabled || current >= totalPages - 1}
         onClick={() => onChange(current + 1)}
       >
-        صفحه بعد
+        {nextLabel}
       </Button>
     </Stack>
   );

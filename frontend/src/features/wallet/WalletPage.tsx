@@ -103,8 +103,7 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
       setTransactions(transactionPage?.content || []);
       setTransactionsTotalPages(transactionPage?.totalPages || 0);
       setFinancialHistory(historyResult?.content || []);
-      // The service return type narrows the envelope to `content`; the backend sends totalPages.
-      setHistoryTotalPages((historyResult as { totalPages?: number } | null)?.totalPages || 0);
+      setHistoryTotalPages(historyResult?.totalPages || 0);
       return true;
     } catch (err: unknown) {
       if (!mountedRef.current) return false;

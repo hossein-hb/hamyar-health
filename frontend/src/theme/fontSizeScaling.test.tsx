@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import App from '../App';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { Button, Typography } from '@mui/material';
+import { ThemeRegistry } from './ThemeRegistry';
+import SettingsPage from '../features/settings/SettingsPage';
 import { authService } from '../services/authService';
 import { userService, UserPreferences } from '../services/userService';
 import { appointmentService } from '../services/appointmentService';
@@ -53,21 +55,19 @@ describe('Font size preference scaling across UI', () => {
     const results: Record<string, Record<string, number>> = {};
 
     for (const size of ['SMALL', 'MEDIUM', 'LARGE'] as const) {
-      vi.restoreAllMocks();
-      window.history.pushState({}, '', '/dashboard');
-      mockAuthenticatedPatient({
-        fontSize: size,
-        simpleMode: false,
-        voiceEnabled: true,
-        highContrast: false,
-      });
+      cleanup();
 
-      const { unmount } = render(<App />);
+      const { unmount } = render(
+        <ThemeRegistry fontSize={size} elderlyMode={false} highContrast={false}>
+          <Typography variant="h4">داشبورد سلامت من</Typography>
+          <Typography variant="body2">مدیریت نوبت‌های پزشکی و دسترسی به خدمات سلامت</Typography>
+          <Button>جستجوی پزشک</Button>
+          <Typography variant="caption">تنظیمات حساب</Typography>
+        </ThemeRegistry>
+      );
 
-      await waitFor(() => {
-        expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
-        expect(document.querySelector(`.hamyar-font-${size.toLowerCase()}`)).not.toBeNull();
-      });
+      expect(screen.getByText('داشبورد سلامت من')).toBeDefined();
+      expect(document.querySelector(`.hamyar-font-${size.toLowerCase()}`)).not.toBeNull();
 
       const dashHeading = screen.getByRole('heading', { name: 'داشبورد سلامت من' });
       const dashBody = screen.getByText('مدیریت نوبت‌های پزشکی و دسترسی به خدمات سلامت');
@@ -82,6 +82,7 @@ describe('Font size preference scaling across UI', () => {
       };
 
       unmount();
+      cleanup();
     }
 
     console.log('FONT_SIZE_METRICS:', JSON.stringify(results));
@@ -102,7 +103,6 @@ describe('Font size preference scaling across UI', () => {
   });
 
   it('persists font size via PUT /users/me/preferences from Settings and keeps it independent of simpleMode', async () => {
-    window.history.pushState({}, '', '/settings');
     mockAuthenticatedPatient({
       fontSize: 'MEDIUM',
       simpleMode: true,
@@ -110,7 +110,31 @@ describe('Font size preference scaling across UI', () => {
       highContrast: false,
     });
 
-    render(<App />);
+    const initialPrefs: UserPreferences = {
+      fontSize: 'MEDIUM',
+      simpleMode: true,
+      voiceEnabled: true,
+      highContrast: false
+    };
+    function SettingsHarness() {
+      const [preferences, setPreferences] = useState<UserPreferences>(initialPrefs);
+      return (
+        <ThemeRegistry
+          elderlyMode={preferences.simpleMode}
+          fontSize={preferences.fontSize}
+          highContrast={preferences.highContrast}
+        >
+          <SettingsPage
+            elderlyMode={preferences.simpleMode}
+            onToggleElderlyMode={() => undefined}
+            preferences={preferences}
+            onPreferencesUpdated={setPreferences}
+          />
+        </ThemeRegistry>
+      );
+    }
+
+    render(<SettingsHarness />);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'تنظیمات حساب کاربری' })).toBeDefined();

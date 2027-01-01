@@ -1,8 +1,10 @@
 package ir.ArkByte.hamyar.controller;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -13,9 +15,11 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -107,7 +111,90 @@ class AdminControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.content[0].moderationStatus").value("PENDING"))
                 .andExpect(jsonPath("$.content[0].doctorName").value("دکتر مریم احمدی"))
                 .andExpect(jsonPath("$.content[0].patientName").value("سارا محمدی"))
-                .andExpect(jsonPath("$.content[0].comment").value("برخورد بسیار خوب بود"));
+                .andExpect(jsonPath("$.content[0].comment").value("برخورد بسیار خوب بود"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(adminService).reviews(eq(ReviewModerationStatus.PENDING), isNull(), captor.capture());
+        Pageable pageable = captor.getValue();
+        assertEquals(0, pageable.getPageNumber());
+        assertEquals(20, pageable.getPageSize());
+        assertEquals(Sort.by(Sort.Order.desc("createdAt")), pageable.getSort());
+    }
+
+    @Test
+    @DisplayName("3.7.7 the admin review list forwards the requested page and size")
+    void reviewsForwardPageAndSize() throws Exception {
+        when(adminService.reviews(isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(), 2, 5, 12, 3));
+
+        mockMvc.perform(get("/admin/reviews").with(as(RoleName.ADMIN))
+                        .param("page", "2")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(12))
+                .andExpect(jsonPath("$.totalPages").value(3));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(adminService).reviews(isNull(), isNull(), captor.capture());
+        assertEquals(2, captor.getValue().getPageNumber());
+        assertEquals(5, captor.getValue().getPageSize());
+    }
+
+    @Test
+    @DisplayName("3.7.1 the doctor verification queue returns the page envelope and forwards the pageable")
+    void doctorsArePaged() throws Exception {
+        when(adminService.doctors(eq(DoctorVerificationStatus.PENDING), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(pendingDoctor()), 1, 10, 25, 3));
+
+        mockMvc.perform(get("/admin/doctors").with(as(RoleName.ADMIN))
+                        .param("status", "PENDING")
+                        .param("page", "1")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].licenseNumber").value("LIC-12345"))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(25))
+                .andExpect(jsonPath("$.totalPages").value(3));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(adminService).doctors(eq(DoctorVerificationStatus.PENDING), captor.capture());
+        Pageable pageable = captor.getValue();
+        assertEquals(1, pageable.getPageNumber());
+        assertEquals(10, pageable.getPageSize());
+        assertEquals(Sort.by(Sort.Order.desc("createdAt")), pageable.getSort());
+    }
+
+    @Test
+    @DisplayName("the user search returns the page envelope and forwards the pageable")
+    void usersArePaged() throws Exception {
+        when(adminService.users(isNull(), isNull(), isNull(), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(), 1, 10, 11, 2));
+
+        mockMvc.perform(get("/admin/users").with(as(RoleName.ADMIN))
+                        .param("page", "1")
+                        .param("size", "10")
+                        .param("sort", "fullName,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(11))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(adminService).users(isNull(), isNull(), isNull(), captor.capture());
+        Pageable pageable = captor.getValue();
+        assertEquals(1, pageable.getPageNumber());
+        assertEquals(10, pageable.getPageSize());
+        assertEquals(Sort.by(Sort.Order.asc("fullName")), pageable.getSort());
     }
 
     @Test

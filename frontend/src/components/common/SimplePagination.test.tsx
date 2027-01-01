@@ -44,4 +44,24 @@ describe('SimplePagination', () => {
     expect((screen.getByRole('button', { name: /صفحه قبل/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: /صفحه بعد/ }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('uses custom previous and next labels when provided', () => {
+    const onChange = vi.fn();
+    render(
+      <SimplePagination
+        page={0}
+        totalPages={3}
+        onChange={onChange}
+        prevLabel="صفحه قبلی"
+        nextLabel="صفحه بعدی"
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /صفحه قبل$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /صفحه بعد$/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعدی/ }));
+
+    expect(onChange).toHaveBeenCalledWith(1);
+    expect((screen.getByRole('button', { name: /صفحه قبلی/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

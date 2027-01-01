@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.controller;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -17,7 +18,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -38,7 +41,7 @@ class NotificationControllerTest extends WebMvcTestSupport {
     private NotificationService notificationService;
 
     @Test
-    @DisplayName("3.3.1 the feed returns the page envelope")
+    @DisplayName("3.3.1 the feed returns the page envelope and forwards the pageable")
     void feedReturnsPage() throws Exception {
         when(notificationService.feed(eq(USER_ID), anyBoolean(), any(Pageable.class)))
                 .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
@@ -47,7 +50,38 @@ class NotificationControllerTest extends WebMvcTestSupport {
                         .param("unreadOnly", "true"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray())
-                .andExpect(jsonPath("$.page").value(0));
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(notificationService).feed(eq(USER_ID), eq(true), captor.capture());
+        Pageable pageable = captor.getValue();
+        assertEquals(0, pageable.getPageNumber());
+        assertEquals(20, pageable.getPageSize());
+        assertEquals(Sort.by(Sort.Order.desc("createdAt")), pageable.getSort());
+    }
+
+    @Test
+    @DisplayName("3.3.1 the feed forwards the requested page and size")
+    void feedForwardsPageAndSize() throws Exception {
+        when(notificationService.feed(eq(USER_ID), anyBoolean(), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(), 2, 5, 12, 3));
+
+        mockMvc.perform(get("/notifications").with(as(RoleName.PATIENT))
+                        .param("page", "2")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(12))
+                .andExpect(jsonPath("$.totalPages").value(3));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(notificationService).feed(eq(USER_ID), eq(false), captor.capture());
+        assertEquals(2, captor.getValue().getPageNumber());
+        assertEquals(5, captor.getValue().getPageSize());
     }
 
     @Test

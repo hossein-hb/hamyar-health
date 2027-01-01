@@ -84,7 +84,7 @@ export const paymentService = {
     if (params.page !== undefined) query.set('page', String(params.page));
     if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();
-    return apiRequest<{ content: PatientFinancialTransaction[] }>(
+    return apiRequest<PageEnvelope<PatientFinancialTransaction>>(
       `/payments/me/transactions${qs ? `?${qs}` : ''}`
     );
   }
