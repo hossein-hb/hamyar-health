@@ -184,6 +184,7 @@ export function AppShell({
     { id: 'doctor-dashboard', label: 'میز کار پزشک', icon: <DashboardIcon /> },
     { id: 'doctor-availability', label: 'مدیریت ساعات حضور', icon: <AvailabilityIcon /> },
     { id: 'doctor-pricing', label: 'تعرفه‌های ویزیت', icon: <PaymentsIcon /> },
+    { id: 'doctor-wallet', label: 'کیف پول پزشک', icon: <WalletIcon /> },
     { id: 'reminders-list', label: 'یادآورهای من', icon: <ReminderIcon /> },
     { id: 'tickets-list', label: 'تیکت‌ها', icon: <TicketIcon /> },
     { id: 'notifications', label: 'اعلان‌ها', icon: <NotificationsIcon /> }

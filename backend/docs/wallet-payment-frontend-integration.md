@@ -165,6 +165,15 @@ Each entry exposes `entryType`, `id`, `paymentId`, `appointmentId`, `refundId` (
   represented by their original refund amount.
 - The wallet page displays this history in the «تراکنش‌های نوبت و بازپرداخت» section.
 
+## Doctor wallet (read-only)
+
+The dedicated doctor wallet reuses the existing doctor financial account and its immutable ledger, so it has no parallel balance and no client-write endpoint:
+
+- `GET /wallet/doctor` is DOCTOR-only and returns only the authenticated doctor's wallet. It returns the stored available balance as `balance`, plus `outstandingDebt`, `currency`, `executionMode`, and timestamps. A missing wallet row is created at zero balance on first access while holding the doctor/account locks.
+- `GET /wallet/doctor/transactions?page=0&size=20&sort=createdAt,desc` is DOCTOR-only and returns only that doctor's immutable ledger entries in the shared page envelope. Each entry exposes the existing `transactionType`, a `direction` (`CREDIT`, `DEBIT`, `DEBT_INCREASE`, `DEBT_DECREASE`), `amount`, `balanceAfter`, `outstandingDebtAfter`, `status`, and optional references.
+
+All ledger rows are posted entries; therefore their wallet status is always `COMPLETED`. Pending or client-edited wallet states do not exist. The wallet does not credit every appointment payment automatically to the doctor: only the existing verified allocation, cancellation, and withdrawal services change the account. Withdrawal endpoints remain the existing `/doctors/me/withdrawals` API and are not duplicated by this wallet screen.
+
 ## Doctor financial summary, ledger, and withdrawal
 
 - `GET /financial/doctor/me/summary` returns the authenticated doctor's internal `availableBalance`, `outstandingDebt`, `currency`, and `executionMode`.

@@ -26,6 +26,7 @@ import {
   Delete as DeleteIcon,
   EventAvailable as AvailabilityIcon,
   Payments as PaymentsIcon,
+  AccountBalanceWallet as WalletIcon,
   NotificationsActive as ReminderIcon,
   ConfirmationNumber as TicketIcon,
   CalendarMonth as TodayIcon,
@@ -478,6 +479,12 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
             title: 'تعرفه‌های ویزیت',
             description: 'تعیین مبلغ ویزیت حضوری و مجازی',
             icon: <PaymentsIcon color="success" fontSize="large" />
+          },
+          {
+            screen: 'doctor-wallet',
+            title: 'کیف پول پزشک',
+            description: 'مشاهده موجودی و تراکنش‌های مالی',
+            icon: <WalletIcon color="info" fontSize="large" />
           },
           {
             screen: 'reminders-list',

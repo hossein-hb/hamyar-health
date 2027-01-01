@@ -117,8 +117,13 @@ export function walletTransactionTypeLabel(type?: string | null): string {
 
 const DOCTOR_TRANSACTION_LABELS: Record<string, string> = {
   APPOINTMENT_EARNING: 'درآمد جلسه',
-  REFUND_DEDUCTION: 'کسر وجه استرداد',
+  CANCELLATION_COMPENSATION: 'غرامت لغو نوبت',
+  CANCELLATION_PENALTY: 'جریمه لغو نوبت',
+  DEBT_CREATED: 'ثبت بدهی',
+  DEBT_REPAID: 'بازپرداخت بدهی',
+  EARNING_REVERSAL: 'برگشت درآمد',
   WITHDRAWAL: 'برداشت',
+  REFUND_DEDUCTION: 'کسر وجه استرداد',
   ADJUSTMENT: 'تعدیل'
 };
 

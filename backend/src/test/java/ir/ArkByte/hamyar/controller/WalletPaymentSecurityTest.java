@@ -31,7 +31,11 @@ import ir.ArkByte.hamyar.payment.service.FinancialQueryService;
 import ir.ArkByte.hamyar.payment.service.RefundQueryService;
 import ir.ArkByte.hamyar.payment.service.DoctorWithdrawalService;
 import ir.ArkByte.hamyar.user.domain.RoleName;
+import ir.ArkByte.hamyar.wallet.api.DoctorWalletController;
 import ir.ArkByte.hamyar.wallet.api.WalletController;
+import ir.ArkByte.hamyar.wallet.api.dto.DoctorWalletResponse;
+import ir.ArkByte.hamyar.wallet.api.dto.DoctorWalletTransactionResponse;
+import ir.ArkByte.hamyar.wallet.service.DoctorWalletService;
 import ir.ArkByte.hamyar.wallet.service.WalletService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,12 +45,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 
-@WebMvcTest({WalletController.class, PaymentController.class, AdminPaymentController.class,
-        FinancialController.class, DoctorWithdrawalController.class})
+@WebMvcTest({WalletController.class, DoctorWalletController.class, PaymentController.class,
+        AdminPaymentController.class, FinancialController.class, DoctorWithdrawalController.class})
 class WalletPaymentSecurityTest extends WebMvcTestSupport {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private WalletService walletService;
+    @MockitoBean private DoctorWalletService doctorWalletService;
     @MockitoBean private PaymentService paymentService;
     @MockitoBean private RefundQueryService refundQueryService;
     @MockitoBean private ir.ArkByte.hamyar.payment.service.PatientTransactionHistoryService transactionHistoryService;
@@ -97,6 +102,77 @@ class WalletPaymentSecurityTest extends WebMvcTestSupport {
         mockMvc.perform(get("/doctors/me/withdrawals").with(as(RoleName.ADMIN)))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(doctorWithdrawalService);
+    }
+
+    @Test
+    void doctorCanReadOwnWalletAndTransactionsThroughReadOnlyEndpoints() throws Exception {
+        var wallet = new DoctorWalletResponse(18L, 42L, new java.math.BigDecimal("450000.00"),
+                new java.math.BigDecimal("25000.00"), "IRT", "SIMULATED", NOW, NOW);
+        var entry = new DoctorWalletTransactionResponse(201L, "APPOINTMENT_EARNING", "CREDIT",
+                new java.math.BigDecimal("450000.00"), new java.math.BigDecimal("450000.00"),
+                java.math.BigDecimal.ZERO, "IRT", "COMPLETED", "PAYMENT", 51L, 501L, 51L,
+                null, NOW, "SIMULATED");
+        when(doctorWalletService.getWallet(USER_ID)).thenReturn(wallet);
+        when(doctorWalletService.getTransactions(eq(USER_ID), any()))
+                .thenReturn(new PageResponse<>(List.of(entry), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/wallet/doctor").with(as(RoleName.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.id").value(18))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.doctorId").value(42))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.balance").value(450000.00));
+        mockMvc.perform(get("/wallet/doctor/transactions").with(as(RoleName.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.content[0].transactionType").value("APPOINTMENT_EARNING"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.content[0].status").value("COMPLETED"));
+
+        verify(doctorWalletService).getWallet(USER_ID);
+        verify(doctorWalletService).getTransactions(eq(USER_ID), any());
+    }
+
+    @Test
+    void doctorWalletHasNoClientMutationEndpoints() {
+        List<String> writeMappings = Arrays.stream(DoctorWalletController.class.getDeclaredMethods())
+                .flatMap(method -> {
+                    List<String> found = new java.util.ArrayList<>();
+                    if (AnnotatedElementUtils.findMergedAnnotation(method, PostMapping.class) != null) {
+                        found.add("PostMapping");
+                    }
+                    if (AnnotatedElementUtils.findMergedAnnotation(method,
+                            org.springframework.web.bind.annotation.PutMapping.class) != null) {
+                        found.add("PutMapping");
+                    }
+                    if (AnnotatedElementUtils.findMergedAnnotation(method,
+                            org.springframework.web.bind.annotation.PatchMapping.class) != null) {
+                        found.add("PatchMapping");
+                    }
+                    if (AnnotatedElementUtils.findMergedAnnotation(method,
+                            org.springframework.web.bind.annotation.DeleteMapping.class) != null) {
+                        found.add("DeleteMapping");
+                    }
+                    return found.stream();
+                })
+                .toList();
+
+        assertEquals(List.of(), writeMappings);
+    }
+
+    @Test
+    void onlyDoctorCanReadDoctorWallet() throws Exception {
+        mockMvc.perform(get("/wallet/doctor")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/wallet/doctor/transactions")).andExpect(status().isUnauthorized());
+        for (RoleName role : new RoleName[] {RoleName.PATIENT, RoleName.ADMIN}) {
+            mockMvc.perform(get("/wallet/doctor").with(as(role)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/wallet/doctor/transactions").with(as(role)))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(doctorWalletService);
     }
 
     @Test

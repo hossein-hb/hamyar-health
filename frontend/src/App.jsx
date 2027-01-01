@@ -20,6 +20,7 @@ import DoctorProfilePage from './features/doctors/DoctorProfilePage';
 import WalletPage from './features/wallet/WalletPage';
 import DoctorDashboardPage from './features/doctor/DoctorDashboardPage';
 import DoctorPricingPage from './features/doctor/DoctorPricingPage';
+import DoctorWalletPage from './features/doctor/DoctorWalletPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
 import AdminPaymentsPage from './features/admin/AdminPaymentsPage';
@@ -56,6 +57,7 @@ const protectedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
   'doctor-pricing',
+  'doctor-wallet',
   'admin-dashboard',
   'admin-users',
   'admin-doctors',
@@ -94,6 +96,7 @@ const paths = {
   'doctor-dashboard': '/doctor',
   'doctor-availability': '/doctor/availability',
   'doctor-pricing': '/doctor/pricing',
+  'doctor-wallet': '/doctor/wallet',
   'admin-dashboard': '/admin',
   'admin-users': '/admin/users',
   'admin-doctors': '/admin/doctors',
@@ -140,6 +143,7 @@ const doctorAllowedScreens = new Set([
   'doctor-dashboard',
   'doctor-availability',
   'doctor-pricing',
+  'doctor-wallet',
   'appointment-detail',
   'reminders-list',
   'notifications',
@@ -557,6 +561,7 @@ export default function App() {
       (activeScreen === 'doctor-dashboard' ||
         activeScreen === 'doctor-availability' ||
         activeScreen === 'doctor-pricing' ||
+        activeScreen === 'doctor-wallet' ||
         activeScreen === 'appointment-detail')
     ) {
       if (doctorStatusLoading) {
@@ -662,6 +667,8 @@ export default function App() {
         return <DoctorDashboardPage initialSection="availability" onNavigate={navigate} />;
       case 'doctor-pricing':
         return currentUser?.role === 'DOCTOR' ? <DoctorPricingPage /> : null;
+      case 'doctor-wallet':
+        return currentUser?.role === 'DOCTOR' ? <DoctorWalletPage /> : null;
       case 'admin-dashboard':
         return currentUser?.role === 'ADMIN' ? (
           <AdminDashboardPage initialTab="OVERVIEW" onNavigate={navigate} />

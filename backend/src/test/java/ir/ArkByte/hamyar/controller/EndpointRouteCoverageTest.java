@@ -39,6 +39,7 @@ import ir.ArkByte.hamyar.reminder.api.ScheduleController;
 import ir.ArkByte.hamyar.ticket.api.AdminTicketController;
 import ir.ArkByte.hamyar.ticket.api.TicketController;
 import ir.ArkByte.hamyar.user.api.UserController;
+import ir.ArkByte.hamyar.wallet.api.DoctorWalletController;
 import ir.ArkByte.hamyar.wallet.api.WalletController;
 
 /**
@@ -58,7 +59,7 @@ class EndpointRouteCoverageTest {
             SharedSummaryController.class, ReminderController.class, ScheduleController.class,
             NotificationController.class,
             AssessmentController.class, AdminController.class, AdminAppointmentController.class,
-            WalletController.class,
+            WalletController.class, DoctorWalletController.class,
             PaymentController.class, AdminPaymentController.class, TicketController.class,
             AdminTicketController.class
     };
@@ -142,6 +143,8 @@ class EndpointRouteCoverageTest {
             {"WALLET-1", "GET", "/wallet"},
             {"WALLET-2", "GET", "/wallet/transactions"},
             {"WALLET-3", "POST", "/wallet/topup"},
+            {"DOCTOR-WALLET-1", "GET", "/wallet/doctor"},
+            {"DOCTOR-WALLET-2", "GET", "/wallet/doctor/transactions"},
             {"PAYMENT-1", "POST", "/payments/initiate"},
             {"PAYMENT-2", "GET", "/payments/callback"},
             {"PAYMENT-3", "POST", "/payments/{id}/approve"},

@@ -14,6 +14,8 @@ import org.springframework.stereotype.Repository;
 public interface DoctorFinancialAccountRepository extends JpaRepository<DoctorFinancialAccount, Long> {
     Optional<DoctorFinancialAccount> findByDoctorId(Long doctorId);
 
+    long countByDoctorId(Long doctorId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from DoctorFinancialAccount a where a.doctor.id = :doctorId")
     Optional<DoctorFinancialAccount> findByDoctorIdForUpdate(@Param("doctorId") Long doctorId);

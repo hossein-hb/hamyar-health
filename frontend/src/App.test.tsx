@@ -97,6 +97,46 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
     });
   });
 
+  it('allows VERIFIED doctor to open /doctor/wallet and shows the doctor wallet page', async () => {
+    window.history.pushState({}, '', '/doctor/wallet');
+
+    vi.spyOn(authService, 'restoreSession').mockResolvedValue();
+    vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
+      id: 3,
+      email: 'verified.doctor@hamyar.ir',
+      fullName: 'دکتر تاییدشده',
+      role: 'DOCTOR'
+    });
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile').mockResolvedValue({
+      id: 3,
+      name: 'دکتر تاییدشده',
+      verificationStatus: 'VERIFIED'
+    });
+    vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (url: unknown) => {
+      if (url === '/wallet/doctor') {
+        return {
+          id: 18,
+          doctorId: 3,
+          balance: '450000.00',
+          outstandingDebt: '0.00',
+          currency: 'IRT',
+          executionMode: 'SIMULATED'
+        } as never;
+      }
+      if (typeof url === 'string' && url.startsWith('/wallet/doctor/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      return [] as never;
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'کیف پول پزشک' })).toBeDefined();
+    expect(await screen.findByTestId('doctor-wallet-balance')).toBeDefined();
+    expect(window.location.pathname).toBe('/doctor/wallet');
+    expect(screen.queryByRole('button', { name: /شارژ|برداشت/ })).toBeNull();
+  });
+
   it('keeps PATIENT on the standard dashboard when simpleMode is enabled', async () => {
     window.history.pushState({}, '', '/dashboard');
 
