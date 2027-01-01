@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,6 +62,8 @@ import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.service.AvailabilitySlotService;
 import ir.ArkByte.hamyar.doctor.service.MeetingUrlGenerator;
+import ir.ArkByte.hamyar.location.domain.Address;
+import ir.ArkByte.hamyar.location.repository.AddressRepository;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
 import ir.ArkByte.hamyar.user.domain.User;
@@ -84,6 +87,7 @@ class AvailabilitySlotServiceTest {
 
     @Mock private AvailabilitySlotRepository slotRepository;
     @Mock private DoctorRepository doctorRepository;
+    @Mock private AddressRepository addressRepository;
     @Mock private AppointmentRepository appointmentRepository;
     @Mock private AppointmentExpiryLockService appointmentExpiryLockService;
 
@@ -102,7 +106,8 @@ class AvailabilitySlotServiceTest {
         SelfHostedJitsiRoomService selfHostedRoomService = new SelfHostedJitsiRoomService(
                 selfHostedProperties, slotRepository, meetingUrlGenerator);
         slotService = new AvailabilitySlotService(slotRepository, doctorRepository,
-                appointmentRepository, appointmentExpiryLockService, new DoctorMapper(), meetingUrlGenerator,
+                addressRepository, appointmentRepository, appointmentExpiryLockService,
+                new DoctorMapper(), meetingUrlGenerator,
                 jaasProperties, selfHostedProperties, selfHostedRoomService,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
@@ -130,7 +135,7 @@ class AvailabilitySlotServiceTest {
                 .thenReturn(List.of(mine, other));
 
         assertThrows(ConflictException.class, () -> slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(other.getStartAt(), other.getEndAt(), null, null, null, null)));
+                new UpdateSlotRequest(other.getStartAt(), other.getEndAt(), null, null, null, null, null)));
     }
 
     @Test
@@ -144,7 +149,7 @@ class AvailabilitySlotServiceTest {
                 .thenReturn(List.of(mine));
 
         assertEquals(5L, slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null)).id().longValue());
+                new UpdateSlotRequest(null, null, null, null, null, null, null)).id().longValue());
     }
 
     @Test
@@ -203,7 +208,7 @@ class AvailabilitySlotServiceTest {
 
         slotService.update(DOCTOR_USER_ID, 5L,
                 new UpdateSlotRequest(TestFixtures.NOW.plusSeconds(5 * 86400),
-                        TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null));
+                        TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null, null));
 
         verify(appointmentExpiryLockService).expireDue(5L, null, null, TestFixtures.NOW);
         verify(appointmentRepository).existsActiveBySlotIdAt(eq(5L), anyList(), eq(TestFixtures.NOW));
@@ -219,7 +224,7 @@ class AvailabilitySlotServiceTest {
 
         assertThrows(ConflictException.class, () -> slotService.update(DOCTOR_USER_ID, 5L,
                 new UpdateSlotRequest(TestFixtures.NOW.plusSeconds(5 * 86400),
-                        TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null)));
+                        TestFixtures.NOW.plusSeconds(5 * 86400 + 1800), null, null, null, null, null)));
         verify(appointmentExpiryLockService).expireDue(5L, null, null, TestFixtures.NOW);
     }
 
@@ -234,7 +239,7 @@ class AvailabilitySlotServiceTest {
                 .thenReturn(List.of(mine));
 
         slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null));
+                new UpdateSlotRequest(null, null, null, null, null, null, null));
 
         var order = inOrder(slotRepository, appointmentExpiryLockService);
         order.verify(slotRepository).findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID);
@@ -250,7 +255,7 @@ class AvailabilitySlotServiceTest {
 
         ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> slotService.update(DOCTOR_USER_ID, 404L,
-                        new UpdateSlotRequest(null, null, null, null, null, null)));
+                        new UpdateSlotRequest(null, null, null, null, null, null, null)));
 
         assertEquals("بازه یافت نشد", exception.getMessage());
         verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
@@ -265,7 +270,7 @@ class AvailabilitySlotServiceTest {
 
         assertThrows(ResourceNotFoundException.class, () -> slotService.update(
                 OTHER_DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null)));
+                new UpdateSlotRequest(null, null, null, null, null, null, null)));
 
         verify(appointmentExpiryLockService, never()).expireDue(any(), any(), any(), any());
         verify(slotRepository, never()).save(any(AvailabilitySlot.class));
@@ -419,13 +424,13 @@ class AvailabilitySlotServiceTest {
     void updateDoesNotGenerateJaasUrlOutsideJaasMode() {
         AvailabilitySlot disabledSlot = stubUpdateSlot(5L, null);
         slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null));
+                new UpdateSlotRequest(null, null, null, null, null, null, null));
         assertNull(disabledSlot.getMeetingUrl());
 
         enableSelfHosted();
         AvailabilitySlot selfHostedSlot = stubUpdateSlot(6L, null);
         slotService.update(DOCTOR_USER_ID, 6L,
-                new UpdateSlotRequest(null, null, null, null, null, null));
+                new UpdateSlotRequest(null, null, null, null, null, null, null));
         assertNull(selfHostedSlot.getMeetingUrl());
     }
 
@@ -437,7 +442,7 @@ class AvailabilitySlotServiceTest {
 
         BusinessRuleViolationException failure = assertThrows(BusinessRuleViolationException.class,
                 () -> slotService.update(DOCTOR_USER_ID, 5L,
-                        new UpdateSlotRequest(null, null, null, null, MANUAL_URL, null)));
+                        new UpdateSlotRequest(null, null, null, null, null, MANUAL_URL, null)));
 
         assertEquals("BIZ-010", failure.getCode());
         assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
@@ -452,7 +457,7 @@ class AvailabilitySlotServiceTest {
 
         BusinessRuleViolationException failure = assertThrows(BusinessRuleViolationException.class,
                 () -> slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null,
-                        SlotSessionType.IN_PERSON, "Clinic address", null, null)));
+                        SlotSessionType.IN_PERSON, null, "Clinic address", null, null)));
 
         assertEquals("BIZ-010", failure.getCode());
         assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
@@ -468,7 +473,7 @@ class AvailabilitySlotServiceTest {
 
         BusinessRuleViolationException failure = assertThrows(BusinessRuleViolationException.class,
                 () -> slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null,
-                        SlotSessionType.IN_PERSON, "Clinic address", null, null)));
+                        SlotSessionType.IN_PERSON, null, "Clinic address", null, null)));
 
         assertEquals("BIZ-010", failure.getCode());
         assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
@@ -483,7 +488,7 @@ class AvailabilitySlotServiceTest {
 
         BusinessRuleViolationException failure = assertThrows(BusinessRuleViolationException.class,
                 () -> slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null,
-                        SlotSessionType.IN_PERSON, "Clinic address", MANUAL_URL, null)));
+                        SlotSessionType.IN_PERSON, null, "Clinic address", MANUAL_URL, null)));
 
         assertEquals("BIZ-010", failure.getCode());
         assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
@@ -497,7 +502,7 @@ class AvailabilitySlotServiceTest {
         AvailabilitySlot slot = stubUpdateSlot(5L, SELF_HOSTED_URL);
 
         assertDoesNotThrow(() -> slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, SELF_HOSTED_URL, null)));
+                new UpdateSlotRequest(null, null, null, null, null, SELF_HOSTED_URL, null)));
 
         assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
         verify(slotRepository).save(slot);
@@ -510,7 +515,7 @@ class AvailabilitySlotServiceTest {
         AvailabilitySlot slot = stubUpdateSlot(5L, SELF_HOSTED_URL);
 
         slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null));
+                new UpdateSlotRequest(null, null, null, null, null, null, null));
 
         assertEquals(SELF_HOSTED_URL, slot.getMeetingUrl());
         verify(slotRepository).save(slot);
@@ -522,12 +527,12 @@ class AvailabilitySlotServiceTest {
         enableSelfHosted();
         AvailabilitySlot slot = stubUpdateSlot(5L, MANUAL_URL);
 
-        slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null, null, null,
+        slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null, null, null, null,
                 "https://clinic.example.test/room/8", null));
         assertEquals("https://clinic.example.test/room/8", slot.getMeetingUrl());
 
         slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null));
+                new UpdateSlotRequest(null, null, null, null, null, null, null));
         assertEquals("https://clinic.example.test/room/8", slot.getMeetingUrl());
         verify(slotRepository, times(2)).save(slot);
     }
@@ -539,7 +544,7 @@ class AvailabilitySlotServiceTest {
         AvailabilitySlot slot = stubUpdateSlot(5L,
                 "https://8x8.vc/test-app/hamyar-4f4910c3a94b4f6e8d1f0b2c3d4e5f60");
 
-        slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null, null, null,
+        slotService.update(DOCTOR_USER_ID, 5L, new UpdateSlotRequest(null, null, null, null, null,
                 "https://clinic.example.test/room/8", null));
 
         assertEquals("https://clinic.example.test/room/8", slot.getMeetingUrl());
@@ -551,18 +556,196 @@ class AvailabilitySlotServiceTest {
         enableJaas();
         AvailabilitySlot emptySlot = stubUpdateSlot(5L, null);
         slotService.update(DOCTOR_USER_ID, 5L,
-                new UpdateSlotRequest(null, null, null, null, null, null));
+                new UpdateSlotRequest(null, null, null, null, null, null, null));
         assertNotNull(emptySlot.getMeetingUrl());
         assertTrue(emptySlot.getMeetingUrl().matches(
                 "^https://8x8\\.vc/test-app/hamyar-[0-9a-f]{32}$"), emptySlot.getMeetingUrl());
 
         AvailabilitySlot manualSlot = stubUpdateSlot(6L, MANUAL_URL);
-        slotService.update(DOCTOR_USER_ID, 6L, new UpdateSlotRequest(null, null, null, null,
+        slotService.update(DOCTOR_USER_ID, 6L, new UpdateSlotRequest(null, null, null, null, null,
                 "https://clinic.example.test/room/8", null));
         assertEquals("https://clinic.example.test/room/8", manualSlot.getMeetingUrl());
     }
 
+    // ------------------------------------------------------------------ saved address links
+
+    @Test
+    @DisplayName("create with an owned addressId links the address and snapshots its text")
+    void createWithAddressIdSnapshotsTextAndLinksAddress() {
+        Address saved = savedAddress(77L);
+        when(addressRepository.findByIdAndDoctorId(77L, DOCTOR_ID))
+                .thenReturn(Optional.of(saved));
+
+        DoctorSlotResponse response = createSlot(SlotSessionType.IN_PERSON, null, null, 77L);
+
+        assertEquals("ونک, خیابان ولیعصر", response.locationAddress());
+        ArgumentCaptor<AvailabilitySlot> captor = ArgumentCaptor.forClass(AvailabilitySlot.class);
+        verify(slotRepository).save(captor.capture());
+        assertSame(saved, captor.getValue().getAddress());
+        assertEquals("ونک, خیابان ولیعصر", captor.getValue().getLocationAddress());
+        assertNull(response.meetingUrl());
+    }
+
+    @Test
+    @DisplayName("create with only legacy locationAddress keeps free text and no address link")
+    void createWithLegacyAddressLeavesAddressNull() {
+        DoctorSlotResponse response = createSlot(SlotSessionType.IN_PERSON, "Legacy clinic", null);
+
+        assertEquals("Legacy clinic", response.locationAddress());
+        ArgumentCaptor<AvailabilitySlot> captor = ArgumentCaptor.forClass(AvailabilitySlot.class);
+        verify(slotRepository).save(captor.capture());
+        assertNull(captor.getValue().getAddress());
+        assertEquals("Legacy clinic", captor.getValue().getLocationAddress());
+    }
+
+    @Test
+    @DisplayName("create with both addressId and locationAddress lets addressId win silently")
+    void createWithBothAddressFieldsPrefersAddressId() {
+        Address saved = savedAddress(77L);
+        when(addressRepository.findByIdAndDoctorId(77L, DOCTOR_ID))
+                .thenReturn(Optional.of(saved));
+
+        DoctorSlotResponse response = createSlot(SlotSessionType.BOTH, "Ignored legacy text", null,
+                77L);
+
+        assertEquals("ونک, خیابان ولیعصر", response.locationAddress());
+        ArgumentCaptor<AvailabilitySlot> captor = ArgumentCaptor.forClass(AvailabilitySlot.class);
+        verify(slotRepository).save(captor.capture());
+        assertSame(saved, captor.getValue().getAddress());
+    }
+
+    @Test
+    @DisplayName("create with another doctor's addressId is 404 RES-001")
+    void createWithOtherDoctorsAddressIsNotFound() {
+        when(addressRepository.findByIdAndDoctorId(88L, DOCTOR_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> createSlot(SlotSessionType.IN_PERSON, null, null, 88L));
+
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+    }
+
+    @Test
+    @DisplayName("create IN_PERSON or BOTH without addressId and locationAddress is 422 BIZ-010")
+    void createPhysicalSlotWithoutAnyAddressIsRejected() {
+        BusinessRuleViolationException inPerson = assertThrows(BusinessRuleViolationException.class,
+                () -> createSlot(SlotSessionType.IN_PERSON, "   ", null));
+        BusinessRuleViolationException both = assertThrows(BusinessRuleViolationException.class,
+                () -> createSlot(SlotSessionType.BOTH, null, null));
+
+        assertEquals("BIZ-010", inPerson.getCode());
+        assertEquals("BIZ-010", both.getCode());
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+    }
+
+    @Test
+    @DisplayName("create VIRTUAL with addressId is 422 BIZ-010")
+    void createVirtualSlotWithAddressIsRejected() {
+        BusinessRuleViolationException failure = assertThrows(BusinessRuleViolationException.class,
+                () -> createSlot(SlotSessionType.VIRTUAL, null, null, 77L));
+
+        assertEquals("BIZ-010", failure.getCode());
+        verify(addressRepository, never()).findByIdAndDoctorId(any(), any());
+        verify(slotRepository, never()).save(any(AvailabilitySlot.class));
+    }
+
+    @Test
+    @DisplayName("bulk create with addressId links every generated slot and snapshots once")
+    void bulkCreateWithAddressIdLinksEverySlot() {
+        Address saved = savedAddress(77L);
+        when(addressRepository.findByIdAndDoctorId(77L, DOCTOR_ID))
+                .thenReturn(Optional.of(saved));
+
+        List<AvailabilitySlot> created = bulkCreate(SlotSessionType.IN_PERSON, null, null, 77L);
+
+        assertEquals(2, created.size());
+        assertTrue(created.stream().allMatch(slot -> slot.getAddress() == saved));
+        assertTrue(created.stream()
+                .allMatch(slot -> "ونک, خیابان ولیعصر".equals(slot.getLocationAddress())));
+        verify(addressRepository, times(1)).findByIdAndDoctorId(77L, DOCTOR_ID);
+    }
+
+    @Test
+    @DisplayName("update with addressId refreshes the locationAddress snapshot and link")
+    void updateWithAddressIdRefreshesSnapshot() {
+        AvailabilitySlot slot = stubUpdateSlot(5L, null);
+        slot.setSessionType(SlotSessionType.IN_PERSON);
+        slot.setLocationAddress("Old clinic");
+        Address saved = savedAddress(77L);
+        when(addressRepository.findByIdAndDoctorId(77L, DOCTOR_ID))
+                .thenReturn(Optional.of(saved));
+
+        DoctorSlotResponse response = slotService.update(DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(null, null, null, 77L, null, null, null));
+
+        assertEquals("ونک, خیابان ولیعصر", response.locationAddress());
+        assertSame(saved, slot.getAddress());
+        assertEquals("ونک, خیابان ولیعصر", slot.getLocationAddress());
+    }
+
+    @Test
+    @DisplayName("update to VIRTUAL clears the address link and the snapshot")
+    void updateToVirtualClearsAddress() {
+        AvailabilitySlot slot = stubUpdateSlot(5L, null);
+        slot.setSessionType(SlotSessionType.IN_PERSON);
+        slot.setLocationAddress("Old clinic");
+        slot.setAddress(savedAddress(77L));
+
+        DoctorSlotResponse response = slotService.update(DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(null, null, SlotSessionType.VIRTUAL, null, null, null, null));
+
+        assertNull(slot.getAddress());
+        assertNull(slot.getLocationAddress());
+        assertNull(response.locationAddress());
+        assertEquals(SlotSessionType.VIRTUAL, response.sessionType());
+    }
+
+    @Test
+    @DisplayName("update to VIRTUAL together with addressId is rejected with 422 BIZ-010")
+    void updateToVirtualWithAddressIsRejected() {
+        AvailabilitySlot slot = TestFixtures.slot(5L, doctor);
+        slot.setSessionType(SlotSessionType.IN_PERSON);
+        slot.setLocationAddress("Old clinic");
+        when(slotRepository.findByIdAndDoctorUserIdForUpdate(5L, DOCTOR_USER_ID))
+                .thenReturn(Optional.of(slot));
+        when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any()))
+                .thenReturn(false);
+
+        BusinessRuleViolationException failure = assertThrows(BusinessRuleViolationException.class,
+                () -> slotService.update(DOCTOR_USER_ID, 5L,
+                        new UpdateSlotRequest(null, null, SlotSessionType.VIRTUAL, 77L, null, null,
+                                null)));
+
+        assertEquals("BIZ-010", failure.getCode());
+        verify(addressRepository, never()).findByIdAndDoctorId(any(), any());
+        verify(slotRepository, never()).save(slot);
+    }
+
+    @Test
+    @DisplayName("update with only legacy locationAddress keeps the free text and link state")
+    void updateWithLegacyLocationAddressUnchanged() {
+        AvailabilitySlot slot = stubUpdateSlot(5L, null);
+        slot.setSessionType(SlotSessionType.IN_PERSON);
+        slot.setLocationAddress("Old clinic");
+
+        DoctorSlotResponse response = slotService.update(DOCTOR_USER_ID, 5L,
+                new UpdateSlotRequest(null, null, null, null, "New clinic", null, null));
+
+        assertEquals("New clinic", response.locationAddress());
+        assertEquals("New clinic", slot.getLocationAddress());
+        assertNull(slot.getAddress());
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private Address savedAddress(long id) {
+        Address address = new Address(null, "ونک", "خیابان ولیعصر", null, null, null);
+        TestFixtures.setField(address, "id", id);
+        address.setDoctor(doctor);
+        address.setPrimary(true);
+        return address;
+    }
 
     private void enableJaas() {
         jaasProperties.setEnabled(true);
@@ -576,17 +759,28 @@ class AvailabilitySlotServiceTest {
     }
 
     private DoctorSlotResponse createSlot(SlotSessionType type, String address, String meetingUrl) {
+        return createSlot(type, address, meetingUrl, null);
+    }
+
+    private DoctorSlotResponse createSlot(SlotSessionType type, String address, String meetingUrl,
+                                          Long addressId) {
         Instant start = TestFixtures.NOW.plusSeconds(7 * 86400);
         Instant end = start.plusSeconds(1800);
         when(doctorRepository.findByUserId(DOCTOR_USER_ID)).thenReturn(Optional.of(doctor));
         when(slotRepository.existsOpenOverlapping(eq(DOCTOR_ID), eq(start), eq(end)))
                 .thenReturn(false);
         return slotService.create(DOCTOR_USER_ID,
-                new CreateSlotRequest(start, end, type, address, meetingUrl));
+                new CreateSlotRequest(start, end, type, addressId, address, meetingUrl));
+    }
+
+    private List<AvailabilitySlot> bulkCreate(SlotSessionType type, String address,
+                                              String meetingUrl) {
+        return bulkCreate(type, address, meetingUrl, null);
     }
 
     @SuppressWarnings("unchecked")
-    private List<AvailabilitySlot> bulkCreate(SlotSessionType type, String address, String meetingUrl) {
+    private List<AvailabilitySlot> bulkCreate(SlotSessionType type, String address,
+                                              String meetingUrl, Long addressId) {
         LocalDate from = LocalDate.ofInstant(TestFixtures.NOW, ZoneOffset.UTC).plusWeeks(1);
         LocalDate to = from.plusWeeks(1);
         WeekDay day = WeekDay.valueOf(from.getDayOfWeek().name().substring(0, 3));
@@ -595,7 +789,7 @@ class AvailabilitySlotServiceTest {
                 .thenReturn(List.of());
         BulkCreateSlotsResponse response = slotService.bulkCreate(DOCTOR_USER_ID,
                 new BulkCreateSlotsRequest(day, LocalTime.of(10, 0), LocalTime.of(11, 0),
-                        type, address, meetingUrl, from, to));
+                        type, addressId, address, meetingUrl, from, to));
         ArgumentCaptor<List<AvailabilitySlot>> captor = ArgumentCaptor.forClass(List.class);
         verify(slotRepository).saveAll(captor.capture());
         assertEquals(2, response.createdCount());
@@ -628,7 +822,7 @@ class AvailabilitySlotServiceTest {
 
         BulkCreateSlotsResponse response = slotService.bulkCreate(DOCTOR_USER_ID,
                 new BulkCreateSlotsRequest(day, LocalTime.of(10, 0), LocalTime.of(11, 0),
-                        SlotSessionType.IN_PERSON, "Clinic address", null, from, to));
+                        SlotSessionType.IN_PERSON, null, "Clinic address", null, from, to));
 
         assertEquals(2, response.createdCount());
         verify(slotRepository).saveAll(anyList());

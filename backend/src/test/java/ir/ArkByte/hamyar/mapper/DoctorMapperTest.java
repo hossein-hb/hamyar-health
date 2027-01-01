@@ -112,7 +112,7 @@ class DoctorMapperTest {
     @Test
     void newSlotFillsEveryMandatoryFieldAndUsesTheResolvedUrl() {
         CreateSlotRequest request = new CreateSlotRequest(TestFixtures.NOW.plusSeconds(3600),
-                TestFixtures.NOW.plusSeconds(5400), SlotSessionType.VIRTUAL, null,
+                TestFixtures.NOW.plusSeconds(5400), SlotSessionType.VIRTUAL, null, null,
                 "https://meet.jit.si/requested");
 
         AvailabilitySlot slot = mapper.toNewSlot(request, doctor, "https://meet.jit.si/resolved");
@@ -133,7 +133,7 @@ class DoctorMapperTest {
         var sessionType = slot.getSessionType();
         var meetingUrl = slot.getMeetingUrl();
 
-        mapper.applySlotUpdate(slot, new UpdateSlotRequest(null, null, null, null, null, null));
+        mapper.applySlotUpdate(slot, new UpdateSlotRequest(null, null, null, null, null, null, null));
 
         assertEquals(startAt, slot.getStartAt());
         assertEquals(endAt, slot.getEndAt());
@@ -146,7 +146,7 @@ class DoctorMapperTest {
     void applySlotUpdateChangesOnlySuppliedComponents() {
         AvailabilitySlot slot = TestFixtures.slot(345L, doctor);
 
-        mapper.applySlotUpdate(slot, new UpdateSlotRequest(null, null, null, "Shiraz", null, false));
+        mapper.applySlotUpdate(slot, new UpdateSlotRequest(null, null, null, null, "Shiraz", null, false));
 
         assertEquals("Shiraz", slot.getLocationAddress());
         assertEquals(false, slot.isOpen());

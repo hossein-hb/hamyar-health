@@ -5,6 +5,8 @@ import lombok.Setter;
 
 import java.time.Instant;
 
+import ir.ArkByte.hamyar.location.domain.Address;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -57,6 +59,11 @@ public class AvailabilitySlot {
     @Size(max = 255)
     @Column(name = "location_address", length = 255)
     private String locationAddress;
+
+    /** Saved address of the owning doctor; null for legacy free-text slots. */
+    @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE RESTRICT
+    @JoinColumn(name = "address_id")
+    private Address address;
 
     @Size(max = 500)
     @Column(name = "meeting_url", length = 500)

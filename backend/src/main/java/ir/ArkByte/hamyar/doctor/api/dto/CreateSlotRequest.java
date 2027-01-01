@@ -9,6 +9,7 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -32,8 +33,13 @@ public record CreateSlotRequest(
                 + "virtual bookings.", example = "BOTH", allowableValues = {"IN_PERSON", "VIRTUAL",
                 "BOTH"}, requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull SlotSessionType sessionType,
-        @Schema(description = "Clinic address; required for `IN_PERSON` and `BOTH`, ignored "
-                + "otherwise.", example = "تهران، خیابان ولیعصر، پلاک ۱۰", maxLength = 255,
+        @Schema(description = "Saved address id of the doctor; preferred over the legacy "
+                + "`locationAddress` for `IN_PERSON` and `BOTH`. Must be null for `VIRTUAL`.",
+                example = "12", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Positive Long addressId,
+        @Schema(description = "Deprecated legacy clinic address text; required for `IN_PERSON` "
+                + "and `BOTH` only when `addressId` is omitted. Ignored when `addressId` is given.",
+                example = "تهران، خیابان ولیعصر، پلاک ۱۰", maxLength = 255,
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         @Size(max = 255) String locationAddress,
         @Schema(description = "Video room URL; an `https://` link. Omit it to let the server "
@@ -49,14 +55,22 @@ public record CreateSlotRequest(
         return startAt == null || endAt == null || endAt.isAfter(startAt);
     }
 
-    /** IN_PERSON and BOTH visits need a physical address. */
-    @AssertTrue(message = "locationAddress is required for IN_PERSON and BOTH slots")
+    /** IN_PERSON and BOTH visits need a physical address (addressId or legacy text). */
+    @AssertTrue(message = "locationAddress or addressId is required for IN_PERSON and BOTH slots")
     @JsonIgnore
     public boolean isAddressPresent() {
         if (sessionType == null || sessionType == SlotSessionType.VIRTUAL) {
             return true;
         }
-        return locationAddress != null && !locationAddress.isBlank();
+        return addressId != null || (locationAddress != null && !locationAddress.isBlank());
+    }
+
+    /** VIRTUAL slots carry neither a saved address nor a free-text address. */
+    @AssertTrue(message = "VIRTUAL slots must not have addressId or locationAddress")
+    @JsonIgnore
+    public boolean isAddressAbsentForVirtual() {
+        return sessionType != SlotSessionType.VIRTUAL
+                || (addressId == null && locationAddress == null);
     }
 
     /** An in-person slot carries no meeting URL. */

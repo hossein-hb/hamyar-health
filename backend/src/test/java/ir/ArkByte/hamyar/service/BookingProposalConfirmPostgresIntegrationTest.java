@@ -190,7 +190,7 @@ class BookingProposalConfirmPostgresIntegrationTest {
         try {
             Future<Object> t1 = pool.submit(() -> capture(() -> slotService.update(
                     doctor.userId(), slot, new UpdateSlotRequest(null, null, null,
-                            null, "https://meet.example.test/m3b3b-room", null))));
+                            null, null, "https://meet.example.test/m3b3b-room", null))));
             assertTrue(hooks.t1EnteredExpiry.await(10, TimeUnit.SECONDS),
                     "T1 must hold the slot lock and enter the shared expiry protocol");
             Future<Object> t2 = pool.submit(() -> capture(() -> proposalService.confirm(

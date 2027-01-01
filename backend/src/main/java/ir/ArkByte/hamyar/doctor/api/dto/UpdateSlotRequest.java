@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import ir.ArkByte.hamyar.doctor.domain.SlotSessionType;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -30,8 +31,13 @@ public record UpdateSlotRequest(
                 + "appointment references the slot.", example = "VIRTUAL", allowableValues = {
                 "IN_PERSON", "VIRTUAL", "BOTH"}, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         SlotSessionType sessionType,
-        @Schema(description = "New clinic address.", example = "تهران، خیابان ولیعصر، پلاک ۱۰",
-                maxLength = 255, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Schema(description = "Saved address id of the doctor; refreshes `locationAddress` "
+                + "from the address text. Null leaves the address unchanged.", example = "12",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Positive Long addressId,
+        @Schema(description = "Deprecated legacy clinic address text; null leaves it unchanged.",
+                example = "تهران، خیابان ولیعصر، پلاک ۱۰", maxLength = 255,
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         @Size(max = 255) String locationAddress,
         @Schema(description = "New video room URL; an `https://` link.",
                 example = "https://meet.jit.si/hamyar-345", maxLength = 500,
@@ -47,6 +53,13 @@ public record UpdateSlotRequest(
     @JsonIgnore
     public boolean isTimeRangeValid() {
         return startAt == null || endAt == null || endAt.isAfter(startAt);
+    }
+
+    /** VIRTUAL slots cannot select a saved address. */
+    @AssertTrue(message = "addressId must not be provided for VIRTUAL slots")
+    @JsonIgnore
+    public boolean isAddressAbsentForVirtual() {
+        return sessionType != SlotSessionType.VIRTUAL || addressId == null;
     }
 
     /** An in-person slot carries no meeting URL. */

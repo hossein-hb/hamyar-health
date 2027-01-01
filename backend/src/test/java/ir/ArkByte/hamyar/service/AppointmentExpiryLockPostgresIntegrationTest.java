@@ -184,7 +184,7 @@ class AppointmentExpiryLockPostgresIntegrationTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<Object> t1 = pool.submit(() -> capture(() -> slotService.update(
-                    doctor.userId(), slotOne, new UpdateSlotRequest(null, null, null, null, null, null))));
+                    doctor.userId(), slotOne, new UpdateSlotRequest(null, null, null, null, null, null, null))));
             Future<Object> t2 = pool.submit(() -> capture(() -> appointmentService.listOwn(
                     patient, null, null, null, PageRequest.of(0, 20))));
 

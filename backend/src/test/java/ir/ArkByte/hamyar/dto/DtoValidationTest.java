@@ -100,28 +100,43 @@ class DtoValidationTest {
     @Test
     void inPersonSlotRequiresAnAddress() {
         CreateSlotRequest request = new CreateSlotRequest(FUTURE, FUTURE.plusSeconds(1800),
-                SlotSessionType.IN_PERSON, null, null);
+                SlotSessionType.IN_PERSON, null, null, null);
         assertFalse(valid(request));
     }
 
     @Test
     void virtualSlotRejectsAnInsecureMeetingUrl() {
         CreateSlotRequest request = new CreateSlotRequest(FUTURE, FUTURE.plusSeconds(1800),
-                SlotSessionType.VIRTUAL, null, "http://meet.example.com/room");
+                SlotSessionType.VIRTUAL, null, null, "http://meet.example.com/room");
         assertFalse(valid(request));
     }
 
     @Test
     void slotMustEndAfterItStarts() {
         CreateSlotRequest request = new CreateSlotRequest(FUTURE, FUTURE.minusSeconds(600),
-                SlotSessionType.VIRTUAL, null, "https://meet.jit.si/room");
+                SlotSessionType.VIRTUAL, null, null, "https://meet.jit.si/room");
         assertFalse(valid(request));
+    }
+
+    @Test
+    void inPersonSlotAcceptsAddressIdWithoutLegacyText() {
+        CreateSlotRequest request = new CreateSlotRequest(FUTURE, FUTURE.plusSeconds(1800),
+                SlotSessionType.IN_PERSON, 77L, null, null);
+        assertTrue(valid(request));
+    }
+
+    @Test
+    void virtualSlotRejectsAddressIdAndLegacyText() {
+        assertFalse(valid(new CreateSlotRequest(FUTURE, FUTURE.plusSeconds(1800),
+                SlotSessionType.VIRTUAL, 77L, null, null)));
+        assertFalse(valid(new CreateSlotRequest(FUTURE, FUTURE.plusSeconds(1800),
+                SlotSessionType.VIRTUAL, null, "Clinic address", null)));
     }
 
     @Test
     void validVirtualSlotPasses() {
         CreateSlotRequest request = new CreateSlotRequest(FUTURE, FUTURE.plusSeconds(1800),
-                SlotSessionType.VIRTUAL, null, "https://meet.jit.si/room");
+                SlotSessionType.VIRTUAL, null, null, "https://meet.jit.si/room");
         assertTrue(valid(request));
     }
 

@@ -41,6 +41,8 @@ import ir.ArkByte.hamyar.doctor.mapper.DoctorMapper;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotRepository;
 import ir.ArkByte.hamyar.doctor.repository.AvailabilitySlotSpecifications;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
+import ir.ArkByte.hamyar.location.domain.Address;
+import ir.ArkByte.hamyar.location.repository.AddressRepository;
 import ir.ArkByte.hamyar.video.config.JaasProperties;
 import ir.ArkByte.hamyar.video.config.SelfHostedJitsiProperties;
 import ir.ArkByte.hamyar.video.service.SelfHostedJitsiRoomService;
@@ -76,6 +78,7 @@ public class AvailabilitySlotService {
 
     private final AvailabilitySlotRepository slotRepository;
     private final DoctorRepository doctorRepository;
+    private final AddressRepository addressRepository;
     private final AppointmentRepository appointmentRepository;
     private final AppointmentExpiryLockService appointmentExpiryLockService;
     private final DoctorMapper doctorMapper;
@@ -88,6 +91,7 @@ public class AvailabilitySlotService {
 
     public AvailabilitySlotService(AvailabilitySlotRepository slotRepository,
                                    DoctorRepository doctorRepository,
+                                   AddressRepository addressRepository,
                                    AppointmentRepository appointmentRepository,
                                    AppointmentExpiryLockService appointmentExpiryLockService,
                                    DoctorMapper doctorMapper,
@@ -98,6 +102,7 @@ public class AvailabilitySlotService {
                                    Clock clock, ZoneId zone) {
         this.slotRepository = slotRepository;
         this.doctorRepository = doctorRepository;
+        this.addressRepository = addressRepository;
         this.appointmentRepository = appointmentRepository;
         this.appointmentExpiryLockService = appointmentExpiryLockService;
         this.doctorMapper = doctorMapper;
@@ -124,7 +129,13 @@ public class AvailabilitySlotService {
             throw ConflictException.overlap("این بازه با یکی از بازه‌های باز شما هم‌پوشانی دارد");
         }
         String meetingUrl = resolveMeetingUrl(request.sessionType(), request.meetingUrl());
+        rejectVirtualAddressFields(request.sessionType(), request.addressId(),
+                request.locationAddress());
+        Address address = request.addressId() == null ? null
+                : requireOwnedAddress(doctor.getId(), request.addressId());
         AvailabilitySlot slot = doctorMapper.toNewSlot(request, doctor, meetingUrl);
+        applyAddressSnapshot(slot, address);
+        requireAddressText(slot.getSessionType(), slot.getLocationAddress());
         return doctorMapper.toDoctorSlotResponse(slotRepository.save(slot), true, null);
     }
 
@@ -140,6 +151,13 @@ public class AvailabilitySlotService {
     public BulkCreateSlotsResponse bulkCreate(Long userId, BulkCreateSlotsRequest request) {
         Doctor doctor = requireVerifiedDoctor(userId);
         Instant now = clock.instant();
+        rejectVirtualAddressFields(request.sessionType(), request.addressId(),
+                request.locationAddress());
+        Address address = request.addressId() == null ? null
+                : requireOwnedAddress(doctor.getId(), request.addressId());
+        String snapshot = address == null ? null : address.toSingleLine();
+        requireAddressText(request.sessionType(),
+                address != null ? snapshot : request.locationAddress());
 
         LocalDate from = request.effectiveFrom();
         LocalDate to = request.effectiveTo() == null
@@ -175,8 +193,12 @@ public class AvailabilitySlotService {
                 continue;
             }
             CreateSlotRequest single = new CreateSlotRequest(start, end, request.sessionType(),
-                    request.locationAddress(), request.meetingUrl());
+                    request.addressId(), request.locationAddress(), request.meetingUrl());
             AvailabilitySlot slot = doctorMapper.toNewSlot(single, doctor, meetingUrl);
+            if (address != null) {
+                slot.setAddress(address);
+                slot.setLocationAddress(snapshot);
+            }
             created.add(slot);
             occupied.add(slot);
         }
@@ -279,6 +301,11 @@ public class AvailabilitySlotService {
             throw ConflictException.invalidState(
                     "این بازه نوبت فعال دارد؛ زمان و نوع جلسه قابل تغییر نیست");
         }
+        if (sessionType == SlotSessionType.VIRTUAL && request.addressId() != null) {
+            throw new BusinessRuleViolationException("برای جلسه مجازی، آدرس محل نباید انتخاب شود");
+        }
+        Address address = request.addressId() == null ? null
+                : requireOwnedAddress(slot.getDoctor().getId(), request.addressId());
         if (!active && (request.startAt() != null || request.endAt() != null)
                 && !startAt.isAfter(now)) {
             throw new BusinessRuleViolationException("زمان شروع بازه باید در آینده باشد");
@@ -300,6 +327,12 @@ public class AvailabilitySlotService {
         }
 
         doctorMapper.applySlotUpdate(slot, request);
+        if (sessionType == SlotSessionType.VIRTUAL) {
+            slot.setAddress(null);
+            slot.setLocationAddress(null);
+        } else if (address != null) {
+            applyAddressSnapshot(slot, address);
+        }
         normalizeDeliveryDetails(slot);
         return doctorMapper.toDoctorSlotResponse(slotRepository.save(slot), !active, null);
     }
@@ -364,6 +397,38 @@ public class AvailabilitySlotService {
 
     private boolean isActive(Long slotId, Instant now) {
         return appointmentRepository.existsActiveBySlotIdAt(slotId, ACTIVE_STATUSES, now);
+    }
+
+    /** Resolves a saved address of the doctor; another doctor's address is a 404 (RES-001). */
+    private Address requireOwnedAddress(Long doctorId, Long addressId) {
+        return addressRepository.findByIdAndDoctorId(addressId, doctorId)
+                .orElseThrow(() -> new ResourceNotFoundException("نشانی یافت نشد"));
+    }
+
+    /** VIRTUAL slots carry no saved address and no free-text address. */
+    private static void rejectVirtualAddressFields(SlotSessionType sessionType, Long addressId,
+                                                   String locationAddress) {
+        if (sessionType == SlotSessionType.VIRTUAL
+                && (addressId != null || locationAddress != null)) {
+            throw new BusinessRuleViolationException("برای جلسه مجازی، آدرس محل نباید انتخاب شود");
+        }
+    }
+
+    /** Stores the saved address and snapshots its text so ck_slots_type_details still holds. */
+    private static void applyAddressSnapshot(AvailabilitySlot slot, Address address) {
+        if (address == null) {
+            return;
+        }
+        slot.setAddress(address);
+        slot.setLocationAddress(address.toSingleLine());
+    }
+
+    /** IN_PERSON and BOTH slots need a non-blank address text after resolution. */
+    private static void requireAddressText(SlotSessionType sessionType, String locationAddress) {
+        if (sessionType != SlotSessionType.VIRTUAL
+                && (locationAddress == null || locationAddress.isBlank())) {
+            throw new BusinessRuleViolationException("برای جلسه حضوری، آدرس محل لازم است");
+        }
     }
 
     /**

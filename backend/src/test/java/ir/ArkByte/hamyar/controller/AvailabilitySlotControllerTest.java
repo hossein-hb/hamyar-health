@@ -3,11 +3,13 @@ package ir.ArkByte.hamyar.controller;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.AvailabilitySlotController;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
@@ -249,6 +252,73 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
                 pageable.capture());
         assertEquals(1, pageable.getValue().getPageNumber());
         assertEquals(5, pageable.getValue().getPageSize());
+    }
+
+    @Test
+    @DisplayName("3.4.9 POST with addressId returns 201 and locationAddress filled from the address text")
+    void createSlotWithAddressIdReturnsSnapshot() throws Exception {
+        DoctorSlotResponse response = new DoctorSlotResponse(5L, start(), start().plusSeconds(1800),
+                SlotSessionType.IN_PERSON, "ونک, خیابان ولیعصر", true, null, true, null);
+        when(slotService.create(eq(USER_ID), any())).thenReturn(response);
+
+        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"startAt\":\"" + start() + "\",\"endAt\":\""
+                                + start().plusSeconds(1800) + "\",\"sessionType\":\"IN_PERSON\","
+                                + "\"addressId\":77}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.locationAddress").value("ونک, خیابان ولیعصر"));
+
+        ArgumentCaptor<ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest> request =
+                ArgumentCaptor.forClass(ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest.class);
+        verify(slotService).create(eq(USER_ID), request.capture());
+        assertEquals(77L, request.getValue().addressId());
+    }
+
+    @Test
+    @DisplayName("3.4.9 POST with another doctor's addressId returns 404 RES-001")
+    void createSlotWithForeignAddressIdIsNotFound() throws Exception {
+        when(slotService.create(eq(USER_ID), any()))
+                .thenThrow(new ResourceNotFoundException("نشانی یافت نشد"));
+
+        mockMvc.perform(post("/doctors/me/slots").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"startAt\":\"" + start() + "\",\"endAt\":\""
+                                + start().plusSeconds(1800) + "\",\"sessionType\":\"IN_PERSON\","
+                                + "\"addressId\":88}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RES-001"));
+    }
+
+    @Test
+    @DisplayName("3.4.12 PUT with addressId updates the slot and returns its snapshot")
+    void updateSlotWithAddressIdReturnsSnapshot() throws Exception {
+        DoctorSlotResponse response = new DoctorSlotResponse(5L, start(), start().plusSeconds(1800),
+                SlotSessionType.IN_PERSON, "ونک, خیابان ولیعصر", true, null, true, null);
+        when(slotService.update(eq(USER_ID), eq(5L), any())).thenReturn(response);
+
+        mockMvc.perform(put("/doctors/me/slots/5").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"addressId\":77}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locationAddress").value("ونک, خیابان ولیعصر"));
+
+        ArgumentCaptor<ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest> request =
+                ArgumentCaptor.forClass(ir.ArkByte.hamyar.doctor.api.dto.UpdateSlotRequest.class);
+        verify(slotService).update(eq(USER_ID), eq(5L), request.capture());
+        assertEquals(77L, request.getValue().addressId());
+    }
+
+    @Test
+    @DisplayName("3.4.12 VIRTUAL together with addressId is 422 VAL-010")
+    void virtualSlotWithAddressIdIsRejected() throws Exception {
+        mockMvc.perform(put("/doctors/me/slots/5").with(as(RoleName.DOCTOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionType\":\"VIRTUAL\",\"addressId\":77}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"));
+
+        verify(slotService, never()).update(eq(USER_ID), eq(5L), any());
     }
 
     @Test
