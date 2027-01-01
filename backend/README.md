@@ -14,6 +14,19 @@
 - تست‌ها: `./mvnw test`
 - بیلد: `./mvnw -DskipTests compile`
 
+## تست‌ها
+
+- تست‌های واحد (بدون Docker): `./mvnw test`
+- تست‌های یکپارچگی PostgreSQL (با Docker و Testcontainers، بدون نیاز به متغیر محیطی):
+  - همه تست‌های PG: `./scripts/run-pg-tests.sh`
+  - یک کلاس مشخص: `./mvnw -Dtest=SlotAddressPostgresIntegrationTest test`
+- تست‌های PG کلاس‌هایی هستند که از `AbstractPostgresIntegrationTest` ارث می‌برند. هر کلاس یک
+  کانتینر `postgres:16-alpine` را با Testcontainers بالا می‌آورد و Flyway را روی آن اجرا می‌کند.
+- اگر Docker در دسترس نباشد، این تست‌ها به‌صورت خودکار skip می‌شوند و شکست نمی‌خورند.
+- در صورت نیاز می‌توان آدرس یک PostgreSQL بیرونی را با `HAMYAR_PG_TEST_URL` (و در صورت لزوم
+  `HAMYAR_PG_TEST_USERNAME` و `HAMYAR_PG_TEST_PASSWORD`) تنظیم کرد؛ این مقادیر بر مقادیر
+  کانتینر اولویت دارند.
+
 ## مستندات معماری
 
 مستندات کامل و به‌روزِ معماری بک‌اند (فارسی) از اینجا شروع می‌شود:
