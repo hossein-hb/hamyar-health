@@ -26,6 +26,7 @@ import {
   type PatientFinancialTransaction
 } from '../../services/paymentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import SimplePagination from '../../components/common/SimplePagination';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import {
   formatDateTime,
@@ -65,7 +66,11 @@ function validateTopUpAmount(rawValue: string): { amount?: number; error?: strin
 export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPageProps) {
   const [wallet, setWallet] = useState<WalletResponse | null>(null);
   const [transactions, setTransactions] = useState<WalletTransactionItem[]>([]);
+  const [transactionsPage, setTransactionsPage] = useState(0);
+  const [transactionsTotalPages, setTransactionsTotalPages] = useState(0);
   const [financialHistory, setFinancialHistory] = useState<PatientFinancialTransaction[]>([]);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyTotalPages, setHistoryTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [amountInput, setAmountInput] = useState('');
@@ -88,15 +93,18 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
       setError('');
     }
     try {
-      const [walletData, transactionPage, historyPage] = await Promise.all([
+      const [walletData, transactionPage, historyResult] = await Promise.all([
         walletService.getWallet(),
-        walletService.listTransactions({ page: 0, size: 20 }),
-        paymentService.listPatientTransactions({ page: 0, size: 20 }).catch(() => null)
+        walletService.listTransactions({ page: transactionsPage, size: 20 }),
+        paymentService.listPatientTransactions({ page: historyPage, size: 20 }).catch(() => null)
       ]);
       if (!mountedRef.current) return false;
       setWallet(walletData);
       setTransactions(transactionPage?.content || []);
-      setFinancialHistory(historyPage?.content || []);
+      setTransactionsTotalPages(transactionPage?.totalPages || 0);
+      setFinancialHistory(historyResult?.content || []);
+      // The service return type narrows the envelope to `content`; the backend sends totalPages.
+      setHistoryTotalPages((historyResult as { totalPages?: number } | null)?.totalPages || 0);
       return true;
     } catch (err: unknown) {
       if (!mountedRef.current) return false;
@@ -107,7 +115,7 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
     } finally {
       if (!options.silent && mountedRef.current) setLoading(false);
     }
-  }, []);
+  }, [transactionsPage, historyPage]);
 
   useEffect(() => {
     void loadData();
@@ -350,6 +358,13 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
                   })}
                 </Stack>
               )}
+              <SimplePagination
+                page={historyPage}
+                totalPages={historyTotalPages}
+                onChange={setHistoryPage}
+                disabled={loading}
+                ariaLabel="صفحه‌بندی تراکنش‌های نوبت و بازپرداخت"
+              />
             </CardContent>
           </Card>
 
@@ -395,6 +410,13 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
                   ))}
                 </Stack>
               )}
+              <SimplePagination
+                page={transactionsPage}
+                totalPages={transactionsTotalPages}
+                onChange={setTransactionsPage}
+                disabled={loading}
+                ariaLabel="صفحه‌بندی تراکنش‌های کیف پول"
+              />
             </CardContent>
           </Card>
         </>

@@ -26,7 +26,7 @@ const mockedService = vi.mocked(adminService);
 const pageOf = <T,>(content: T[]) => ({
   content,
   page: 0,
-  size: 50,
+  size: 20,
   totalElements: content.length,
   totalPages: content.length > 0 ? 1 : 0
 });
@@ -82,7 +82,7 @@ describe('AdminDashboardPage review moderation', () => {
     await openReviewsTab();
 
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', page: 0, size: 20 });
     });
     const card = await screen.findByTestId('review-card-77');
     expect(within(card).getByText('در انتظار بررسی')).toBeDefined();
@@ -120,24 +120,25 @@ describe('AdminDashboardPage review moderation', () => {
     render(<AdminDashboardPage />);
     await openReviewsTab();
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'PENDING', page: 0, size: 20 });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'تأیید شده' }));
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'APPROVED', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'APPROVED', page: 0, size: 20 });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'رد شده' }));
     await waitFor(() => {
-      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'REJECTED', size: 50 });
+      expect(mockedService.listReviews).toHaveBeenCalledWith({ status: 'REJECTED', page: 0, size: 20 });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'همه' }));
     await waitFor(() => {
       const calls = mockedService.listReviews.mock.calls;
       const lastCall = calls[calls.length - 1]?.[0];
-      expect(lastCall?.size).toBe(50);
+      expect(lastCall?.page).toBe(0);
+      expect(lastCall?.size).toBe(20);
       expect(lastCall?.status).toBeUndefined();
     });
   });
@@ -159,7 +160,7 @@ describe('AdminDashboardPage review moderation', () => {
     await waitFor(() => {
       expect(mockedService.listReviews).toHaveBeenCalledTimes(2);
     });
-    expect(mockedService.listReviews).toHaveBeenLastCalledWith({ status: 'PENDING', size: 50 });
+    expect(mockedService.listReviews).toHaveBeenLastCalledWith({ status: 'PENDING', page: 0, size: 20 });
     expect(await screen.findByText('نظری در این وضعیت یافت نشد')).toBeDefined();
     expect(screen.queryByTestId('review-card-77')).toBeNull();
   });
@@ -218,6 +219,118 @@ describe('AdminDashboardPage review moderation', () => {
     expect(within(card).getByText('رد شده')).toBeDefined();
     expect(within(card).queryByRole('button', { name: 'تأیید' })).toBeNull();
     expect(within(card).queryByRole('button', { name: 'رد' })).toBeNull();
+  });
+
+  it('renders the doctors pager and requests the next page', async () => {
+    mockedService.listDoctors.mockResolvedValue({
+      content: [
+        { id: 12, name: 'دکتر مریم احمدی', specialty: { id: 3, name: 'قلب' }, licenseNumber: '12345' }
+      ],
+      page: 0,
+      size: 20,
+      totalElements: 25,
+      totalPages: 2
+    });
+    render(<AdminDashboardPage />);
+
+    expect(await screen.findByRole('navigation', { name: 'صفحه‌بندی پزشکان' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(mockedService.listDoctors).toHaveBeenCalledWith({
+        status: 'PENDING',
+        page: 1,
+        size: 20
+      });
+    });
+  });
+
+  it('resets the doctors page to zero when the status filter changes', async () => {
+    mockedService.listDoctors.mockResolvedValue({
+      content: [
+        { id: 12, name: 'دکتر مریم احمدی', specialty: { id: 3, name: 'قلب' }, licenseNumber: '12345' }
+      ],
+      page: 0,
+      size: 20,
+      totalElements: 25,
+      totalPages: 2
+    });
+    render(<AdminDashboardPage />);
+
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی پزشکان' });
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await waitFor(() => {
+      expect(mockedService.listDoctors).toHaveBeenCalledWith({
+        status: 'PENDING',
+        page: 1,
+        size: 20
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأییدشده' }));
+
+    await waitFor(() => {
+      expect(mockedService.listDoctors).toHaveBeenCalledWith({
+        status: 'VERIFIED',
+        page: 0,
+        size: 20
+      });
+    });
+  });
+
+  it('renders the reviews pager and requests the next page', async () => {
+    mockedService.listReviews.mockResolvedValue({
+      content: [pendingReview],
+      page: 0,
+      size: 20,
+      totalElements: 25,
+      totalPages: 2
+    });
+    render(<AdminDashboardPage />);
+    await openReviewsTab();
+
+    expect(await screen.findByRole('navigation', { name: 'صفحه‌بندی نظرات' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(mockedService.listReviews).toHaveBeenCalledWith({
+        status: 'PENDING',
+        page: 1,
+        size: 20
+      });
+    });
+  });
+
+  it('resets the reviews page to zero when the status filter changes', async () => {
+    mockedService.listReviews.mockResolvedValue({
+      content: [pendingReview],
+      page: 0,
+      size: 20,
+      totalElements: 25,
+      totalPages: 2
+    });
+    render(<AdminDashboardPage />);
+    await openReviewsTab();
+
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی نظرات' });
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await waitFor(() => {
+      expect(mockedService.listReviews).toHaveBeenCalledWith({
+        status: 'PENDING',
+        page: 1,
+        size: 20
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأیید شده' }));
+
+    await waitFor(() => {
+      expect(mockedService.listReviews).toHaveBeenCalledWith({
+        status: 'APPROVED',
+        page: 0,
+        size: 20
+      });
+    });
   });
 
   it('shows the active commission policy and its version', async () => {

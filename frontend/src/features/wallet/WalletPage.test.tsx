@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import WalletPage from './WalletPage';
 import { apiRequest } from '../../services/apiClient';
 import { formatToman } from '../tickets/ticketLabels';
@@ -316,6 +316,189 @@ describe('WalletPage', () => {
     const refundEntry = await screen.findByTestId('financial-entry-APPOINTMENT_REFUND-72');
     expect(refundEntry.textContent).toContain('وضعیت بازپرداخت: تکمیل‌شده');
     expect(refundEntry.textContent).toContain('مقصد بازپرداخت: کیف پول');
+  });
+
+  it('renders both pagers and requests the next page of each list independently', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url === '/wallet/transactions?page=0&size=20') {
+        return {
+          content: [transaction],
+          page: 0,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      if (url === '/wallet/transactions?page=1&size=20') {
+        return {
+          content: [{ ...transaction, id: 91, description: 'تراکنش صفحه دوم' }],
+          page: 1,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      if (url === '/payments/me/transactions?page=0&size=20') {
+        return {
+          content: [],
+          page: 0,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      if (url === '/payments/me/transactions?page=1&size=20') {
+        return {
+          content: [],
+          page: 1,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      return {} as never;
+    });
+
+    render(<WalletPage />);
+
+    expect(
+      await screen.findByRole('navigation', { name: 'صفحه‌بندی تراکنش‌های کیف پول' })
+    ).toBeDefined();
+    expect(
+      screen.getByRole('navigation', { name: 'صفحه‌بندی تراکنش‌های نوبت و بازپرداخت' })
+    ).toBeDefined();
+
+    const walletPager = screen.getByRole('navigation', {
+      name: 'صفحه‌بندی تراکنش‌های کیف پول'
+    });
+    fireEvent.click(within(walletPager).getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/wallet/transactions?page=1&size=20');
+    });
+    expect(await screen.findByText('تراکنش صفحه دوم')).toBeDefined();
+
+    const historyPager = screen.getByRole('navigation', {
+      name: 'صفحه‌بندی تراکنش‌های نوبت و بازپرداخت'
+    });
+    fireEvent.click(within(historyPager).getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/payments/me/transactions?page=1&size=20'
+      );
+    });
+  });
+
+  it('keeps the current transactions page after a top-up', async () => {
+    let balance = 100000;
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url === '/wallet') return { ...wallet, balance: `${balance}.00` } as never;
+      if (url === '/wallet/transactions?page=0&size=20') {
+        return {
+          content: [transaction],
+          page: 0,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      if (url === '/wallet/transactions?page=1&size=20') {
+        return {
+          content: [{ ...transaction, id: 91, description: 'تراکنش صفحه دوم' }],
+          page: 1,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      if (url.startsWith('/payments/me/transactions')) {
+        return { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 } as never;
+      }
+      if (url === '/wallet/topup' && options?.method === 'POST') {
+        balance = 400000;
+        return {
+          paymentId: 77,
+          status: 'PENDING',
+          amount: '300000.00',
+          currency: 'IRT',
+          gatewayUrl: 'http://localhost:8080/payments/callback?paymentId=77&authority=a&success=true'
+        } as never;
+      }
+      if (url === '/payments/77') {
+        return {
+          id: 77,
+          status: 'APPROVED',
+          purpose: 'WALLET_TOP_UP',
+          amount: '300000.00',
+          currency: 'IRT'
+        } as never;
+      }
+      return {} as never;
+    });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<WalletPage />);
+    const walletPager = await screen.findByRole('navigation', {
+      name: 'صفحه‌بندی تراکنش‌های کیف پول'
+    });
+    fireEvent.click(within(walletPager).getByRole('button', { name: /صفحه بعد/ }));
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/wallet/transactions?page=1&size=20');
+    });
+    expect(await screen.findByText('تراکنش صفحه دوم')).toBeDefined();
+
+    const pageOneCallsBefore = mockedApiRequest.mock.calls.filter(
+      ([url]) => url === '/wallet/transactions?page=1&size=20'
+    ).length;
+    const pageZeroCallsBefore = mockedApiRequest.mock.calls.filter(
+      ([url]) => url === '/wallet/transactions?page=0&size=20'
+    ).length;
+
+    fireEvent.change(screen.getByLabelText('مبلغ شارژ (تومان)'), { target: { value: '300000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'شارژ کیف پول' }));
+
+    expect(await screen.findByText('کیف پول با موفقیت شارژ شد.')).toBeDefined();
+    await waitFor(() => {
+      const pageOneCallsAfter = mockedApiRequest.mock.calls.filter(
+        ([url]) => url === '/wallet/transactions?page=1&size=20'
+      ).length;
+      expect(pageOneCallsAfter).toBeGreaterThan(pageOneCallsBefore);
+    });
+    const pageZeroCallsAfter = mockedApiRequest.mock.calls.filter(
+      ([url]) => url === '/wallet/transactions?page=0&size=20'
+    ).length;
+    expect(pageZeroCallsAfter).toBe(pageZeroCallsBefore);
+  });
+
+  it('hides the history pager when the history request fails', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/wallet') return wallet as never;
+      if (url.startsWith('/wallet/transactions')) {
+        return {
+          content: [transaction],
+          page: 0,
+          size: 20,
+          totalElements: 25,
+          totalPages: 2
+        } as never;
+      }
+      if (url.startsWith('/payments/me/transactions')) {
+        return Promise.reject({ status: 500, message: 'خطا' });
+      }
+      return {} as never;
+    });
+
+    render(<WalletPage />);
+
+    expect(
+      await screen.findByRole('navigation', { name: 'صفحه‌بندی تراکنش‌های کیف پول' })
+    ).toBeDefined();
+    expect(
+      screen.queryByRole('navigation', { name: 'صفحه‌بندی تراکنش‌های نوبت و بازپرداخت' })
+    ).toBeNull();
   });
 
   it('returns to the appointment using the preserved appointment id', async () => {

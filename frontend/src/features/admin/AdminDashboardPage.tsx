@@ -42,6 +42,7 @@ import { adminTicketService, AdminTicketStats } from '../../services/adminTicket
 import { appointmentService, DoctorProfile, Specialty } from '../../services/appointmentService';
 import DashboardHero from '../../components/common/DashboardHero';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import SimplePagination from '../../components/common/SimplePagination';
 import { formatPersianPlainNumber } from '../../utils/text';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
@@ -136,7 +137,11 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
   const [doctorStatus, setDoctorStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
   const [reviewStatus, setReviewStatus] = useState<ReviewStatusFilter>('PENDING');
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
+  const [doctorsPage, setDoctorsPage] = useState(0);
+  const [doctorsTotalPages, setDoctorsTotalPages] = useState(0);
   const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
+  const [reviewsPage, setReviewsPage] = useState(0);
+  const [reviewsTotalPages, setReviewsTotalPages] = useState(0);
   const [selectedReview, setSelectedReview] = useState<AdminReviewItem | null>(null);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [commissionPolicy, setCommissionPolicy] = useState<CommissionPolicy | null>(null);
@@ -208,14 +213,17 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
         return;
       }
       if (tab === 'DOCTORS') {
-        const res = await adminService.listDoctors({ status: doctorStatus, size: 50 });
+        const res = await adminService.listDoctors({ status: doctorStatus, page: doctorsPage, size: 20 });
         setDoctors(res?.content || []);
+        setDoctorsTotalPages(res?.totalPages || 0);
       } else if (tab === 'REVIEWS') {
         const res = await adminService.listReviews({
           status: reviewStatus === 'ALL' ? undefined : reviewStatus,
-          size: 50
+          page: reviewsPage,
+          size: 20
         });
         setReviews(res?.content || []);
+        setReviewsTotalPages(res?.totalPages || 0);
       } else if (tab === 'COMMISSION') {
         try {
           const res = await adminService.getCommissionPolicy();
@@ -236,7 +244,7 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
     } finally {
       setLoading(false);
     }
-  }, [tab, doctorStatus, reviewStatus, loadOverview]);
+  }, [tab, doctorStatus, reviewStatus, doctorsPage, reviewsPage, loadOverview]);
 
   useEffect(() => {
     loadData();
@@ -606,7 +614,10 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
                   : 'ردشده'
               }
               color={doctorStatus === status ? 'primary' : 'default'}
-              onClick={() => setDoctorStatus(status)}
+              onClick={() => {
+                setDoctorStatus(status);
+                setDoctorsPage(0);
+              }}
             />
           ))}
         </Stack>
@@ -619,7 +630,10 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
               key={filter.value}
               label={filter.label}
               color={reviewStatus === filter.value ? 'primary' : 'default'}
-              onClick={() => setReviewStatus(filter.value)}
+              onClick={() => {
+                setReviewStatus(filter.value);
+                setReviewsPage(0);
+              }}
             />
           ))}
         </Stack>
@@ -671,6 +685,13 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
                 </CardContent>
               </Card>
             ))}
+            <SimplePagination
+              page={doctorsPage}
+              totalPages={doctorsTotalPages}
+              onChange={setDoctorsPage}
+              disabled={loading}
+              ariaLabel="صفحه‌بندی پزشکان"
+            />
           </Stack>
         )
       ) : tab === 'REVIEWS' ? (
@@ -744,6 +765,13 @@ export default function AdminDashboardPage({ initialTab = 'DOCTORS', onNavigate 
                 </CardContent>
               </Card>
             ))}
+            <SimplePagination
+              page={reviewsPage}
+              totalPages={reviewsTotalPages}
+              onChange={setReviewsPage}
+              disabled={loading}
+              ariaLabel="صفحه‌بندی نظرات"
+            />
           </Stack>
         )
       ) : tab === 'SPECIALTIES' ? (
