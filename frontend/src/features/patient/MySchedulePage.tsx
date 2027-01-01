@@ -132,12 +132,15 @@ export default function MySchedulePage({ onNavigate }: MySchedulePageProps) {
     try {
       const from = todayDateKey();
       const to = addDaysToDateKey(from, RESCHEDULE_WINDOW_DAYS - 1);
+      // The reschedule dialog needs the whole 14-day window of days and hours, not one page.
       const slots = await appointmentService.getDoctorSlots(doctorId, {
         from,
         to,
-        includeUnavailable: true
+        includeUnavailable: true,
+        page: 0,
+        size: 200
       });
-      const list = Array.isArray(slots) ? slots : [];
+      const list = slots?.content ?? [];
       setWindowSlots(list);
       const freeDays = Array.from(
         new Set(

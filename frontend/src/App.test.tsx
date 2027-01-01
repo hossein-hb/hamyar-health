@@ -73,7 +73,13 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       page: 0,
       size: 20
     });
-    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0
+    });
 
     render(<App />);
 
@@ -571,7 +577,13 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       page: 0,
       size: 20
     });
-    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0
+    });
     vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
     const profileSpy = vi.spyOn(appointmentService, 'getDoctorProfile');
     const createReviewSpy = vi.spyOn(appointmentService, 'createReview');
@@ -654,7 +666,13 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       page: 0,
       size: 20
     });
-    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0
+    });
     const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
 
     render(<App />);
@@ -887,7 +905,13 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       page: 0,
       size: 20
     });
-    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0
+    });
     const apiSpy = vi.spyOn(apiClient, 'apiRequest').mockResolvedValue([] as never);
 
     render(<App />);

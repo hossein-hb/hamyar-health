@@ -60,6 +60,7 @@ interface DoctorDashboardPageProps {
 }
 
 const APPOINTMENTS_PAGE_SIZE = 10;
+const SLOTS_PAGE_SIZE = 20;
 
 const byStartAtAscending = <T extends { startAt: string }>(a: T, b: T): number =>
   new Date(a.startAt).getTime() - new Date(b.startAt).getTime();
@@ -78,6 +79,8 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   const [appointmentsTotalPages, setAppointmentsTotalPages] = useState(0);
   const [appointmentsTotalElements, setAppointmentsTotalElements] = useState(0);
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [slotsPage, setSlotsPage] = useState(0);
+  const [slotsTotalPages, setSlotsTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -100,19 +103,20 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
           page: appointmentsPage,
           size: APPOINTMENTS_PAGE_SIZE
         }),
-        appointmentService.getDoctorOwnSlots(false)
+        appointmentService.getDoctorOwnSlots(false, { page: slotsPage, size: SLOTS_PAGE_SIZE })
       ]);
       const content = [...(apptsRes?.content || [])].sort(byStartAtAscending);
       setAppointments(content);
       setAppointmentsTotalPages(apptsRes?.totalPages ?? 0);
       setAppointmentsTotalElements(apptsRes?.totalElements ?? content.length);
-      setSlots(Array.isArray(slotsRes) ? slotsRes : []);
+      setSlots(slotsRes?.content ?? []);
+      setSlotsTotalPages(slotsRes?.totalPages ?? 0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری میز کار پزشک.'));
     } finally {
       setLoading(false);
     }
-  }, [appointmentsPage]);
+  }, [appointmentsPage, slotsPage]);
 
   useEffect(() => {
     loadDoctorData();
@@ -353,6 +357,13 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                 </IconButton>
               </Box>
             ))}
+            <SimplePagination
+              page={slotsPage}
+              totalPages={slotsTotalPages}
+              onChange={setSlotsPage}
+              disabled={loading}
+              ariaLabel="صفحه‌بندی ساعات حضور پزشک"
+            />
           </Stack>
         )}
       </CardContent>

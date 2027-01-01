@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import type { PageEnvelope } from './pagination';
 
 export interface Specialty {
   id: number;
@@ -234,13 +235,8 @@ export interface BookAppointmentResponse {
   paymentExpiresAt?: string | null;
 }
 
-export interface PageResponse<T> {
-  content: T[];
-  totalElements: number;
-  totalPages: number;
-  page: number;
-  size: number;
-}
+/** Kept for existing callers; the shared page envelope type is the single definition. */
+export type PageResponse<T> = PageEnvelope<T>;
 
 export interface DoctorPricing {
   doctorId: number;
@@ -274,15 +270,24 @@ export const appointmentService = {
   // booking screen can show them as non-selectable instead of hiding them.
   getDoctorSlots: (
     doctorId: number,
-    params: { from?: string; to?: string; sessionType?: string; includeUnavailable?: boolean } = {}
+    params: {
+      from?: string;
+      to?: string;
+      sessionType?: string;
+      includeUnavailable?: boolean;
+      page?: number;
+      size?: number;
+    } = {}
   ) => {
     const query = new URLSearchParams();
     if (params.from) query.set('from', params.from);
     if (params.to) query.set('to', params.to);
     if (params.sessionType) query.set('sessionType', params.sessionType);
     if (params.includeUnavailable) query.set('includeUnavailable', 'true');
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();
-    return apiRequest<AvailabilitySlot[]>(`/doctors/${doctorId}/slots${qs ? `?${qs}` : ''}`);
+    return apiRequest<PageEnvelope<AvailabilitySlot>>(`/doctors/${doctorId}/slots${qs ? `?${qs}` : ''}`);
   },
 
   previewAppointment: (payload: { doctorId: number; slotId: number; sessionType: 'VIRTUAL' | 'IN_PERSON' }) =>
@@ -330,8 +335,13 @@ export const appointmentService = {
     return apiRequest<PageResponse<AppointmentSummary>>(`/doctors/me/appointments${qs ? `?${qs}` : ''}`);
   },
 
-  getDoctorOwnSlots: (onlyOpen = false) =>
-    apiRequest<AvailabilitySlot[]>(`/doctors/me/slots?onlyOpen=${onlyOpen}`),
+  getDoctorOwnSlots: (onlyOpen = false, params: { page?: number; size?: number } = {}) => {
+    const query = new URLSearchParams();
+    query.set('onlyOpen', String(onlyOpen));
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    return apiRequest<PageEnvelope<AvailabilitySlot>>(`/doctors/me/slots?${query.toString()}`);
+  },
 
   createDoctorSlot: (payload: {
     startAt: string;
@@ -393,13 +403,22 @@ export const appointmentService = {
   getDoctorProfile: (id: number) =>
     apiRequest<DoctorProfile>(`/doctors/${id}`),
 
-  findNearbyDoctors: (params: { lat: number; lng: number; radiusKm?: number; specialtyId?: number }) => {
+  findNearbyDoctors: (params: {
+    lat: number;
+    lng: number;
+    radiusKm?: number;
+    specialtyId?: number;
+    page?: number;
+    size?: number;
+  }) => {
     const query = new URLSearchParams();
     query.set('lat', String(params.lat));
     query.set('lng', String(params.lng));
     if (params.radiusKm !== undefined) query.set('radiusKm', String(params.radiusKm));
     if (params.specialtyId !== undefined) query.set('specialtyId', String(params.specialtyId));
-    return apiRequest<DoctorProfile[]>(`/doctors/nearby?${query.toString()}`);
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    return apiRequest<PageEnvelope<DoctorProfile>>(`/doctors/nearby?${query.toString()}`);
   },
 
   getNextAvailableSlot: (id: number) =>

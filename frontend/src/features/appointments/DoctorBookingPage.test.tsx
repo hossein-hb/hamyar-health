@@ -91,6 +91,7 @@ function mockBackend(
     specialties?: unknown[];
     windowSlots?: unknown[];
     daySlots?: unknown[];
+    slotsTotalPages?: number;
     preview?: Record<string, unknown>;
     previewError?: unknown;
     booked?: Record<string, unknown>;
@@ -114,7 +115,13 @@ function mockBackend(
       const slots = windowRequest
         ? options.windowSlots ?? options.daySlots ?? []
         : options.daySlots ?? [];
-      return slots as never;
+      return {
+        content: slots,
+        page: Number(query.get('page') ?? 0),
+        size: Number(query.get('size') ?? 20),
+        totalElements: slots.length,
+        totalPages: options.slotsTotalPages ?? 1
+      } as never;
     }
     if (url === '/appointments/preview') {
       if (options.previewError) return Promise.reject(options.previewError);
@@ -283,7 +290,15 @@ describe('DoctorBookingPage', () => {
       if (url === '/appointments/preview') {
         return Promise.reject({ status: 409, message: 'این بازه قبلاً رزرو شده است' });
       }
-      if (url.includes('/slots')) return [bookedSlot] as never;
+      if (url.includes('/slots')) {
+        return {
+          content: [bookedSlot],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1
+        } as never;
+      }
       return {} as never;
     });
     fireEvent.click(screen.getByRole('button', { name: 'مشاهده پیش‌نمایش و ادامه' }));
@@ -332,7 +347,15 @@ describe('DoctorBookingPage', () => {
       if (url === '/appointments') {
         return Promise.reject({ status: 409, message: 'این بازه قبلاً رزرو شده است' });
       }
-      if (url.includes('/slots')) return [bookedSlot] as never;
+      if (url.includes('/slots')) {
+        return {
+          content: [bookedSlot],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1
+        } as never;
+      }
       return {} as never;
     });
 
@@ -570,6 +593,23 @@ describe('DoctorBookingPage', () => {
     await waitFor(() => {
       const urls = mockedApiRequest.mock.calls.map(([url]) => String(url));
       expect(urls).toContain('/doctors?specialtyId=3&page=0&size=20');
+    });
+  });
+
+  it('renders the slot pager and requests the next page of day slots', async () => {
+    mockBackend({ daySlots: [freeSlot], slotsTotalPages: 3 });
+    await openBookingDialog();
+
+    const pager = screen.getByRole('navigation', { name: 'صفحه‌بندی زمان‌های پزشک' });
+    expect(pager).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      const urls = mockedApiRequest.mock.calls.map(([url]) => String(url));
+      expect(
+        urls.some((url) => url.includes('/slots') && url.includes('page=1&size=20'))
+      ).toBe(true);
     });
   });
 

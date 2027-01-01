@@ -1,28 +1,65 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DoctorDashboardPage from './DoctorDashboardPage';
-import { appointmentService } from '../../services/appointmentService';
+import {
+  appointmentService,
+  type AppointmentSummary,
+  type AvailabilitySlot
+} from '../../services/appointmentService';
+import type { PageEnvelope } from '../../services/pagination';
+import { dateKeyToJalali, formatJalaliDate, todayDateKey } from '../../utils/jalali';
+
+const appointmentsPage: PageEnvelope<AppointmentSummary> = {
+  content: [
+    {
+      id: 501,
+      status: 'CONFIRMED',
+      sessionType: 'VIRTUAL',
+      startAt: '2026-12-17T09:00:00.000Z',
+      endAt: '2026-12-17T09:30:00.000Z',
+      patient: { id: 42, name: 'سارا محمدی' }
+    }
+  ],
+  totalElements: 1,
+  totalPages: 1,
+  page: 0,
+  size: 20
+};
+
+const slotsPage = (
+  content: AvailabilitySlot[] = [],
+  totalPages = 1
+): PageEnvelope<AvailabilitySlot> => ({
+  content,
+  page: 0,
+  size: 20,
+  totalElements: content.length,
+  totalPages
+});
+
+const inPersonSlot: AvailabilitySlot = {
+  id: 77,
+  startAt: '2027-01-02T09:00:00.000Z',
+  endAt: '2027-01-02T09:30:00.000Z',
+  sessionType: 'IN_PERSON',
+  locationAddress: 'تهران، ولیعصر، پلاک ۱۰'
+};
+
+async function pickToday(label: string) {
+  // The required labels carry an asterisk, so match the label prefix.
+  const [input] = await screen.findAllByLabelText(new RegExp(`^${label}`));
+  fireEvent.click(input);
+  const jalali = dateKeyToJalali(todayDateKey())!;
+  fireEvent.click(
+    await screen.findByLabelText(formatJalaliDate(jalali.jy, jalali.jm, jalali.jd, { withWeekday: true }))
+  );
+}
 
 describe('DoctorDashboardPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(appointmentService, 'getDoctorOwnAppointments').mockResolvedValue({
-      content: [
-        {
-          id: 501,
-          status: 'CONFIRMED',
-          sessionType: 'VIRTUAL',
-          startAt: '2026-12-17T09:00:00.000Z',
-          endAt: '2026-12-17T09:30:00.000Z',
-          patient: { id: 42, name: 'سارا محمدی' }
-        }
-      ],
-      totalElements: 1,
-      totalPages: 1,
-      page: 0,
-      size: 20
-    });
-    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue([]);
+    vi.spyOn(appointmentService, 'getDoctorOwnAppointments').mockResolvedValue(appointmentsPage);
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue(slotsPage());
   });
 
   afterEach(() => {
@@ -44,5 +81,64 @@ describe('DoctorDashboardPage', () => {
 
     expect(await screen.findByText('سارا محمدی')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'جزئیات' })).toBeNull();
+  });
+
+  it('sends locationAddress when the doctor saves an in-person slot', async () => {
+    const createSpy = vi
+      .spyOn(appointmentService, 'createDoctorSlot')
+      .mockResolvedValue(inPersonSlot);
+    render(<DoctorDashboardPage />);
+
+    expect(await screen.findByText('سارا محمدی')).toBeDefined();
+    fireEvent.click(screen.getAllByRole('button', { name: 'افزودن ساعت حضور' })[0]);
+
+    await pickToday('زمان شروع');
+    await pickToday('زمان پایان');
+
+    // End time must be after start time; the default hour is 09. Change it to 10.
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
+    fireEvent.click(await screen.findByRole('option', { name: '۱۰' }));
+
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[4]);
+    fireEvent.click(await screen.findByRole('option', { name: 'حضوری' }));
+
+    fireEvent.change(screen.getByLabelText(/^نشانی مطب/), {
+      target: { value: '  تهران، ولیعصر، پلاک ۱۰  ' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت ساعت' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionType: 'IN_PERSON',
+          locationAddress: 'تهران، ولیعصر، پلاک ۱۰'
+        })
+      );
+    });
+  });
+
+  it('renders the saved slot and its address from the page content', async () => {
+    vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue(slotsPage([inPersonSlot]));
+    render(<DoctorDashboardPage />);
+
+    expect(await screen.findByText(/تهران، ولیعصر، پلاک ۱۰/)).toBeDefined();
+  });
+
+  it('requests the next page of the doctor slots', async () => {
+    const slotsSpy = vi
+      .spyOn(appointmentService, 'getDoctorOwnSlots')
+      .mockResolvedValue(slotsPage([inPersonSlot], 3));
+    render(<DoctorDashboardPage />);
+
+    expect(
+      await screen.findByRole('navigation', { name: 'صفحه‌بندی ساعات حضور پزشک' })
+    ).toBeDefined();
+    expect(slotsSpy).toHaveBeenCalledWith(false, { page: 0, size: 20 });
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(slotsSpy).toHaveBeenCalledWith(false, { page: 1, size: 20 });
+    });
   });
 });

@@ -54,6 +54,9 @@ import {
 
 /** The slot window loaded per doctor, matching the endpoint's own 14-day default. */
 const SLOT_WINDOW_DAYS = 14;
+const SLOTS_PAGE_SIZE = 20;
+/** The day chips come from one 14-day window request, so it asks for all slots of the window. */
+const SLOT_WINDOW_SIZE = 200;
 const NO_FREE_APPOINTMENT = 'در حال حاضر نوبت آزادی وجود ندارد.';
 
 const dateKeyOf = (date: Date | string): string => appointmentDateKey(date);
@@ -130,6 +133,8 @@ export default function DoctorBookingPage({
   const [days, setDays] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [slotsPage, setSlotsPage] = useState(0);
+  const [slotsTotalPages, setSlotsTotalPages] = useState(0);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
   const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON'>('VIRTUAL');
@@ -173,7 +178,7 @@ export default function DoctorBookingPage({
    * One day of the doctor's windows, booked and closed ones included: the previous day's rows and
    * the previous selection are dropped before the request, so nothing stale stays on screen.
    */
-  const loadDaySlots = useCallback(async (doctorId: number, date: string) => {
+  const loadDaySlots = useCallback(async (doctorId: number, date: string, page = 0) => {
     setLoadingSlots(true);
     setSlots([]);
     setSelectedSlotId(null);
@@ -182,11 +187,15 @@ export default function DoctorBookingPage({
       const data = await appointmentService.getDoctorSlots(doctorId, {
         from: date,
         to: date,
-        includeUnavailable: true
+        includeUnavailable: true,
+        page,
+        size: SLOTS_PAGE_SIZE
       });
-      setSlots(Array.isArray(data) ? data : []);
+      setSlots(data?.content ?? []);
+      setSlotsTotalPages(data?.totalPages ?? 0);
     } catch (err: unknown) {
       setSlots([]);
+      setSlotsTotalPages(0);
       setDialogError(extractErrorMessage(err, 'خطا در دریافت زمان‌های پزشک.'));
     } finally {
       setLoadingSlots(false);
@@ -197,7 +206,8 @@ export default function DoctorBookingPage({
     if (!activeDoctor || previewing || booking) return;
     setSelectedDate(date);
     setDialogError('');
-    loadDaySlots(activeDoctor.id, date);
+    setSlotsPage(0);
+    loadDaySlots(activeDoctor.id, date, 0);
   };
 
   const openBookingDialog = async (doctor: DoctorProfile) => {
@@ -205,6 +215,8 @@ export default function DoctorBookingPage({
     setDays([]);
     setSelectedDate('');
     setSlots([]);
+    setSlotsPage(0);
+    setSlotsTotalPages(0);
     setSelectedSlotId(null);
     setPreview(null);
     setReason('');
@@ -221,9 +233,11 @@ export default function DoctorBookingPage({
       const window = await appointmentService.getDoctorSlots(doctor.id, {
         from,
         to: dateKeyOf(toDate),
-        includeUnavailable: true
+        includeUnavailable: true,
+        page: 0,
+        size: SLOT_WINDOW_SIZE
       });
-      const list = Array.isArray(window) ? window : [];
+      const list = window?.content ?? [];
       const workingDays = Array.from(new Set(list.map((slot) => dateKeyOf(new Date(slot.startAt))))).sort();
       const firstFreeDay = list
         .filter((slot) => statusOf(slot) === 'AVAILABLE')
@@ -237,7 +251,7 @@ export default function DoctorBookingPage({
       }
       const preferred = firstFreeDay ?? workingDays[0];
       setSelectedDate(preferred);
-      await loadDaySlots(doctor.id, preferred);
+      await loadDaySlots(doctor.id, preferred, 0);
     } catch (err: unknown) {
       setDialogError(extractErrorMessage(err, 'خطا در دریافت زمان‌های پزشک.'));
       setLoadingSlots(false);
@@ -290,7 +304,7 @@ export default function DoctorBookingPage({
     } catch (err: unknown) {
       setPreview(null);
       setDialogError(extractErrorMessage(err, 'خطا در دریافت پیش‌نمایش نوبت.'));
-      if (selectedDate) await loadDaySlots(activeDoctor.id, selectedDate);
+      if (selectedDate) await loadDaySlots(activeDoctor.id, selectedDate, slotsPage);
     } finally {
       previewingRef.current = false;
       setPreviewing(false);
@@ -328,7 +342,7 @@ export default function DoctorBookingPage({
       // Another patient may have taken the window between the list and the confirmation: reload
       // the day so the screen shows the real state instead of a slot that can no longer be booked.
       if (selectedDate) {
-        await loadDaySlots(activeDoctor.id, selectedDate);
+        await loadDaySlots(activeDoctor.id, selectedDate, slotsPage);
       }
     } finally {
       bookingRef.current = false;
@@ -602,6 +616,17 @@ export default function DoctorBookingPage({
                       );
                     })}
                   </Stack>
+                  <SimplePagination
+                    page={slotsPage}
+                    totalPages={slotsTotalPages}
+                    onChange={(nextPage) => {
+                      if (!activeDoctor || !selectedDate) return;
+                      setSlotsPage(nextPage);
+                      void loadDaySlots(activeDoctor.id, selectedDate, nextPage);
+                    }}
+                    disabled={loadingSlots || previewing || booking}
+                    ariaLabel="صفحه‌بندی زمان‌های پزشک"
+                  />
                 </Stack>
               )}
             </Box>
