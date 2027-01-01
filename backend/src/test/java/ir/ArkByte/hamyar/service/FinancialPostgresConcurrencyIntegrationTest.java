@@ -140,7 +140,8 @@ import org.springframework.transaction.support.TransactionTemplate;
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.task.scheduling.enabled=false",
-        "hamyar.payment.refund.scheduling-enabled=false"
+        "hamyar.payment.refund.scheduling-enabled=false",
+        "hamyar.payment.refund.poll-interval-ms=3600000"
 })
 class FinancialPostgresConcurrencyIntegrationTest extends AbstractPostgresIntegrationTest {
 
