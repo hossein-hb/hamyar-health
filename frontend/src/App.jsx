@@ -24,6 +24,7 @@ import DoctorWalletPage from './features/doctor/DoctorWalletPage';
 import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerificationPage';
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
 import AdminPaymentsPage from './features/admin/AdminPaymentsPage';
+import AdminTransactionsPage from './features/admin/AdminTransactionsPage';
 import AdminFinancePage from './features/admin/AdminFinancePage';
 import AdminCancellationPolicyPage from './features/admin/AdminCancellationPolicyPage';
 import AdminScenariosPage from './features/admin/AdminScenariosPage';
@@ -65,6 +66,7 @@ const protectedScreens = new Set([
   'admin-specialties',
   'admin-commission',
   'admin-payments',
+  'admin-transactions',
   'admin-finance',
   'admin-cancellation-policy',
   'admin-scenarios',
@@ -104,6 +106,7 @@ const paths = {
   'admin-specialties': '/admin/specialties',
   'admin-commission': '/admin/commission',
   'admin-payments': '/admin/payments',
+  'admin-transactions': '/admin/transactions',
   'admin-finance': '/admin/finance',
   'admin-cancellation-policy': '/admin/cancellation-policy',
   'admin-scenarios': '/admin/scenarios',
@@ -163,6 +166,7 @@ const adminAllowedScreens = new Set([
   'admin-specialties',
   'admin-commission',
   'admin-payments',
+  'admin-transactions',
   'admin-finance',
   'admin-cancellation-policy',
   'admin-scenarios',
@@ -204,6 +208,18 @@ const ADMIN_APPOINTMENT_QUERY_KEYS = [
   'page'
 ];
 
+const ADMIN_TRANSACTION_QUERY_KEYS = [
+  'purpose',
+  'status',
+  'from',
+  'to',
+  'userId',
+  'doctorId',
+  'appointmentId',
+  'q',
+  'page'
+];
+
 const resolveRoute = (pathname, search = '', state = null) => {
   const exact = Object.entries(paths).find(([, path]) => path === pathname);
   if (exact) {
@@ -238,6 +254,15 @@ const resolveRoute = (pathname, search = '', state = null) => {
         if (value !== null) params[key] = value;
       });
       return { screen: 'admin-appointments', params };
+    }
+    if (exact[0] === 'admin-transactions') {
+      const params = {};
+      const query = new URLSearchParams(search || '');
+      ADMIN_TRANSACTION_QUERY_KEYS.forEach((key) => {
+        const value = query.get(key);
+        if (value !== null) params[key] = value;
+      });
+      return { screen: 'admin-transactions', params };
     }
     if (exact[0] === 'doctors-list') {
       const params = {};
@@ -323,6 +348,16 @@ const buildPath = (screenId, params = {}) => {
     });
     const qs = query.toString();
     return `/admin/appointments${qs ? `?${qs}` : ''}`;
+  }
+  if (screenId === 'admin-transactions') {
+    const query = new URLSearchParams();
+    ADMIN_TRANSACTION_QUERY_KEYS.forEach((key) => {
+      if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
+        query.set(key, String(params[key]));
+      }
+    });
+    const qs = query.toString();
+    return `/admin/transactions${qs ? `?${qs}` : ''}`;
   }
   if (screenId === 'ticket-detail') {
     return params.id !== undefined && params.id !== null ? `/tickets/${params.id}` : '/tickets';
@@ -693,6 +728,10 @@ export default function App() {
         ) : null;
       case 'admin-payments':
         return currentUser?.role === 'ADMIN' ? <AdminPaymentsPage /> : null;
+      case 'admin-transactions':
+        return currentUser?.role === 'ADMIN' ? (
+          <AdminTransactionsPage initialParams={routeParams} onNavigate={navigate} />
+        ) : null;
       case 'admin-finance':
         return currentUser?.role === 'ADMIN' ? <AdminFinancePage /> : null;
       case 'admin-cancellation-policy':

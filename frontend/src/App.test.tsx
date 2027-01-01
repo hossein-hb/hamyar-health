@@ -15,6 +15,7 @@ const adminOnlyRoutes: Array<{ path: string; heading: string; tab?: string }> = 
   { path: '/admin/specialties', heading: 'پنل مدیریت سامانه', tab: 'تخصص‌های پزشکی' },
   { path: '/admin/commission', heading: 'پنل مدیریت سامانه', tab: 'سیاست کارمزد' },
   { path: '/admin/payments', heading: 'مدیریت پرداخت‌ها' },
+  { path: '/admin/transactions', heading: 'مدیریت تراکنش‌ها' },
   { path: '/admin/finance', heading: 'مالی پلتفرم' },
   { path: '/admin/cancellation-policy', heading: 'سیاست لغو و انصراف' },
   { path: '/admin/scenarios', heading: 'سناریوهای ارزیابی علائم' }

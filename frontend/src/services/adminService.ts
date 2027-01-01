@@ -17,6 +17,49 @@ export interface AdminAppointmentListParams {
   size?: number;
 }
 
+export type AdminTransactionPurpose = 'WALLET_TOP_UP' | 'APPOINTMENT';
+export type AdminTransactionStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELED'
+  | 'EXPIRED'
+  | 'PARTIALLY_REFUNDED'
+  | 'REFUNDED';
+
+export interface AdminTransactionListParams {
+  purpose?: AdminTransactionPurpose;
+  status?: AdminTransactionStatus;
+  from?: string;
+  to?: string;
+  userId?: number;
+  doctorId?: number;
+  appointmentId?: number;
+  q?: string;
+  page?: number;
+  size?: number;
+}
+
+export interface AdminTransactionItem {
+  id: number;
+  amount: number | string;
+  currency?: string;
+  status: AdminTransactionStatus | string;
+  purpose: AdminTransactionPurpose | string;
+  fundingSource?: string | null;
+  userId?: number | null;
+  userName?: string | null;
+  doctorId?: number | null;
+  doctorName?: string | null;
+  appointmentId?: number | null;
+  appointmentStatus?: string | null;
+  gateway?: string | null;
+  gatewayReference?: string | null;
+  description?: string | null;
+  createdAt?: string;
+  paidAt?: string | null;
+}
+
 export type ReviewModerationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface CommissionPolicy {
@@ -147,6 +190,24 @@ export const adminService = {
       method: 'POST',
       body: { rate }
     }),
+
+  listTransactions: (params: AdminTransactionListParams = {}) => {
+    const query = new URLSearchParams();
+    if (params.purpose) query.set('purpose', params.purpose);
+    if (params.status) query.set('status', params.status);
+    if (params.from !== undefined) query.set('from', params.from);
+    if (params.to !== undefined) query.set('to', params.to);
+    if (params.userId !== undefined) query.set('userId', String(params.userId));
+    if (params.doctorId !== undefined) query.set('doctorId', String(params.doctorId));
+    if (params.appointmentId !== undefined) query.set('appointmentId', String(params.appointmentId));
+    if (params.q) query.set('q', params.q);
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.size !== undefined) query.set('size', String(params.size));
+    const qs = query.toString();
+    return apiRequest<PageResponse<AdminTransactionItem>>(
+      `/admin/transactions${qs ? `?${qs}` : ''}`
+    );
+  },
 
   listAppointments: (params: AdminAppointmentListParams = {}) => {
     const query = new URLSearchParams();

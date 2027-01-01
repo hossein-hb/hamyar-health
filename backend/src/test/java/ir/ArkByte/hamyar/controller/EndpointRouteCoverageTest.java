@@ -33,6 +33,7 @@ import ir.ArkByte.hamyar.doctor.api.DoctorController;
 import ir.ArkByte.hamyar.doctor.api.SpecialtyController;
 import ir.ArkByte.hamyar.notification.api.NotificationController;
 import ir.ArkByte.hamyar.payment.api.AdminPaymentController;
+import ir.ArkByte.hamyar.payment.api.AdminTransactionController;
 import ir.ArkByte.hamyar.payment.api.PaymentController;
 import ir.ArkByte.hamyar.reminder.api.ReminderController;
 import ir.ArkByte.hamyar.reminder.api.ScheduleController;
@@ -60,7 +61,8 @@ class EndpointRouteCoverageTest {
             NotificationController.class,
             AssessmentController.class, AdminController.class, AdminAppointmentController.class,
             WalletController.class, DoctorWalletController.class,
-            PaymentController.class, AdminPaymentController.class, TicketController.class,
+            PaymentController.class, AdminPaymentController.class, AdminTransactionController.class,
+            TicketController.class,
             AdminTicketController.class
     };
 
@@ -153,6 +155,7 @@ class EndpointRouteCoverageTest {
             {"PAYMENT-6", "GET", "/payments/{id}"},
             {"PAYMENT-7", "GET", "/admin/payments"},
             {"PAYMENT-8", "GET", "/admin/payments/{id}/logs"},
+            {"ADMIN-TXN-1", "GET", "/admin/transactions"},
             {"TICKET-1", "POST", "/tickets"},
             {"TICKET-2", "GET", "/tickets"},
             {"TICKET-3", "GET", "/tickets/{id}"},
