@@ -20,8 +20,7 @@ import { FontSizeOption, UserPreferences, userService } from '../../services/use
 import { appointmentService, DoctorProfile } from '../../services/appointmentService';
 import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
-import { PHONE_HELPER_TEXT, isValidIranPhone } from '../../utils/validation';
-import { normalizeDigits } from '../../utils/text';
+import { PHONE_HELPER_TEXT, isValidIranPhone, normalizePhone } from '../../utils/validation';
 import DoctorAddressDialog from '../doctor/DoctorAddressDialog';
 
 interface SettingsPageProps {
@@ -98,7 +97,7 @@ export default function SettingsPage({
     const nextFieldErrors: Record<string, string> = {};
     if (!fullName.trim()) nextFieldErrors.fullName = 'نام و نام خانوادگی را وارد کنید.';
     if (phone.trim() && !isValidIranPhone(phone)) {
-      nextFieldErrors.phone = 'شماره تماس معتبر نیست. باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹';
+      nextFieldErrors.phone = PHONE_HELPER_TEXT;
     }
     if (Object.keys(nextFieldErrors).length > 0) {
       setFieldErrors(nextFieldErrors);
@@ -109,7 +108,7 @@ export default function SettingsPage({
     try {
       await userService.updateProfile({
         fullName: fullName.trim(),
-        phone: normalizeDigits(phone).trim() || undefined
+        phone: normalizePhone(phone) || undefined
       });
       setSuccess('اطلاعات حساب کاربری با موفقیت به‌روزرسانی شد.');
     } catch (err: unknown) {

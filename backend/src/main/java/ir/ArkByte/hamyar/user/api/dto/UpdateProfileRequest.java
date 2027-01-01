@@ -17,7 +17,8 @@ public record UpdateProfileRequest(
         @Schema(description = "Mobile number, `0` followed by 10 digits. `null` clears it.",
                 example = "09121234567", pattern = "^0\\d{10}$",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        @Pattern(regexp = "^0\\d{10}$") String phone,
+        @Pattern(regexp = "^0\\d{10}$",
+                message = "شماره تماس باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹") String phone,
         @Schema(description = "Birth date in the past. `null` clears it.", example = "1955-03-12",
                 format = "date", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         @Past LocalDate birthDate) {

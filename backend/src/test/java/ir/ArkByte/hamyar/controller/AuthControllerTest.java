@@ -127,6 +127,59 @@ class AuthControllerTest extends WebMvcTestSupport {
     }
 
     @Test
+    @DisplayName("2.1.1 an invalid phone returns a readable Persian message")
+    void invalidPhoneReturnsReadableMessage() throws Exception {
+        mockMvc.perform(post("/auth/register").with(csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"ali@example.com","password":"Secret1234","fullName":"علی رضایی",
+                                 "nationalId":"0012345678","phone":"123","role":"PATIENT",
+                                 "signupToken":"signup-token"}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("phone"))
+                .andExpect(jsonPath("$.fieldErrors[0].message")
+                        .value("شماره تماس باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹"));
+    }
+
+    @Test
+    @DisplayName("3.1.1 a short medical license returns a readable Persian message")
+    void shortMedicalLicenseReturnsReadableMessage() throws Exception {
+        mockMvc.perform(post("/auth/doctor/register").with(csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"doctor@example.com","password":"Secret1234",
+                                 "fullName":"دکتر مریم احمدی","nationalId":"0012345678",
+                                 "specialtyId":4,"licenseNumber":"123",
+                                 "signupToken":"signup-token"}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("licenseNumber"))
+                .andExpect(jsonPath("$.fieldErrors[0].message")
+                        .value("شماره نظام پزشکی باید ۵ تا ۲۰ نویسه شامل حرف انگلیسی، رقم یا خط تیره باشد؛ مانند ۱۲۳۴۵۶"));
+    }
+
+    @Test
+    @DisplayName("3.1.2 a medical license with spaces returns a readable Persian message")
+    void medicalLicenseWithInvalidCharactersReturnsReadableMessage() throws Exception {
+        mockMvc.perform(post("/auth/doctor/register").with(csrfToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"doctor@example.com","password":"Secret1234",
+                                 "fullName":"دکتر مریم احمدی","nationalId":"0012345678",
+                                 "specialtyId":4,"licenseNumber":"LIC 12345",
+                                 "signupToken":"signup-token"}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("licenseNumber"))
+                .andExpect(jsonPath("$.fieldErrors[0].message")
+                        .value("شماره نظام پزشکی باید ۵ تا ۲۰ نویسه شامل حرف انگلیسی، رقم یا خط تیره باشد؛ مانند ۱۲۳۴۵۶"));
+    }
+
+    @Test
     @DisplayName("2.1.2 login returns 200 for valid credentials")
     void loginReturnsTokens() throws Exception {
         when(authService.login(any())).thenReturn(tokens());

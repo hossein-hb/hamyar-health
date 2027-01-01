@@ -1,4 +1,5 @@
 import { ApiFieldError } from '../types/auth';
+import { MEDICAL_LICENSE_HELPER_TEXT, PHONE_HELPER_TEXT } from './validation';
 
 const DEFAULT_PERSIAN_ERROR = 'خطایی در انجام عملیات رخ داد. لطفاً دوباره تلاش کنید.';
 const NETWORK_PERSIAN_ERROR = 'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.';
@@ -7,10 +8,10 @@ const GENERIC_FIELD_ERROR = 'مقدار واردشده معتبر نیست. لط
 /** Understandable Persian messages for common fields when the server returns a raw pattern. */
 const FIELD_FALLBACKS: Record<string, string> = {
   email: 'نشانی ایمیل معتبر نیست. نمونه صحیح: name@example.com',
-  phone: 'شماره تماس معتبر نیست. نمونه صحیح: ۰۹۱۲۳۴۵۶۷۸۹',
+  phone: PHONE_HELPER_TEXT,
   nationalId: 'کد ملی باید دقیقاً ۱۰ رقم باشد.',
-  licenseNumber: 'شماره نظام پزشکی معتبر نیست.',
-  medicalLicense: 'شماره نظام پزشکی معتبر نیست.',
+  licenseNumber: MEDICAL_LICENSE_HELPER_TEXT,
+  medicalLicense: MEDICAL_LICENSE_HELPER_TEXT,
   password: 'رمز عبور باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.',
   fullName: 'نام و نام خانوادگی را کامل وارد کنید.',
   hours: 'ساعت باید عددی بین ۰ تا ۲۴ باشد.',

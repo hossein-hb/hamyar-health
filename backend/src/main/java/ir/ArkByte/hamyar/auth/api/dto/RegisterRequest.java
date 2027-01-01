@@ -54,7 +54,8 @@ public record RegisterRequest(
         @Schema(description = "Optional Iranian mobile number, `0` followed by 10 digits.",
                 example = "09121234567", pattern = "^0\\d{10}$",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        @Pattern(regexp = "^0\\d{10}$") String phone,
+        @Pattern(regexp = "^0\\d{10}$",
+                message = "شماره تماس باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹") String phone,
 
 
         @Schema(description = "Self-service registration always creates a `PATIENT`; any other "

@@ -125,4 +125,33 @@ describe('SettingsPage doctor profile immutability', () => {
       expect(updateProfile).toHaveBeenCalledWith({ fullName: 'سارا احمدی', phone: '09120000000' });
     });
   });
+
+  it('submits a patient phone without spaces or hyphens', async () => {
+    const updateProfile = vi.spyOn(userService, 'updateProfile').mockResolvedValue({
+      id: 10,
+      email: 'patient@example.com',
+      fullName: 'سارا محمدی',
+      phone: '09123456789',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getProfile').mockResolvedValue({
+      id: 10,
+      email: 'patient@example.com',
+      fullName: 'سارا محمدی',
+      phone: '09120000000',
+      role: 'PATIENT'
+    });
+    vi.spyOn(userService, 'getPreferences').mockResolvedValue(PREFERENCES);
+    vi.spyOn(appointmentService, 'getDoctorOwnProfile');
+
+    render(<SettingsPage elderlyMode={false} onToggleElderlyMode={vi.fn()} />);
+
+    const phone = (await screen.findByLabelText('شماره تماس')) as HTMLInputElement;
+    fireEvent.change(phone, { target: { value: '0912 345-6789' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ذخیره مشخصات' }));
+
+    await waitFor(() => {
+      expect(updateProfile).toHaveBeenCalledWith({ fullName: 'سارا محمدی', phone: '09123456789' });
+    });
+  });
 });

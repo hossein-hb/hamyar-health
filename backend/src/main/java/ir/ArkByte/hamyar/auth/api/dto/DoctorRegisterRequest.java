@@ -47,7 +47,8 @@ public record DoctorRegisterRequest(
         @Schema(description = "Optional Iranian mobile number, `0` followed by 10 digits.",
                 example = "09121234567", pattern = "^0\\d{10}$",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        @Pattern(regexp = "^0\\d{10}$") String phone,
+        @Pattern(regexp = "^0\\d{10}$",
+                message = "شماره تماس باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹") String phone,
         @Schema(description = "Optional birth date in the past.", example = "1980-05-20",
                 format = "date", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         @Past LocalDate birthDate,
@@ -57,7 +58,9 @@ public record DoctorRegisterRequest(
         @Schema(description = "Medical license number, 5 to 20 characters and unique.",
                 example = "123456", minLength = 5, maxLength = 20,
                 requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotBlank @Size(min = 5, max = 20) String licenseNumber,
+        @NotBlank @Pattern(regexp = "^[A-Za-z0-9-]{5,20}$",
+                message = "شماره نظام پزشکی باید ۵ تا ۲۰ نویسه شامل حرف انگلیسی، رقم یا خط تیره باشد؛ مانند ۱۲۳۴۵۶")
+        String licenseNumber,
         @Schema(description = "Optional professional biography shown on the public profile.",
                 example = "متخصص قلب و عروق، ۱۵ سال سابقه", maxLength = 2000,
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)

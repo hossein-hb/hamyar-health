@@ -34,7 +34,8 @@ import {
   isValidEmail,
   isValidIranPhone,
   isValidMedicalLicense,
-  isValidNationalId
+  isValidNationalId,
+  normalizePhone
 } from '../../utils/validation';
 import { normalizeDigits } from '../../utils/text';
 import HealthIllustration from './components/HealthIllustration';
@@ -144,7 +145,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
       nextFieldErrors.nationalId = 'کد ملی باید دقیقاً ۱۰ رقم باشد.';
     }
     if (phone.trim() && !isValidIranPhone(phone)) {
-      nextFieldErrors.phone = `شماره تماس باید ۱۱ رقم و با ۰ شروع شود؛ مانند ۰۹۱۲۳۴۵۶۷۸۹`;
+      nextFieldErrors.phone = PHONE_HELPER_TEXT;
     }
     if (!password || password.length < 8) {
       nextFieldErrors.password = 'رمز عبور باید حداقل ۸ کاراکتر باشد.';
@@ -152,7 +153,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
     if (role === 'DOCTOR' && !medicalLicense.trim()) {
       nextFieldErrors.licenseNumber = 'شماره نظام پزشکی برای ثبت‌نام پزشک الزامی است.';
     } else if (role === 'DOCTOR' && !isValidMedicalLicense(medicalLicense)) {
-      nextFieldErrors.licenseNumber = 'شماره نظام پزشکی معتبر نیست؛ حداقل ۴ رقم وارد کنید (مانند ۱۲۳۴۵۶).';
+      nextFieldErrors.licenseNumber = MEDICAL_LICENSE_HELPER_TEXT;
     }
     const selectedSpecialty = specialties.find((specialty) => specialty.name === specialtyName);
     if (role === 'DOCTOR' && !selectedSpecialty) {
@@ -175,7 +176,7 @@ export default function RegisterPage({ onNavigate, onRoleChange }: RegisterPageP
         email: email.trim(),
         password,
         fullName: fullName.trim(),
-        phone: normalizeDigits(phone).trim() || undefined,
+        phone: normalizePhone(phone) || undefined,
         nationalId: normalizeDigits(nationalId).trim(),
         signupToken,
         role: backendRole,
