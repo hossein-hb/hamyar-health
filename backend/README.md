@@ -26,6 +26,9 @@
 - در صورت نیاز می‌توان آدرس یک PostgreSQL بیرونی را با `HAMYAR_PG_TEST_URL` (و در صورت لزوم
   `HAMYAR_PG_TEST_USERNAME` و `HAMYAR_PG_TEST_PASSWORD`) تنظیم کرد؛ این مقادیر بر مقادیر
   کانتینر اولویت دارند.
+- توجه: `@Testcontainers(disabledWithoutDocker = true)` باعث می‌شود در نبود Docker این تست‌ها حتی
+  با تنظیم `HAMYAR_PG_TEST_URL` هم skip شوند. مقدار `HAMYAR_PG_TEST_URL` فقط مقادیر اتصال را در
+  زمانی که کانتینر Testcontainers استفاده می‌شود بازنویسی می‌کند.
 
 ## مستندات معماری
 
