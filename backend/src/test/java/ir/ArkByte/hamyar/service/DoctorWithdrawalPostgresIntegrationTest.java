@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
@@ -39,7 +40,6 @@ import ir.ArkByte.hamyar.user.repository.RoleRepository;
 import ir.ArkByte.hamyar.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -57,18 +57,14 @@ import org.springframework.transaction.support.TransactionTemplate;
         "spring.task.scheduling.enabled=false",
         "hamyar.payment.refund.scheduling-enabled=false"
 })
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class DoctorWithdrawalPostgresIntegrationTest {
+class DoctorWithdrawalPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String TEST_CARD = validCard();
     private static final String TEST_IBAN = validIban();
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username", () -> env("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password", () -> env("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @Autowired private UserRepository users;

@@ -18,19 +18,19 @@ import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 
 /** Verifies V33-to-V34 preserves pre-existing commission-policy history on PostgreSQL. */
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class CommissionPolicyMigrationUpgradePostgresIntegrationTest {
+class CommissionPolicyMigrationUpgradePostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void v33ToV34PreservesSeveralHistoricalPoliciesAndTheActiveVersion() throws Exception {
-        String sourceUrl = requiredEnvironment("HAMYAR_PG_TEST_URL");
-        String username = requiredEnvironment("HAMYAR_PG_TEST_USERNAME");
-        String password = requiredEnvironment("HAMYAR_PG_TEST_PASSWORD");
-        String adminUsername = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_USERNAME");
-        String adminPassword = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_PASSWORD");
+        String sourceUrl = postgresUrl();
+        String username = postgresUsername();
+        String password = postgresPassword();
+        String adminUsername = postgresUsername();
+        String adminPassword = postgresPassword();
         URI source = URI.create(sourceUrl.substring("jdbc:".length()));
         String authority = source.getRawAuthority();
         String query = source.getRawQuery() == null ? "" : "?" + source.getRawQuery();

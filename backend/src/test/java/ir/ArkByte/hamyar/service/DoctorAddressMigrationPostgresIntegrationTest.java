@@ -22,9 +22,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 
 /**
  * Verifies V50 (doctor-owned address list: doctor_id, is_primary backfill, indexes) against a real
@@ -32,8 +33,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * and V50 is then applied on top.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class DoctorAddressMigrationPostgresIntegrationTest {
+class DoctorAddressMigrationPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String SCHEMA =
             "v50_doctor_addresses_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -48,9 +48,9 @@ class DoctorAddressMigrationPostgresIntegrationTest {
 
     @BeforeAll
     void prepare() throws Exception {
-        url = requiredEnvironment("HAMYAR_PG_TEST_URL");
-        user = envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres");
-        password = envOrDefault("HAMYAR_PG_TEST_PASSWORD", "");
+        url = postgresUrl();
+        user = postgresUsername();
+        password = postgresPassword();
         migrationDir = copyMigrationsExcludingV43();
         try (Connection connection = DriverManager.getConnection(url, user, password);
              Statement statement = connection.createStatement()) {

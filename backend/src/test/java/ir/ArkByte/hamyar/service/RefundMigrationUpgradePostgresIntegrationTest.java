@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.payment.domain.RefundStatus;
 
 import ir.ArkByte.hamyar.payment.repository.RefundTransactionRepository;
@@ -26,9 +27,9 @@ import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,11 +44,11 @@ import javax.sql.DataSource;
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate"
 })
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(RefundClaimService.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class RefundMigrationUpgradePostgresIntegrationTest {
+class RefundMigrationUpgradePostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String[] SIMULATED_DUE = {
             "sim-pending", "sim-failed", "sim-processing"
@@ -224,11 +225,11 @@ class RefundMigrationUpgradePostgresIntegrationTest {
                                    Map<String, Long> refundIds) {
 
         private static UpgradeDatabase create() {
-            String sourceUrl = requiredEnvironment("HAMYAR_PG_TEST_URL");
-            String username = requiredEnvironment("HAMYAR_PG_TEST_USERNAME");
-            String password = requiredEnvironment("HAMYAR_PG_TEST_PASSWORD");
-            String maintenanceUsername = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_USERNAME");
-            String maintenancePassword = requiredEnvironment("HAMYAR_PG_TEST_ADMIN_PASSWORD");
+            String sourceUrl = postgresUrl();
+            String username = postgresUsername();
+            String password = postgresPassword();
+            String maintenanceUsername = postgresUsername();
+            String maintenancePassword = postgresPassword();
             URI source = URI.create(sourceUrl.substring("jdbc:".length()));
             String authority = source.getRawAuthority();
             String query = source.getRawQuery() == null ? "" : "?" + source.getRawQuery();

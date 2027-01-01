@@ -17,7 +17,6 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -28,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceParticipantResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AttendanceReportResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
@@ -91,8 +91,7 @@ import jakarta.persistence.EntityManagerFactory;
 @Import({AttendanceReportService.class, JaasAttendanceService.class,
         JaasWebhookProcessingStateService.class, JaasRoomBindingResolver.class,
         MeetingUrlGenerator.class})
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class AttendanceReportPostgresIntegrationTest {
+class AttendanceReportPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant START = Instant.parse("2026-12-11T10:00:00Z");
     private static final Instant END = START.plusSeconds(2700);      // 45 minutes
@@ -131,12 +130,7 @@ class AttendanceReportPostgresIntegrationTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username",
-                () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password",
-                () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @BeforeEach

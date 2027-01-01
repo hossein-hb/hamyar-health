@@ -31,7 +31,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,12 +46,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.jayway.jsonpath.JsonPath;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.repository.BookingProposalRepository;
 import ir.ArkByte.hamyar.auth.service.AccessTokenStore;
 import ir.ArkByte.hamyar.auth.service.JwtAccessTokenIssuer;
 import ir.ArkByte.hamyar.common.integration.GeminiClient;
 import ir.ArkByte.hamyar.common.security.ActiveUserDirectory;
+import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
+import ir.ArkByte.hamyar.payment.repository.CommissionPolicyRepository;
 import ir.ArkByte.hamyar.doctor.domain.AvailabilitySlot;
 import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import ir.ArkByte.hamyar.doctor.domain.DoctorVerificationStatus;
@@ -89,8 +91,7 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 })
 @AutoConfigureMockMvc
 @Transactional
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class AssistantFallbackPostgresIntegrationTest {
+class AssistantFallbackPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-12-16T09:00:00Z");
     private static final ZoneId ZONE = ZoneId.of("Asia/Tehran");
@@ -112,6 +113,7 @@ class AssistantFallbackPostgresIntegrationTest {
     @Autowired private CityRepository cityRepository;
     @Autowired private AppointmentRepository appointmentRepository;
     @Autowired private BookingProposalRepository proposalRepository;
+    @Autowired private CommissionPolicyRepository commissionPolicyRepository;
 
     @MockitoBean private GeminiClient geminiClient;
     @MockitoBean private JwtAccessTokenIssuer accessTokenIssuer;
@@ -129,11 +131,11 @@ class AssistantFallbackPostgresIntegrationTest {
     static void postgresProperties(DynamicPropertyRegistry registry) {
         prepareSchema();
         registry.add("spring.datasource.url",
-                () -> withCurrentSchema(requiredEnvironment("HAMYAR_PG_TEST_URL"), SCHEMA));
+                () -> withCurrentSchema(postgresUrl(), SCHEMA));
         registry.add("spring.datasource.username",
-                () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
+                () -> postgresUsername());
         registry.add("spring.datasource.password",
-                () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+                () -> postgresPassword());
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.schemas", () -> SCHEMA);
         registry.add("spring.flyway.default-schema", () -> SCHEMA);
@@ -146,9 +148,9 @@ class AssistantFallbackPostgresIntegrationTest {
         if (!schemaPrepared) {
             return;
         }
-        try (Connection connection = DriverManager.getConnection(requiredEnvironment("HAMYAR_PG_TEST_URL"),
-                envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"),
-                envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+        try (Connection connection = DriverManager.getConnection(postgresUrl(),
+                postgresUsername(),
+                postgresPassword());
              Statement statement = connection.createStatement()) {
             statement.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
         }
@@ -159,9 +161,9 @@ class AssistantFallbackPostgresIntegrationTest {
         if (schemaPrepared) {
             return;
         }
-        try (Connection connection = DriverManager.getConnection(requiredEnvironment("HAMYAR_PG_TEST_URL"),
-                envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"),
-                envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+        try (Connection connection = DriverManager.getConnection(postgresUrl(),
+                postgresUsername(),
+                postgresPassword());
              Statement statement = connection.createStatement()) {
             statement.execute("CREATE SCHEMA " + SCHEMA);
             schemaPrepared = true;
@@ -195,7 +197,11 @@ class AssistantFallbackPostgresIntegrationTest {
 
         Role patientRole = roleRepository.findByName(RoleName.PATIENT).orElseThrow();
         Role doctorRole = roleRepository.findByName(RoleName.DOCTOR).orElseThrow();
+        Role adminRole = roleRepository.findByName(RoleName.ADMIN).orElseThrow();
         String suffix = UUID.randomUUID().toString().substring(0, 8);
+
+        User admin = saveUser("admin-" + suffix, "مدیر تست", adminRole);
+        commissionPolicyRepository.saveAndFlush(new CommissionPolicy(1L, BigDecimal.ZERO, admin));
 
         patient = saveUser("patient-" + suffix, "بیمار تست", patientRole);
         patient2 = saveUser("patient2-" + suffix, "بیمار دوم", patientRole);

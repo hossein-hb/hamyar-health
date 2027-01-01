@@ -39,7 +39,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -53,6 +52,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
@@ -132,8 +132,7 @@ import tools.jackson.databind.ObjectMapper;
 })
 @AutoConfigureMockMvc
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class JaasAttendanceEndToEndAcceptanceTest {
+class JaasAttendanceEndToEndAcceptanceTest extends AbstractPostgresIntegrationTest {
 
     private static final String APP_ID = "vpaas-magic-cookie-1fc542a3e4414a44b2611668195e2bfe";
     private static final String OTHER_APP_ID =
@@ -191,12 +190,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username",
-                () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password",
-                () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
         // The key exists only in the test JVM, never in the repository.
         registry.add("hamyar.jaas.private-key", TestJaasKeys::pem);
     }
@@ -208,6 +202,7 @@ class JaasAttendanceEndToEndAcceptanceTest {
     @BeforeEach
     void seedAVisit() {
         now = NOW;
+        ensureZeroCommissionPolicy();
 
         lenient().when(clock.instant()).thenAnswer(invocation -> now);
         lenient().when(accessTokenStore.isActive(any())).thenReturn(true);
@@ -1086,6 +1081,38 @@ class JaasAttendanceEndToEndAcceptanceTest {
 
     private Instant at(int minuteOfVisit) {
         return START.plus(minuteOfVisit, ChronoUnit.MINUTES);
+    }
+
+    private void ensureZeroCommissionPolicy() {
+        var admins = jdbcTemplate.queryForList(
+                "select id from users where role_id = (select id from roles where name='ADMIN') limit 1",
+                Long.class);
+        long adminId = admins.isEmpty() ? createAdmin() : admins.get(0);
+        Integer activeZero = jdbcTemplate.queryForObject(
+                "select count(*) from commission_policies where active = true and rate = 0.00",
+                Integer.class);
+        if (activeZero != null && activeZero > 0) {
+            return;
+        }
+        jdbcTemplate.update("update commission_policies set active = false where active = true");
+        Long version = jdbcTemplate.queryForObject(
+                "select coalesce(max(version), 0) + 1 from commission_policies", Long.class);
+        jdbcTemplate.update(
+                "insert into commission_policies(version, rate, active, created_by) "
+                        + "values (?, 0.00, true, ?)",
+                version, adminId);
+    }
+
+    private long createAdmin() {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String nationalId = String.format("%010d",
+                Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 9_000_000_000L)
+                        + 1_000_000_000L);
+        return jdbcTemplate.queryForObject(
+                "insert into users(email, password_hash, full_name, national_id, role_id) "
+                        + "values (?, 'test-hash', 'E2E Admin', ?, "
+                        + "(select id from roles where name='ADMIN')) returning id",
+                Long.class, "e2e-admin-" + suffix + "@example.test", nationalId);
     }
 
     private User user(String email, String nationalId, String fullName, Role role) {

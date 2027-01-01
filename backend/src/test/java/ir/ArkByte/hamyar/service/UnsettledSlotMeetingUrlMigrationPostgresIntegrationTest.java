@@ -29,11 +29,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 
 /**
  * Verifies V46 (nullable meeting_url for unsettled VIRTUAL and BOTH slots) against a real
@@ -41,8 +42,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * are applied first, existing rows are seeded, and V46 is then applied on top.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class UnsettledSlotMeetingUrlMigrationPostgresIntegrationTest {
+class UnsettledSlotMeetingUrlMigrationPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String SCHEMA =
             "v46_unsettled_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -63,9 +63,9 @@ class UnsettledSlotMeetingUrlMigrationPostgresIntegrationTest {
 
     @BeforeAll
     void prepare() throws Exception {
-        url = requiredEnvironment("HAMYAR_PG_TEST_URL");
-        user = envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres");
-        password = envOrDefault("HAMYAR_PG_TEST_PASSWORD", "");
+        url = postgresUrl();
+        user = postgresUsername();
+        password = postgresPassword();
         migrationDir = copyMigrationsExcludingV43();
         try (Connection connection = DriverManager.getConnection(url, user, password);
              Statement statement = connection.createStatement()) {

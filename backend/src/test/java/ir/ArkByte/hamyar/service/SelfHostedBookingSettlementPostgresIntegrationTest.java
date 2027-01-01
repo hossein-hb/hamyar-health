@@ -32,7 +32,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -46,6 +45,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
@@ -73,10 +73,9 @@ import ir.ArkByte.hamyar.payment.gateway.PaymentGateway;
         "hamyar.jitsi.app-id=hamyar",
         "hamyar.jitsi.app-secret=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 })
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
 @Import(SelfHostedBookingSettlementPostgresIntegrationTest.FixedClockConfig.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SelfHostedBookingSettlementPostgresIntegrationTest {
+class SelfHostedBookingSettlementPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2035-06-01T10:00:00Z");
     private static final BigDecimal VIRTUAL_FEE = new BigDecimal("400000.00");
@@ -102,11 +101,11 @@ class SelfHostedBookingSettlementPostgresIntegrationTest {
     static void postgresProperties(DynamicPropertyRegistry registry) {
         prepare();
         registry.add("spring.datasource.url",
-                () -> withCurrentSchema(requiredEnvironment("HAMYAR_PG_TEST_URL"), SCHEMA));
+                () -> withCurrentSchema(postgresUrl(), SCHEMA));
         registry.add("spring.datasource.username",
-                () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
+                () -> postgresUsername());
         registry.add("spring.datasource.password",
-                () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+                () -> postgresPassword());
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.locations", () -> "filesystem:" + migrationDir);
         registry.add("spring.flyway.schemas", () -> SCHEMA);
@@ -120,10 +119,10 @@ class SelfHostedBookingSettlementPostgresIntegrationTest {
         if (!prepared) {
             return;
         }
-        String url = requiredEnvironment("HAMYAR_PG_TEST_URL");
+        String url = postgresUrl();
         try (Connection connection = DriverManager.getConnection(url,
-                envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"),
-                envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+                postgresUsername(),
+                postgresPassword());
              Statement statement = connection.createStatement()) {
             statement.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
         }
@@ -334,9 +333,9 @@ class SelfHostedBookingSettlementPostgresIntegrationTest {
         }
         try {
             migrationDir = copyMigrationsExcludingV43();
-            String url = requiredEnvironment("HAMYAR_PG_TEST_URL");
-            String user = envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres");
-            String password = envOrDefault("HAMYAR_PG_TEST_PASSWORD", "");
+            String url = postgresUrl();
+            String user = postgresUsername();
+            String password = postgresPassword();
             try (Connection connection = DriverManager.getConnection(url, user, password);
                  Statement statement = connection.createStatement()) {
                 statement.execute("CREATE SCHEMA " + SCHEMA);

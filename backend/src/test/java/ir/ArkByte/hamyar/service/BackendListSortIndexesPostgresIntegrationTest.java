@@ -8,14 +8,16 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 
 /**
  * Verifies the V49 list-sort indexes against a real PostgreSQL database.
@@ -25,20 +27,17 @@ import org.springframework.transaction.annotation.Transactional;
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate"
 })
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class BackendListSortIndexesPostgresIntegrationTest {
+class BackendListSortIndexesPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private Flyway flyway;
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username", () -> env("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password", () -> env("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @Test

@@ -24,7 +24,6 @@ import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -33,6 +32,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
@@ -57,8 +57,7 @@ import ir.ArkByte.hamyar.wallet.service.WalletService;
         "hamyar.payment.refund.scheduling-enabled=false",
         "hamyar.appointment.payment-expiry.enabled=false"
 })
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
+class AppointmentPaymentExpirySchedulerPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final BigDecimal FEE = new BigDecimal("400000.00");
     private static final BigDecimal WALLET_SEED = new BigDecimal("1000000.00");
@@ -66,10 +65,7 @@ class AppointmentPaymentExpirySchedulerPostgresIntegrationTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username", () -> env("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password", () -> env("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @Autowired private AppointmentService appointmentService;

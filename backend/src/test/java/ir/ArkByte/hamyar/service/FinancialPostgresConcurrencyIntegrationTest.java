@@ -41,6 +41,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.CancelAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.domain.Appointment;
@@ -122,7 +123,6 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -142,8 +142,7 @@ import org.springframework.transaction.support.TransactionTemplate;
         "spring.task.scheduling.enabled=false",
         "hamyar.payment.refund.scheduling-enabled=false"
 })
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class FinancialPostgresConcurrencyIntegrationTest {
+class FinancialPostgresConcurrencyIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final BigDecimal PRICE = new BigDecimal("500000.00");
     private static final BigDecimal WALLET_SEED = new BigDecimal("1000000.00");
@@ -151,10 +150,7 @@ class FinancialPostgresConcurrencyIntegrationTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username", () -> env("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password", () -> env("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @Autowired private UserRepository users;

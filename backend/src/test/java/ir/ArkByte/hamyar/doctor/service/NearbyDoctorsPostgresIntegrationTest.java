@@ -18,7 +18,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -48,6 +47,7 @@ import ir.ArkByte.hamyar.user.repository.UserRepository;
 import ir.ArkByte.hamyar.doctor.repository.DoctorRepository;
 import ir.ArkByte.hamyar.doctor.repository.SpecialtyRepository;
 import ir.ArkByte.hamyar.location.service.AddressService;
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import jakarta.persistence.EntityManager;
 
 @DataJpaTest(properties = {
@@ -56,8 +56,7 @@ import jakarta.persistence.EntityManager;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({DoctorService.class, DoctorMapper.class, NearbyDoctorsPostgresIntegrationTest.TestConfig.class})
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class NearbyDoctorsPostgresIntegrationTest {
+class NearbyDoctorsPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-12-04T12:00:00Z");
     private static final AtomicLong ID_SEQUENCE = new AtomicLong(1_000_000_000L);
@@ -75,12 +74,7 @@ class NearbyDoctorsPostgresIntegrationTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username",
-                () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password",
-                () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @BeforeEach
@@ -137,7 +131,8 @@ class NearbyDoctorsPostgresIntegrationTest {
         entityManager.clear();
 
         List<DoctorProfileResponse> results = doctorService.nearby(new DoctorNearbyParams(
-                BigDecimal.ZERO, BigDecimal.ZERO, 10), PageRequest.of(0, 20)).content();
+                BigDecimal.ZERO, BigDecimal.ZERO, 10),
+                PageRequest.of(0, DoctorService.MAX_NEARBY_RESULTS)).content();
 
         assertEquals(DoctorService.MAX_NEARBY_RESULTS, results.size());
         assertEquals(inserted.getFirst().getId(), results.getFirst().id());

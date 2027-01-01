@@ -28,7 +28,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,6 +41,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentRequest;
 import ir.ArkByte.hamyar.appointment.api.dto.BookAppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.ConfirmBookingProposalRequest;
@@ -80,10 +80,9 @@ import ir.ArkByte.hamyar.payment.gateway.PaymentGateway;
         "hamyar.jitsi.enabled=false",
         "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '5s'"
 })
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
 @Import({BookingProposalConfirmPostgresIntegrationTest.FixedClockConfig.class,
         BookingProposalConfirmPostgresIntegrationTest.RaceHookConfig.class})
-class BookingProposalConfirmPostgresIntegrationTest {
+class BookingProposalConfirmPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2035-06-01T10:00:00Z");
     private static final BigDecimal VIRTUAL_FEE = new BigDecimal("400000.00");
@@ -91,10 +90,7 @@ class BookingProposalConfirmPostgresIntegrationTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> System.getenv("HAMYAR_PG_TEST_URL"));
-        registry.add("spring.datasource.username", () -> env("HAMYAR_PG_TEST_USERNAME", "postgres"));
-        registry.add("spring.datasource.password", () -> env("HAMYAR_PG_TEST_PASSWORD", ""));
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registerPostgresProperties(registry);
     }
 
     @Autowired private AppointmentService appointmentService;

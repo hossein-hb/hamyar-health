@@ -33,7 +33,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -48,6 +47,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 import ir.ArkByte.hamyar.appointment.api.dto.FallbackLinkResponse;
 import ir.ArkByte.hamyar.appointment.domain.VirtualSession;
 import ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus;
@@ -77,8 +77,7 @@ import ir.ArkByte.hamyar.video.service.GoogleMeetUrlValidator;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@EnabledIfEnvironmentVariable(named = "HAMYAR_PG_TEST_URL", matches = "jdbc:postgresql:.*")
-class VirtualSessionFallbackLinkPostgresIntegrationTest {
+class VirtualSessionFallbackLinkPostgresIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant START = Instant.parse("2035-06-01T10:00:00Z");
     private static final Instant END = START.plusSeconds(1800);
@@ -99,11 +98,11 @@ class VirtualSessionFallbackLinkPostgresIntegrationTest {
     static void postgresProperties(DynamicPropertyRegistry registry) {
         prepare();
         registry.add("spring.datasource.url",
-                () -> withCurrentSchema(requiredEnvironment("HAMYAR_PG_TEST_URL"), SCHEMA));
+                () -> withCurrentSchema(postgresUrl(), SCHEMA));
         registry.add("spring.datasource.username",
-                () -> envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"));
+                () -> postgresUsername());
         registry.add("spring.datasource.password",
-                () -> envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+                () -> postgresPassword());
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.locations", () -> "filesystem:" + migrationDir);
         registry.add("spring.flyway.schemas", () -> SCHEMA);
@@ -117,10 +116,10 @@ class VirtualSessionFallbackLinkPostgresIntegrationTest {
         if (!prepared) {
             return;
         }
-        String url = requiredEnvironment("HAMYAR_PG_TEST_URL");
+        String url = postgresUrl();
         try (Connection connection = DriverManager.getConnection(url,
-                envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres"),
-                envOrDefault("HAMYAR_PG_TEST_PASSWORD", ""));
+                postgresUsername(),
+                postgresPassword());
              Statement statement = connection.createStatement()) {
             statement.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
         }
@@ -355,9 +354,9 @@ class VirtualSessionFallbackLinkPostgresIntegrationTest {
         }
         try {
             migrationDir = copyTrackedMigrationsExcludingV43();
-            String url = requiredEnvironment("HAMYAR_PG_TEST_URL");
-            String user = envOrDefault("HAMYAR_PG_TEST_USERNAME", "postgres");
-            String password = envOrDefault("HAMYAR_PG_TEST_PASSWORD", "");
+            String url = postgresUrl();
+            String user = postgresUsername();
+            String password = postgresPassword();
 
             try (Connection connection = DriverManager.getConnection(url, user, password);
                  Statement statement = connection.createStatement()) {
