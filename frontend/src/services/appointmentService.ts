@@ -18,6 +18,35 @@ export interface DoctorAddress {
   lng?: number | null;
 }
 
+/** A saved address of the signed-in doctor (API AddressResponse). */
+export interface SavedAddress {
+  id?: number;
+  label?: string | null;
+  phone?: string | null;
+  isPrimary: boolean;
+  cityId?: number | null;
+  province?: string | null;
+  city?: string | null;
+  district?: string | null;
+  addressLine?: string | null;
+  postalCode?: string | null;
+  lat?: number | string | null;
+  lng?: number | string | null;
+}
+
+/** Body of POST/PUT /doctors/me/addresses (API AddressRequest). */
+export interface SavedAddressRequest {
+  label?: string;
+  phone?: string;
+  cityId: number;
+  district?: string;
+  addressLine?: string;
+  postalCode?: string;
+  lat?: number;
+  lng?: number;
+  isPrimary?: boolean;
+}
+
 export interface DoctorReview {
   id: number;
   rating: number;
@@ -343,10 +372,22 @@ export const appointmentService = {
     return apiRequest<PageEnvelope<AvailabilitySlot>>(`/doctors/me/slots?${query.toString()}`);
   },
 
+  getDoctorAddresses: () => apiRequest<SavedAddress[]>('/doctors/me/addresses'),
+
+  createDoctorAddress: (payload: SavedAddressRequest) =>
+    apiRequest<SavedAddress>('/doctors/me/addresses', { method: 'POST', body: payload }),
+
+  updateDoctorAddress: (addressId: number, payload: SavedAddressRequest) =>
+    apiRequest<SavedAddress>(`/doctors/me/addresses/${addressId}`, { method: 'PUT', body: payload }),
+
+  deleteDoctorAddress: (addressId: number) =>
+    apiRequest<void>(`/doctors/me/addresses/${addressId}`, { method: 'DELETE' }),
+
   createDoctorSlot: (payload: {
     startAt: string;
     endAt: string;
     sessionType: 'VIRTUAL' | 'IN_PERSON' | 'BOTH';
+    addressId?: number;
     locationAddress?: string;
     meetingUrl?: string;
   }) => apiRequest<AvailabilitySlot>('/doctors/me/slots', { method: 'POST', body: payload }),

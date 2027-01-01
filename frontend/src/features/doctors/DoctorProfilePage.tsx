@@ -30,6 +30,7 @@ import ReviewForm from '../reviews/ReviewForm';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime, formatToman } from '../tickets/ticketLabels';
 import { currencyLabel } from '../appointments/appointmentLabels';
+import DoctorAddressDialog from '../doctor/DoctorAddressDialog';
 
 const REVIEWS_PAGE_SIZE = 5;
 const APPOINTMENTS_PAGE_SIZE = 100;
@@ -132,6 +133,7 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
   const [submittedAppointmentIds, setSubmittedAppointmentIds] = useState<Set<number>>(
     () => new Set()
   );
+  const [addressDialogOpen, setAddressDialogOpen] = useState(false);
 
   const loadDoctor = useCallback(async () => {
     const targetDoctorId = doctorId;
@@ -448,6 +450,24 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
         </CardContent>
       </Card>
 
+      {role === 'DOCTOR' && (
+        <Card>
+          <CardContent>
+            <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                آدرس‌های مطب
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                آدرس‌های ذخیره‌شده خود را اضافه، ویرایش یا حذف کنید.
+              </Typography>
+              <Button variant="outlined" onClick={() => setAddressDialogOpen(true)}>
+                مدیریت آدرس‌ها
+              </Button>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
       {role === 'PATIENT' && (
         <Card>
           <CardContent>
@@ -590,6 +610,11 @@ export default function DoctorProfilePage({ doctorId, role, onNavigate }: Doctor
           </Stack>
         </CardContent>
       </Card>
+
+      <DoctorAddressDialog
+        open={addressDialogOpen}
+        onClose={() => setAddressDialogOpen(false)}
+      />
     </Stack>
   );
 }

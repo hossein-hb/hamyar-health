@@ -4,7 +4,8 @@ import DoctorDashboardPage from './DoctorDashboardPage';
 import {
   appointmentService,
   type AppointmentSummary,
-  type AvailabilitySlot
+  type AvailabilitySlot,
+  type SavedAddress
 } from '../../services/appointmentService';
 import type { PageEnvelope } from '../../services/pagination';
 import { dateKeyToJalali, formatJalaliDate, todayDateKey } from '../../utils/jalali';
@@ -45,6 +46,29 @@ const inPersonSlot: AvailabilitySlot = {
   locationAddress: 'تهران، ولیعصر، پلاک ۱۰'
 };
 
+const savedAddresses: SavedAddress[] = [
+  {
+    id: 7,
+    label: 'مطب اصلی',
+    isPrimary: true,
+    cityId: 12,
+    province: 'تهران',
+    city: 'تهران',
+    district: 'ونک',
+    addressLine: 'خیابان ولیعصر، پلاک ۱۰'
+  },
+  {
+    id: 8,
+    label: 'مطب دوم',
+    isPrimary: false,
+    cityId: 12,
+    province: 'تهران',
+    city: 'تهران',
+    district: 'سعادت‌آباد',
+    addressLine: 'بلوار دریا، پلاک ۵'
+  }
+];
+
 async function pickToday(label: string) {
   // The required labels carry an asterisk, so match the label prefix.
   const [input] = await screen.findAllByLabelText(new RegExp(`^${label}`));
@@ -60,6 +84,7 @@ describe('DoctorDashboardPage', () => {
     vi.restoreAllMocks();
     vi.spyOn(appointmentService, 'getDoctorOwnAppointments').mockResolvedValue(appointmentsPage);
     vi.spyOn(appointmentService, 'getDoctorOwnSlots').mockResolvedValue(slotsPage());
+    vi.spyOn(appointmentService, 'getDoctorAddresses').mockResolvedValue(savedAddresses);
   });
 
   afterEach(() => {
@@ -83,7 +108,7 @@ describe('DoctorDashboardPage', () => {
     expect(screen.queryByRole('button', { name: 'جزئیات' })).toBeNull();
   });
 
-  it('sends locationAddress when the doctor saves an in-person slot', async () => {
+  it('sends addressId when the doctor saves an in-person slot with a saved address', async () => {
     const createSpy = vi
       .spyOn(appointmentService, 'createDoctorSlot')
       .mockResolvedValue(inPersonSlot);
@@ -102,19 +127,63 @@ describe('DoctorDashboardPage', () => {
     fireEvent.mouseDown(screen.getAllByRole('combobox')[4]);
     fireEvent.click(await screen.findByRole('option', { name: 'حضوری' }));
 
-    fireEvent.change(screen.getByLabelText(/^نشانی مطب/), {
-      target: { value: '  تهران، ولیعصر، پلاک ۱۰  ' }
-    });
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'آدرس مطب' }));
+    fireEvent.click(await screen.findByRole('option', { name: /مطب دوم/ }));
     fireEvent.click(screen.getByRole('button', { name: 'ثبت ساعت' }));
 
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           sessionType: 'IN_PERSON',
-          locationAddress: 'تهران، ولیعصر، پلاک ۱۰'
+          addressId: 8
         })
       );
     });
+    const payload = createSpy.mock.calls[0][0];
+    expect(payload).not.toHaveProperty('locationAddress');
+  });
+
+  it('shows the empty address message and opens address management when the doctor has no addresses', async () => {
+    vi.spyOn(appointmentService, 'getDoctorAddresses').mockResolvedValue([]);
+    render(<DoctorDashboardPage />);
+
+    expect(await screen.findByText('سارا محمدی')).toBeDefined();
+    fireEvent.click(screen.getAllByRole('button', { name: 'افزودن ساعت حضور' })[0]);
+
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[4]);
+    fireEvent.click(await screen.findByRole('option', { name: 'حضوری' }));
+
+    expect(await screen.findByText(/هنوز آدرسی ثبت نشده است/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'مدیریت آدرس‌ها' }));
+
+    expect(await screen.findByRole('button', { name: 'افزودن آدرس' })).toBeDefined();
+  });
+
+  it('sends neither addressId nor locationAddress for a virtual slot', async () => {
+    const createSpy = vi
+      .spyOn(appointmentService, 'createDoctorSlot')
+      .mockResolvedValue({ ...inPersonSlot, sessionType: 'VIRTUAL', locationAddress: null });
+    render(<DoctorDashboardPage />);
+
+    expect(await screen.findByText('سارا محمدی')).toBeDefined();
+    fireEvent.click(screen.getAllByRole('button', { name: 'افزودن ساعت حضور' })[0]);
+
+    await pickToday('زمان شروع');
+    await pickToday('زمان پایان');
+
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[2]);
+    fireEvent.click(await screen.findByRole('option', { name: '۱۰' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت ساعت' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionType: 'VIRTUAL' })
+      );
+    });
+    const payload = createSpy.mock.calls[0][0];
+    expect(payload).not.toHaveProperty('addressId');
+    expect(payload).not.toHaveProperty('locationAddress');
   });
 
   it('renders the saved slot and its address from the page content', async () => {

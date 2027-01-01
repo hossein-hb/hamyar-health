@@ -4,6 +4,12 @@ export interface LocationItem {
   id: number;
   name: string;
   slug?: string;
+  provinceId?: number;
+}
+
+/** One entry of GET /locations/cities/{id}/districts: it has a name only. */
+export interface DistrictItem {
+  name: string;
 }
 
 export const locationService = {
@@ -13,5 +19,5 @@ export const locationService = {
     apiRequest<LocationItem[]>(`/locations/provinces/${provinceId}/cities`),
 
   listDistricts: (cityId: number) =>
-    apiRequest<LocationItem[]>(`/locations/cities/${cityId}/districts`)
+    apiRequest<DistrictItem[]>(`/locations/cities/${cityId}/districts`)
 };

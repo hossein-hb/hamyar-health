@@ -17,7 +17,6 @@ import {
   MenuItem,
   Select,
   Stack,
-  TextField,
   Tooltip,
   Typography
 } from '@mui/material';
@@ -39,7 +38,8 @@ import {
 import {
   appointmentService,
   AppointmentSummary,
-  AvailabilitySlot
+  AvailabilitySlot,
+  SavedAddress
 } from '../../services/appointmentService';
 import JalaliDateTimePicker from '../../components/common/JalaliDateTimePicker';
 import SimplePagination from '../../components/common/SimplePagination';
@@ -53,6 +53,8 @@ import {
   appointmentStatusLabel
 } from '../appointments/appointmentLabels';
 import { formatPersianPlainNumber } from '../../utils/text';
+import { formatAddressText } from '../../utils/address';
+import DoctorAddressDialog from './DoctorAddressDialog';
 
 interface DoctorDashboardPageProps {
   initialSection?: 'overview' | 'availability';
@@ -89,10 +91,36 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
   const [sessionType, setSessionType] = useState<'VIRTUAL' | 'IN_PERSON' | 'BOTH'>('VIRTUAL');
-  const [locationAddress, setLocationAddress] = useState('');
+  const [addresses, setAddresses] = useState<SavedAddress[]>([]);
+  const [addressesLoading, setAddressesLoading] = useState(false);
+  const [selectedAddressId, setSelectedAddressId] = useState<number | ''>('');
+  const [addressDialogOpen, setAddressDialogOpen] = useState(false);
   const [dialogError, setDialogError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  const loadAddresses = useCallback(async () => {
+    setAddressesLoading(true);
+    try {
+      const data = await appointmentService.getDoctorAddresses();
+      const items = Array.isArray(data) ? data : [];
+      setAddresses(items);
+      setSelectedAddressId((previous) => {
+        if (previous !== '' && items.some((item) => item.id === previous)) return previous;
+        const primary = items.find((item) => item.isPrimary);
+        return primary?.id ?? items[0]?.id ?? '';
+      });
+    } catch {
+      setAddresses([]);
+      setSelectedAddressId('');
+    } finally {
+      setAddressesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAddresses();
+  }, [loadAddresses]);
 
   const loadDoctorData = useCallback(async () => {
     setLoading(true);
@@ -139,6 +167,7 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
   const openSlotDialog = () => {
     setDialogError('');
     setFieldErrors({});
+    void loadAddresses();
     setSlotDialogOpen(true);
   };
 
@@ -152,8 +181,8 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
     if (startAt && endAt && new Date(endAt) <= new Date(startAt)) {
       nextFieldErrors.endAt = 'زمان پایان باید بعد از زمان شروع باشد.';
     }
-    if ((sessionType === 'IN_PERSON' || sessionType === 'BOTH') && !locationAddress.trim()) {
-      nextFieldErrors.locationAddress = 'برای ویزیت حضوری، نشانی مطب الزامی است.';
+    if ((sessionType === 'IN_PERSON' || sessionType === 'BOTH') && selectedAddressId === '') {
+      nextFieldErrors.addressId = 'برای ویزیت حضوری، انتخاب آدرس مطب الزامی است.';
     }
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -166,19 +195,16 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
     setDialogError('');
     setFieldErrors({});
     try {
+      const physical = sessionType === 'IN_PERSON' || sessionType === 'BOTH';
       await appointmentService.createDoctorSlot({
         startAt: new Date(startAt).toISOString(),
         endAt: new Date(endAt).toISOString(),
         sessionType,
-        locationAddress:
-          sessionType === 'IN_PERSON' || sessionType === 'BOTH'
-            ? locationAddress.trim()
-            : undefined
+        ...(physical ? { addressId: Number(selectedAddressId) } : {})
       });
       setSlotDialogOpen(false);
       setStartAt('');
       setEndAt('');
-      setLocationAddress('');
       loadDoctorData();
     } catch (err: unknown) {
       setDialogError(extractErrorMessage(err, 'خطا در ثبت ساعت حضور.'));
@@ -620,18 +646,70 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
                 </Select>
               </FormControl>
               {(sessionType === 'IN_PERSON' || sessionType === 'BOTH') && (
-                <TextField
-                  label="نشانی مطب / مرکز درمانی"
-                  value={locationAddress}
-                  onChange={(e) => {
-                    setLocationAddress(e.target.value);
-                    if (fieldErrors.locationAddress) setFieldErrors((p) => ({ ...p, locationAddress: '' }));
-                  }}
-                  required
-                  disabled={saving}
-                  error={Boolean(fieldErrors.locationAddress)}
-                  helperText={fieldErrors.locationAddress}
-                />
+                <Stack spacing={1.5}>
+                  {addresses.length === 0 ? (
+                    <Alert severity="info">
+                      هنوز آدرسی ثبت نشده است. برای ویزیت حضوری، ابتدا آدرس مطب خود را اضافه
+                      کنید.
+                    </Alert>
+                  ) : (
+                    <FormControl fullWidth size="small" error={Boolean(fieldErrors.addressId)}>
+                      <InputLabel id="slot-address-label">آدرس مطب</InputLabel>
+                      <Select
+                        labelId="slot-address-label"
+                        id="slot-address"
+                        label="آدرس مطب"
+                        value={selectedAddressId === '' ? '' : String(selectedAddressId)}
+                        onChange={(e) => {
+                          setSelectedAddressId(Number(e.target.value));
+                          if (fieldErrors.addressId) setFieldErrors((p) => ({ ...p, addressId: '' }));
+                        }}
+                        disabled={saving || addressesLoading}
+                        renderValue={(value) => {
+                          const selected = addresses.find(
+                            (item) => String(item.id) === String(value)
+                          );
+                          if (!selected) return '';
+                          return formatAddressText(selected) || selected.label?.trim() || '';
+                        }}
+                      >
+                        {addresses.map((address, index) => (
+                          <MenuItem key={address.id ?? index} value={String(address.id)}>
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                            >
+                              <span>{address.label?.trim() || formatAddressText(address)}</span>
+                              {address.label?.trim() && formatAddressText(address) && (
+                                <Typography component="span" variant="caption" color="text.secondary">
+                                  {formatAddressText(address)}
+                                </Typography>
+                              )}
+                              {address.isPrimary && (
+                                <Chip size="small" color="primary" label="پیش‌فرض" />
+                              )}
+                            </Stack>
+                          </MenuItem>
+                        ))}
+                      </Select>
+                      {fieldErrors.addressId && (
+                        <Typography variant="caption" color="error">
+                          {fieldErrors.addressId}
+                        </Typography>
+                      )}
+                    </FormControl>
+                  )}
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={() => setAddressDialogOpen(true)}
+                    disabled={saving}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    مدیریت آدرس‌ها
+                  </Button>
+                </Stack>
               )}
             </Stack>
           </DialogContent>
@@ -645,6 +723,12 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
           </DialogActions>
         </Box>
       </Dialog>
+
+      <DoctorAddressDialog
+        open={addressDialogOpen}
+        onClose={() => setAddressDialogOpen(false)}
+        onAddressesChanged={() => void loadAddresses()}
+      />
     </Stack>
   );
 }

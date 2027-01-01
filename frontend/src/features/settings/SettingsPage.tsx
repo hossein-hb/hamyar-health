@@ -22,6 +22,7 @@ import { ErrorState, LoadingState } from '../../components/common/StateFeedback'
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import { PHONE_HELPER_TEXT, isValidIranPhone } from '../../utils/validation';
 import { normalizeDigits } from '../../utils/text';
+import DoctorAddressDialog from '../doctor/DoctorAddressDialog';
 
 interface SettingsPageProps {
   elderlyMode: boolean;
@@ -55,6 +56,7 @@ export default function SettingsPage({
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [success, setSuccess] = useState('');
+  const [addressDialogOpen, setAddressDialogOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -226,6 +228,20 @@ export default function SettingsPage({
                       />
                     </>
                   )}
+                  <Box>
+                    <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+                      آدرس‌های مطب
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                      آدرس‌های ذخیره‌شده خود را اضافه، ویرایش یا حذف کنید.
+                    </Typography>
+                    <Button
+                      variant="outlined"
+                      onClick={() => setAddressDialogOpen(true)}
+                    >
+                      مدیریت آدرس‌ها
+                    </Button>
+                  </Box>
                 </Stack>
               ) : (
                 <Box component="form" onSubmit={handleSaveProfile} noValidate>
@@ -310,6 +326,11 @@ export default function SettingsPage({
           </Card>
         </>
       )}
+
+      <DoctorAddressDialog
+        open={addressDialogOpen}
+        onClose={() => setAddressDialogOpen(false)}
+      />
     </Stack>
   );
 }
