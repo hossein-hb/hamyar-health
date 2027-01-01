@@ -159,6 +159,24 @@ describe('DoctorDashboardPage', () => {
     expect(await screen.findByRole('button', { name: 'افزودن آدرس' })).toBeDefined();
   });
 
+  it('shows a visible address error when submitting an in-person slot with no saved addresses', async () => {
+    vi.spyOn(appointmentService, 'getDoctorAddresses').mockResolvedValue([]);
+    render(<DoctorDashboardPage />);
+
+    expect(await screen.findByText('سارا محمدی')).toBeDefined();
+    fireEvent.click(screen.getAllByRole('button', { name: 'افزودن ساعت حضور' })[0]);
+
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[4]);
+    fireEvent.click(await screen.findByRole('option', { name: 'حضوری' }));
+
+    expect(await screen.findByText(/هنوز آدرسی ثبت نشده است/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'ثبت ساعت' }));
+
+    expect(
+      await screen.findByText('برای ویزیت حضوری، انتخاب آدرس مطب الزامی است.')
+    ).toBeDefined();
+  });
+
   it('sends neither addressId nor locationAddress for a virtual slot', async () => {
     const createSpy = vi
       .spyOn(appointmentService, 'createDoctorSlot')

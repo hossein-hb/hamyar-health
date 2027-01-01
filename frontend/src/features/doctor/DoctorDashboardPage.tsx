@@ -648,10 +648,17 @@ export default function DoctorDashboardPage({ initialSection = 'overview', onNav
               {(sessionType === 'IN_PERSON' || sessionType === 'BOTH') && (
                 <Stack spacing={1.5}>
                   {addresses.length === 0 ? (
-                    <Alert severity="info">
-                      هنوز آدرسی ثبت نشده است. برای ویزیت حضوری، ابتدا آدرس مطب خود را اضافه
-                      کنید.
-                    </Alert>
+                    <Stack spacing={1}>
+                      <Alert severity="info">
+                        هنوز آدرسی ثبت نشده است. برای ویزیت حضوری، ابتدا آدرس مطب خود را اضافه
+                        کنید.
+                      </Alert>
+                      {fieldErrors.addressId && (
+                        <Typography variant="caption" color="error">
+                          {fieldErrors.addressId}
+                        </Typography>
+                      )}
+                    </Stack>
                   ) : (
                     <FormControl fullWidth size="small" error={Boolean(fieldErrors.addressId)}>
                       <InputLabel id="slot-address-label">آدرس مطب</InputLabel>

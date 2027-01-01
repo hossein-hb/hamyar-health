@@ -160,6 +160,45 @@ describe('DoctorAddressDialog', () => {
     });
   });
 
+  it('keeps the city select enabled when editing a legacy address with no matching city and allows picking one', async () => {
+    const legacyAddress: SavedAddress = {
+      id: 9,
+      label: 'مطب قدیمی',
+      isPrimary: false,
+      province: 'استان نامعتبر',
+      city: 'شهر نامعتبر',
+      addressLine: 'نشانی قدیمی'
+    };
+    vi.spyOn(appointmentService, 'getDoctorAddresses').mockResolvedValue([
+      ...addresses,
+      legacyAddress
+    ]);
+    render(<DoctorAddressDialog open onClose={vi.fn()} />);
+
+    await screen.findByText('مطب قدیمی');
+    const editButtons = screen.getAllByRole('button', { name: 'ویرایش' });
+    fireEvent.click(editButtons[2]);
+
+    const citySelect = await screen.findByRole('combobox', { name: 'شهر' });
+    expect(citySelect.getAttribute('aria-disabled')).not.toBe('true');
+
+    // The enabled empty city select opens its menu and shows the placeholder option.
+    fireEvent.mouseDown(citySelect);
+    fireEvent.click(await screen.findByRole('option', { name: 'انتخاب شهر' }));
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'استان' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'تهران' }));
+    await waitFor(() => {
+      expect(locationService.listCities).toHaveBeenCalledWith(1);
+    });
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'شهر' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'تهران' }));
+    await waitFor(() => {
+      expect(locationService.listDistricts).toHaveBeenCalledWith(12);
+    });
+  });
+
   it('calls DELETE and keeps the list with a clear message on a 409 BIZ-004 conflict', async () => {
     const deleteSpy = vi
       .spyOn(appointmentService, 'deleteDoctorAddress')

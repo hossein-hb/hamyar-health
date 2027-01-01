@@ -444,7 +444,10 @@ export default function DoctorAddressDialog({
                   label="شهر"
                   value={form.cityId === '' ? '' : String(form.cityId)}
                   onChange={(e) => void handleCityChange(String(e.target.value))}
-                  disabled={saving || form.provinceId === ''}
+                  // In edit mode a legacy address may have no matching province yet; keep the
+                  // city select enabled so the doctor can see the placeholder and pick a city
+                  // after choosing a province. Create mode still waits for a province.
+                  disabled={saving || (mode === 'create' && form.provinceId === '')}
                 >
                   <MenuItem value="">انتخاب شهر</MenuItem>
                   {cities.map((city) => (

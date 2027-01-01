@@ -14,6 +14,10 @@ import jakarta.validation.constraints.Size;
  * Body of PUT /doctors/me/slots/{slotId} (API 3.4.12). Every component is optional and a
  * {@code null} value means "leave unchanged". Times and sessionType are immutable while an active
  * appointment references the slot; the service enforces that, this DTO only checks format.
+ *
+ * <p>{@code addressId} (a saved address of the doctor) is the preferred way to set the clinic
+ * address. {@code locationAddress} is the legacy, deprecated free-text alternative; it is still
+ * accepted when {@code addressId} is omitted.
  */
 @Schema(description = "Body of `PUT /doctors/me/slots/{slotId}`. Every field is optional and "
         + "`null` means \"leave unchanged\".")
@@ -37,7 +41,7 @@ public record UpdateSlotRequest(
         @Positive Long addressId,
         @Schema(description = "Deprecated legacy clinic address text; null leaves it unchanged.",
                 example = "تهران، خیابان ولیعصر، پلاک ۱۰", maxLength = 255,
-                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED, deprecated = true)
         @Size(max = 255) String locationAddress,
         @Schema(description = "New video room URL; an `https://` link.",
                 example = "https://meet.jit.si/hamyar-345", maxLength = 500,

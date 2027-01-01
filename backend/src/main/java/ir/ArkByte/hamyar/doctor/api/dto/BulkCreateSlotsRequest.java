@@ -12,7 +12,13 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
-/** Body of POST /doctors/me/slots/bulk, the recurring weekly availability generator (API 3.4.10). */
+/**
+ * Body of POST /doctors/me/slots/bulk, the recurring weekly availability generator (API 3.4.10).
+ *
+ * <p>IN_PERSON and BOTH use {@code addressId} (a saved address of the doctor) as the preferred
+ * way to supply the clinic address. {@code locationAddress} is the legacy, deprecated free-text
+ * alternative; it is still accepted when {@code addressId} is omitted.
+ */
 @Schema(description = "Body of `POST /doctors/me/slots/bulk`: one weekly window repeated over a "
         + "date range.")
 public record BulkCreateSlotsRequest(
@@ -37,7 +43,7 @@ public record BulkCreateSlotsRequest(
         @Schema(description = "Deprecated legacy clinic address text; required for `IN_PERSON` "
                 + "and `BOTH` only when `addressId` is omitted. Ignored when `addressId` is given.",
                 example = "تهران، خیابان ولیعصر، پلاک ۱۰", maxLength = 255,
-                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED, deprecated = true)
         @Size(max = 255) String locationAddress,
         @Schema(description = "Video room URL (`https://`); omit to generate one. Not allowed for "
                 + "`IN_PERSON`.", example = "https://meet.jit.si/hamyar-345", maxLength = 500,
