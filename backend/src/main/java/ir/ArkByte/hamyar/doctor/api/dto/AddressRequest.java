@@ -13,17 +13,25 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
- * Structured clinic address sent by a doctor (phase 3.5), embedded in the profile and registration
- * bodies as {@code address}.
+ * Structured doctor address sent by a doctor, embedded in the profile and registration bodies as
+ * {@code address} and used as the body of the own-address CRUD endpoints.
  *
  * <p>{@code cityId} is validated against the {@code cities} table by the service; the postal code
  * accepts Persian and Arabic-Indic digits and is normalised to ASCII before it is stored.</p>
  */
-@Schema(description = "Structured clinic address, embedded in the doctor profile and registration "
-        + "bodies as `address`.")
+@Schema(description = "Structured doctor address: embedded in the doctor profile and registration "
+        + "bodies as `address`, and the body of the own-address endpoints.")
 public record AddressRequest(
+        @Schema(description = "Optional short label of this address, for example `مطب اصلی`.",
+                example = "مطب اصلی", maxLength = 80,
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 80) String label,
+        @Schema(description = "Optional contact phone of this address.", example = "02188888888",
+                maxLength = 20, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Size(max = 20) String phone,
         @Schema(description = "Id of an existing city; `GET /locations/provinces/{id}/cities` lists "
-                + "them.", example = "12", requiredMode = Schema.RequiredMode.REQUIRED)
+                + "them. Required for new addresses.",
+                example = "12", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull @Positive Long cityId,
         @Schema(description = "District name inside the city, used by the district filter.",
                 example = "ونک", maxLength = 80, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
@@ -43,7 +51,11 @@ public record AddressRequest(
         @DecimalMin("-90.0") @DecimalMax("90.0") BigDecimal lat,
         @Schema(description = "Longitude, supplied together with `lat`.", example = "51.4000",
                 requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-        @DecimalMin("-180.0") @DecimalMax("180.0") BigDecimal lng) {
+        @DecimalMin("-180.0") @DecimalMax("180.0") BigDecimal lng,
+        @Schema(description = "Mark this address as the doctor's primary address; an existing "
+                + "primary address of the same doctor is unset in the same transaction.",
+                example = "true", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Boolean isPrimary) {
 
     /** Latitude and longitude must be supplied together or not at all. */
     @AssertTrue(message = "lat and lng must be provided together")

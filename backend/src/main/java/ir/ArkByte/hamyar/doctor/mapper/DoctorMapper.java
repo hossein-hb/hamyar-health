@@ -120,6 +120,11 @@ public class DoctorMapper {
             return null;
         }
         return new AddressResponse(
+                address.getId(),
+                address.getLabel(),
+                address.getPhone(),
+                address.isPrimary(),
+                address.getCity() == null ? null : address.getCity().getId(),
                 address.getCity() == null || address.getCity().getProvince() == null
                         ? null : address.getCity().getProvince().getName(),
                 address.getCity() == null ? null : address.getCity().getName(),

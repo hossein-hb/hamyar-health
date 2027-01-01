@@ -5,6 +5,8 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import ir.ArkByte.hamyar.location.domain.Address;
 import ir.ArkByte.hamyar.user.domain.User;
@@ -19,6 +21,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -71,6 +74,10 @@ public class Doctor {
     @JoinColumn(name = "address_id")
     private Address address;
 
+    /** All saved addresses of this doctor (stage 1: Doctor 1-N Address). */
+    @OneToMany(mappedBy = "doctor", fetch = FetchType.LAZY)
+    private List<Address> addresses = new ArrayList<>();
+
     @DecimalMin("-90.0")
     @DecimalMax("90.0")
     @Column(name = "latitude", precision = 9, scale = 6)
@@ -121,6 +128,14 @@ public class Doctor {
         this.user = user;
         this.specialty = specialty;
         this.licenseNumber = licenseNumber;
+    }
+
+    /** Keeps the owning side of the address link in sync with the legacy one-to-one column. */
+    public void setAddress(Address address) {
+        this.address = address;
+        if (address != null) {
+            address.setDoctor(this);
+        }
     }
 
     @Override

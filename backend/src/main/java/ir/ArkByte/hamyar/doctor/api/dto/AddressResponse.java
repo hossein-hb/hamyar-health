@@ -2,10 +2,13 @@ package ir.ArkByte.hamyar.doctor.api.dto;
 
 import java.math.BigDecimal;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Structured address of a doctor (phase 3.5), additive next to the legacy {@code clinicAddress}.
+ * Structured address of a doctor, additive next to the legacy {@code clinicAddress}. Extended in
+ * stage 1 with the own-list fields ({@code id}, {@code label}, {@code phone}, {@code isPrimary},
+ * {@code cityId}).
  *
  * @param province province name, or null when the address has no city
  * @param city     city name, or null when the legacy address could not be mapped
@@ -13,6 +16,21 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(description = "Structured address of a doctor, additive next to the legacy "
         + "`clinicAddress`.")
 public record AddressResponse(
+        @Schema(description = "Address id; used by the slot endpoints in a later stage.",
+                example = "7", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Long id,
+        @Schema(description = "Short label of the address.", example = "مطب اصلی",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String label,
+        @Schema(description = "Contact phone of the address.", example = "02188888888",
+                requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String phone,
+        @Schema(description = "Whether this is the primary address of the doctor.",
+                example = "true", requiredMode = Schema.RequiredMode.REQUIRED)
+        @JsonProperty("isPrimary") boolean isPrimary,
+        @Schema(description = "City id, or null when the legacy address could not be mapped.",
+                example = "12", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Long cityId,
         @Schema(description = "Province name, or null when the address has no city.",
                 example = "تهران", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String province,

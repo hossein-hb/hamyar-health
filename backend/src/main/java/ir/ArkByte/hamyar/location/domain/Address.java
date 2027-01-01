@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 
+import ir.ArkByte.hamyar.doctor.domain.Doctor;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -25,11 +26,13 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Structured address of a doctor's clinic; table {@code addresses} (phase 3.5).
+ * Structured address of a doctor; table {@code addresses} (phase 3.5, extended to a doctor-owned
+ * list in stage 1: Doctor 1-N Address).
  *
  * <p>{@code city} is nullable on purpose: the legacy {@code doctors.clinic_address} rows cannot
  * always be mapped to a known city, and inventing one would be worse than leaving it empty (the
- * migration keeps the free-text line instead).</p>
+ * migration keeps the free-text line instead). Only legacy backfilled rows may have a null city;
+ * newly created addresses require one.</p>
  */
 @Entity
 @Table(name = "addresses")
@@ -41,6 +44,23 @@ public class Address {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id", nullable = false)
     private Long id;
+
+    /** Owning doctor; every address belongs to exactly one doctor. */
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "doctor_id", nullable = false)
+    private Doctor doctor;
+
+    @Size(max = 80)
+    @Column(name = "label", length = 80)
+    private String label;
+
+    @Size(max = 20)
+    @Column(name = "phone", length = 20)
+    private String phone;
+
+    /** At most one primary address per doctor (partial unique index). */
+    @Column(name = "is_primary", nullable = false)
+    private boolean primary;
 
     @ManyToOne(fetch = FetchType.LAZY) // DB: ON DELETE SET NULL
     @JoinColumn(name = "city_id")
@@ -161,23 +181,8 @@ public class Address {
         return "Address{id=" + id + ", district=" + district + "}";
     }
 
-
-
-
-
     public void setDistrict(String district) {
         this.district = district;
         this.districtKey = keyOf(district);
     }
-
-
-
-
-
-
-
-
-
-
-
 }
