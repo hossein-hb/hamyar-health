@@ -65,6 +65,13 @@ public class RefundQueryService {
     }
 
     public static String statusMessage(RefundTransaction refund) {
+        if ("MANUAL".equals(refund.getExecutionMode())) {
+            return switch (refund.getStatus()) {
+                case SUCCEEDED -> "بازپرداخت دستی توسط پشتیبانی تأیید و ثبت شد.";
+                case EXHAUSTED -> "پردازش دستی بازپرداخت نیاز به بررسی دارد.";
+                default -> "بازپرداخت دستی در انتظار تأیید نهایی پشتیبانی است.";
+            };
+        }
         if (refund.getStatus() == RefundStatus.SUCCEEDED
                 && "WALLET".equals(refund.getExecutionMode())) {
             return "مبلغ قابل‌استرداد به کیف پول داخلی شما بازگردانده شد.";

@@ -22,6 +22,12 @@ public interface RefundTransactionRepository extends JpaRepository<RefundTransac
     @Query("select r from RefundTransaction r where r.id = :id")
     Optional<RefundTransaction> findByIdForUpdate(@Param("id") Long id);
 
+    Optional<RefundTransaction> findByRefundRequestId(Long refundRequestId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from RefundTransaction r where r.refundRequest.id = :requestId")
+    Optional<RefundTransaction> findByRefundRequestIdForUpdate(@Param("requestId") Long requestId);
+
     Page<RefundTransaction> findByPaymentUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
 
     Page<RefundTransaction> findByPaymentUserIdOrderByCreatedAtDescIdDesc(Long userId, Pageable pageable);

@@ -18,6 +18,14 @@ public interface PaymentGateway {
      */
     RefundResult refund(Payment payment, BigDecimal amount, String idempotencyKey);
 
+    /**
+     * Whether this provider can execute an automatic refund. False means the workflow must use
+     * MANUAL_PROCESSING instead of pretending that an automatic refund succeeded.
+     */
+    default boolean supportsAutomatedRefunds() {
+        return false;
+    }
+
     default String gatewayName() {
         return "UNCONFIGURED";
     }

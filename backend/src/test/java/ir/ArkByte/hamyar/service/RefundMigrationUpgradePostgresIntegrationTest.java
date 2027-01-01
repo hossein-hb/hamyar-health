@@ -21,6 +21,7 @@ import ir.ArkByte.hamyar.payment.domain.RefundStatus;
 
 import ir.ArkByte.hamyar.payment.repository.RefundTransactionRepository;
 import ir.ArkByte.hamyar.payment.service.RefundClaimService;
+import ir.ArkByte.hamyar.payment.service.RefundRequestStateService;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -45,7 +46,7 @@ import javax.sql.DataSource;
         "spring.jpa.hibernate.ddl-auto=validate"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(RefundClaimService.class)
+@Import({RefundClaimService.class, RefundRequestStateService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RefundMigrationUpgradePostgresIntegrationTest extends AbstractPostgresIntegrationTest {

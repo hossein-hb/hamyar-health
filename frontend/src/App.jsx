@@ -25,6 +25,7 @@ import DoctorPendingVerificationPage from './features/doctor/DoctorPendingVerifi
 import AdminDashboardPage from './features/admin/AdminDashboardPage';
 import AdminPaymentsPage from './features/admin/AdminPaymentsPage';
 import AdminTransactionsPage from './features/admin/AdminTransactionsPage';
+import AdminRefundRequestsPage from './features/admin/AdminRefundRequestsPage';
 import AdminFinancePage from './features/admin/AdminFinancePage';
 import AdminCancellationPolicyPage from './features/admin/AdminCancellationPolicyPage';
 import AdminScenariosPage from './features/admin/AdminScenariosPage';
@@ -67,6 +68,7 @@ const protectedScreens = new Set([
   'admin-commission',
   'admin-payments',
   'admin-transactions',
+  'admin-refund-requests',
   'admin-finance',
   'admin-cancellation-policy',
   'admin-scenarios',
@@ -107,6 +109,7 @@ const paths = {
   'admin-commission': '/admin/commission',
   'admin-payments': '/admin/payments',
   'admin-transactions': '/admin/transactions',
+  'admin-refund-requests': '/admin/refund-requests',
   'admin-finance': '/admin/finance',
   'admin-cancellation-policy': '/admin/cancellation-policy',
   'admin-scenarios': '/admin/scenarios',
@@ -167,6 +170,7 @@ const adminAllowedScreens = new Set([
   'admin-commission',
   'admin-payments',
   'admin-transactions',
+  'admin-refund-requests',
   'admin-finance',
   'admin-cancellation-policy',
   'admin-scenarios',
@@ -732,6 +736,8 @@ export default function App() {
         return currentUser?.role === 'ADMIN' ? (
           <AdminTransactionsPage initialParams={routeParams} onNavigate={navigate} />
         ) : null;
+      case 'admin-refund-requests':
+        return currentUser?.role === 'ADMIN' ? <AdminRefundRequestsPage /> : null;
       case 'admin-finance':
         return currentUser?.role === 'ADMIN' ? <AdminFinancePage /> : null;
       case 'admin-cancellation-policy':

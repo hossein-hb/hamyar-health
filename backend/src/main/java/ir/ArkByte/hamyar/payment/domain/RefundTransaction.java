@@ -14,6 +14,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -34,10 +35,13 @@ public class RefundTransaction {
     @JoinColumn(name = "payment_id", nullable = false, updatable = false)
     private Payment payment;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "cancellation_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cancellation_id", updatable = false)
     private AppointmentCancellation cancellation;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "refund_request_id", unique = true, updatable = false)
+    private RefundRequest refundRequest;
 
     @NotNull
     @Column(nullable = false, precision = 19, scale = 2, updatable = false)
@@ -114,6 +118,16 @@ public class RefundTransaction {
         this.executionMode = executionMode;
     }
 
+    public RefundTransaction(Payment payment, RefundRequest refundRequest, BigDecimal amount,
+                             String idempotencyKey, Instant nextAttemptAt, String executionMode) {
+        this.payment = payment;
+        this.refundRequest = refundRequest;
+        this.amount = amount;
+        this.idempotencyKey = idempotencyKey;
+        this.nextAttemptAt = nextAttemptAt;
+        this.executionMode = executionMode;
+    }
+
     public void markProcessing(Instant now, UUID token) {
         status = RefundStatus.PROCESSING;
         attemptCount++;
@@ -167,6 +181,7 @@ public class RefundTransaction {
     public Long getId() { return id; }
     public Payment getPayment() { return payment; }
     public AppointmentCancellation getCancellation() { return cancellation; }
+    public RefundRequest getRefundRequest() { return refundRequest; }
     public BigDecimal getAmount() { return amount; }
     public String getCurrency() { return currency; }
     public String getIdempotencyKey() { return idempotencyKey; }

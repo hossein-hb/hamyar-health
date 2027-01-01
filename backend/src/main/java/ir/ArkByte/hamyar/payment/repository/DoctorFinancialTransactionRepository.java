@@ -34,4 +34,10 @@ public interface DoctorFinancialTransactionRepository extends JpaRepository<Doct
     BigDecimal sumLegacyPaymentDebtRecovery(
             @org.springframework.data.repository.query.Param("paymentId") Long paymentId,
             @org.springframework.data.repository.query.Param("type") DoctorFinancialTransaction.Type type);
+
+    @org.springframework.data.jpa.repository.Query("select coalesce(sum(t.amount), 0) from DoctorFinancialTransaction t "
+            + "where t.payment.id = :paymentId and t.transactionType = :type")
+    BigDecimal sumAmountByPaymentIdAndType(
+            @org.springframework.data.repository.query.Param("paymentId") Long paymentId,
+            @org.springframework.data.repository.query.Param("type") DoctorFinancialTransaction.Type type);
 }

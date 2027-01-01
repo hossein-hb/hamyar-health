@@ -105,6 +105,14 @@ public class PatientTransactionHistoryService {
         Long appointmentId = cancellation != null && cancellation.getAppointment() != null
                 ? cancellation.getAppointment().getId()
                 : payment.getAppointment() == null ? null : payment.getAppointment().getId();
+        String description = refund.getRefundRequest() != null
+                ? "استرداد درخواست #" + refund.getRefundRequest().getId()
+                : "بازپرداخت لغو نوبت" + (appointmentId == null ? "" : " #" + appointmentId);
+        String destination = switch (refund.getExecutionMode()) {
+            case "WALLET" -> "WALLET";
+            case "MANUAL" -> "MANUAL";
+            default -> "GATEWAY";
+        };
         return new PatientFinancialTransactionResponse(
                 "APPOINTMENT_REFUND",
                 refund.getId(),
@@ -117,13 +125,13 @@ public class PatientTransactionHistoryService {
                 refund.getStatus().name(),
                 RefundQueryService.statusMessage(refund),
                 RefundQueryService.publicFailureCode(refund.getStatus()),
-                "WALLET".equals(refund.getExecutionMode()) ? "WALLET" : "GATEWAY",
+                destination,
                 payment.getDoctorAllocationAmount(),
                 payment.getHamyarCommissionAmount(),
                 payment.getCommissionRate(),
                 cancellation == null ? null : cancellation.getPatientPenaltyAmount(),
                 refund.getCreatedAt(),
                 refund.getCompletedAt(),
-                "بازپرداخت لغو نوبت" + (appointmentId == null ? "" : " #" + appointmentId));
+                description);
     }
 }

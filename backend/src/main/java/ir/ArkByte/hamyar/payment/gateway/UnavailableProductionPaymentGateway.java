@@ -30,6 +30,11 @@ public class UnavailableProductionPaymentGateway implements PaymentGateway {
         throw unavailable();
     }
 
+    @Override
+    public boolean supportsAutomatedRefunds() {
+        return false;
+    }
+
     private static IntegrationUnavailableException unavailable() {
         return new IntegrationUnavailableException(
                 "A real payment gateway is not configured for the production profile");

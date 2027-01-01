@@ -11,6 +11,7 @@ import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.domain.PaymentAllocation;
 import ir.ArkByte.hamyar.payment.domain.PaymentAllocationType;
 import ir.ArkByte.hamyar.payment.domain.PlatformFinancialAccount;
+import ir.ArkByte.hamyar.payment.domain.RefundRequest;
 import ir.ArkByte.hamyar.payment.domain.PlatformFinancialTransaction;
 import ir.ArkByte.hamyar.payment.repository.DoctorFinancialAccountRepository;
 import ir.ArkByte.hamyar.payment.repository.DoctorFinancialTransactionRepository;
@@ -96,6 +97,133 @@ public class CancellationFinancialLedgerService {
     @Transactional
     public void finalizeRefund(Payment payment, AppointmentCancellation cancellation, Long refundId) {
         finalizeCancellation(payment, cancellation, "REFUND", refundId);
+    }
+
+    /**
+     * Reverses the original appointment split proportionally as each refund request completes.
+     * Cumulative targets are based on the payment's total completed refunds, so partial requests
+     * and rounding remain consistent without touching the original payment row values.
+     */
+    @Transactional
+    public void finalizeRefundRequest(Payment payment, RefundRequest request) {
+        if (!allocations.existsByPaymentId(payment.getId())) {
+            return;
+        }
+        Long referenceId = request.getId();
+        boolean alreadyReversed = doctorTransactions.findByReferenceTypeAndReferenceIdAndTransactionType(
+                "REFUND_REQUEST", referenceId, DoctorFinancialTransaction.Type.EARNING_REVERSAL)
+                .isPresent()
+                || platformTransactions.findByReferenceTypeAndReferenceIdAndTransactionType(
+                        "REFUND_REQUEST", referenceId,
+                        PlatformFinancialTransaction.Type.COMMISSION_REVERSAL).isPresent();
+        if (alreadyReversed) {
+            return;
+        }
+
+        BigDecimal captured = payment.getCapturedAmount();
+        BigDecimal totalRefunded = payment.getAmountRefunded();
+        if (captured == null || captured.signum() <= 0
+                || totalRefunded == null || totalRefunded.signum() <= 0) {
+            return;
+        }
+
+        List<PaymentAllocation> paymentAllocations = allocations.findByPaymentId(payment.getId());
+        PaymentAllocation doctorAllocation = paymentAllocations.stream()
+                .filter(a -> a.getAllocationType() == PaymentAllocationType.DOCTOR_EARNING)
+                .findFirst().orElse(null);
+        BigDecimal doctorOriginal = doctorAllocation == null ? ZERO : doctorAllocation.getAmount();
+        BigDecimal platformOriginal = paymentAllocations.stream()
+                .filter(a -> a.getAllocationType() == PaymentAllocationType.HAMYAR_COMMISSION)
+                .map(PaymentAllocation::getAmount).findFirst().orElse(ZERO);
+
+        BigDecimal alreadyDoctor = zero(doctorTransactions.sumAmountByPaymentIdAndType(
+                payment.getId(), DoctorFinancialTransaction.Type.EARNING_REVERSAL));
+        BigDecimal targetDoctor = proportional(doctorOriginal, totalRefunded, captured)
+                .min(doctorOriginal);
+        BigDecimal deltaDoctor = targetDoctor.subtract(alreadyDoctor).max(ZERO)
+                .min(doctorOriginal.subtract(alreadyDoctor).max(ZERO));
+
+        BigDecimal alreadyPlatform = zero(platformTransactions.sumAmountByPaymentIdAndType(
+                payment.getId(), PlatformFinancialTransaction.Type.COMMISSION_REVERSAL));
+        BigDecimal targetPlatform = proportional(platformOriginal, totalRefunded, captured)
+                .min(platformOriginal);
+        BigDecimal deltaPlatform = targetPlatform.subtract(alreadyPlatform).max(ZERO)
+                .min(platformOriginal.subtract(alreadyPlatform).max(ZERO));
+
+        BigDecimal recoveredOriginal = debtRecoveredFrom(doctorAllocation, payment);
+        BigDecimal alreadyDebtReversal = zero(platformTransactions.sumAmountByPaymentIdAndType(
+                payment.getId(), PlatformFinancialTransaction.Type.REFUND_REVERSAL));
+        BigDecimal targetDebtReversal = proportional(recoveredOriginal, totalRefunded, captured)
+                .min(recoveredOriginal);
+        BigDecimal deltaDebtReversal = targetDebtReversal.subtract(alreadyDebtReversal).max(ZERO)
+                .min(recoveredOriginal.subtract(alreadyDebtReversal).max(ZERO))
+                .min(deltaDoctor);
+
+        if (deltaDoctor.signum() <= 0 && deltaPlatform.signum() <= 0
+                && deltaDebtReversal.signum() <= 0) {
+            return;
+        }
+
+        DoctorFinancialAccount doctorAccount = deltaDoctor.signum() > 0
+                ? doctorAccountForUpdate(payment.getDoctor().getId()) : null;
+        PlatformFinancialAccount platformAccount = deltaPlatform.signum() > 0
+                || deltaDebtReversal.signum() > 0 ? platformAccountForUpdate() : null;
+
+        if (deltaPlatform.signum() > 0) {
+            if (platformAccount.getBalance().compareTo(deltaPlatform) < 0) {
+                throw new IllegalStateException("Platform balance is insufficient to post the refund reversal");
+            }
+            BigDecimal platformAfter = platformAccount.getBalance().subtract(deltaPlatform);
+            platformAccount.applyBalance(platformAfter);
+            platformAccounts.save(platformAccount);
+            platformTransactions.save(new PlatformFinancialTransaction(platformAccount, payment,
+                    request.getAppointment(),
+                    PlatformFinancialTransaction.Type.COMMISSION_REVERSAL,
+                    deltaPlatform, platformAfter, "REFUND_REQUEST", referenceId));
+        }
+        if (deltaDebtReversal.signum() > 0) {
+            if (platformAccount.getBalance().compareTo(deltaDebtReversal) < 0) {
+                throw new IllegalStateException(
+                        "Platform balance is insufficient to reverse recovered doctor debt");
+            }
+            BigDecimal platformAfter = platformAccount.getBalance().subtract(deltaDebtReversal);
+            platformAccount.applyBalance(platformAfter);
+            platformAccounts.save(platformAccount);
+            platformTransactions.save(new PlatformFinancialTransaction(platformAccount, payment,
+                    request.getAppointment(), PlatformFinancialTransaction.Type.REFUND_REVERSAL,
+                    deltaDebtReversal, platformAfter, "DEBT_COLLECTION_REVERSAL", referenceId));
+        }
+
+        if (deltaDoctor.signum() > 0) {
+            DoctorFinancialAccount account = doctorAccount;
+            BigDecimal availablePart = deltaDoctor.subtract(deltaDebtReversal).max(ZERO);
+            BigDecimal debited = account.getAvailableBalance().min(availablePart);
+            BigDecimal shortfall = availablePart.subtract(debited);
+            BigDecimal debtIncrease = deltaDebtReversal.add(shortfall);
+            BigDecimal availableAfter = account.getAvailableBalance().subtract(debited);
+            BigDecimal debtAfter = account.getOutstandingDebt().add(debtIncrease);
+            account.applyBalances(availableAfter, debtAfter);
+            doctorAccounts.save(account);
+            doctorTransactions.save(new DoctorFinancialTransaction(account, payment,
+                    request.getAppointment(), DoctorFinancialTransaction.Type.EARNING_REVERSAL,
+                    deltaDoctor, availableAfter, debtAfter, "REFUND_REQUEST", referenceId));
+            if (debtIncrease.signum() > 0) {
+                doctorTransactions.save(new DoctorFinancialTransaction(account, payment,
+                        request.getAppointment(), DoctorFinancialTransaction.Type.DEBT_CREATED,
+                        debtIncrease, availableAfter, debtAfter, "REFUND_REQUEST", referenceId));
+            }
+        }
+    }
+
+    private static BigDecimal zero(BigDecimal value) {
+        return value == null ? ZERO : value;
+    }
+
+    private static BigDecimal proportional(BigDecimal original, BigDecimal part, BigDecimal total) {
+        if (original == null || original.signum() <= 0) {
+            return ZERO;
+        }
+        return original.multiply(part).divide(total, 2, java.math.RoundingMode.HALF_UP);
     }
 
     @Transactional

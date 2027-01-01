@@ -15,8 +15,10 @@ import java.util.Optional;
 import ir.ArkByte.hamyar.payment.domain.AppointmentCancellation;
 import ir.ArkByte.hamyar.payment.domain.Payment;
 import ir.ArkByte.hamyar.payment.domain.RefundTransaction;
+import ir.ArkByte.hamyar.payment.repository.RefundRequestRepository;
 import ir.ArkByte.hamyar.payment.repository.RefundTransactionRepository;
 import ir.ArkByte.hamyar.payment.service.RefundClaimService;
+import ir.ArkByte.hamyar.payment.service.RefundRequestStateService;
 import ir.ArkByte.hamyar.payment.service.RefundRetryPolicy;
 import ir.ArkByte.hamyar.support.TestFixtures;
 import ir.ArkByte.hamyar.user.domain.RoleName;
@@ -42,7 +44,8 @@ class RefundClaimServiceTest {
                 });
         when(repository.findByIdForUpdate(3L)).thenReturn(Optional.of(refund));
 
-        RefundClaimService service = new RefundClaimService(repository);
+        RefundClaimService service = new RefundClaimService(repository,
+                mock(RefundRequestRepository.class), mock(RefundRequestStateService.class));
         var first = service.claim(3L, now);
         var second = service.claim(3L, now);
 

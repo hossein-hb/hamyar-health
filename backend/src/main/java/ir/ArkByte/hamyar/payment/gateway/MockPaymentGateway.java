@@ -56,6 +56,11 @@ public class MockPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean supportsAutomatedRefunds() {
+        return true;
+    }
+
+    @Override
     public PaymentInitResult initiate(Payment payment) {
         byte[] random = new byte[32];
         RANDOM.nextBytes(random);

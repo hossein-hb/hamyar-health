@@ -50,7 +50,8 @@ import {
   AccountBalance as FinanceIcon,
   Policy as PolicyIcon,
   Science as ScenariosIcon,
-  ManageAccounts as UsersIcon
+  ManageAccounts as UsersIcon,
+  Undo as RefundRequestsIcon
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 import { notificationService } from '../../services/notificationService';
@@ -200,6 +201,7 @@ export function AppShell({
     { id: 'admin-commission', label: 'سیاست کارمزد', icon: <CommissionIcon /> },
     { id: 'admin-payments', label: 'پرداخت‌های سامانه', icon: <PaymentsIcon />, section: 'مالی و پشتیبانی' },
     { id: 'admin-transactions', label: 'تراکنش‌های مالی', icon: <TransactionsIcon /> },
+    { id: 'admin-refund-requests', label: 'درخواست‌های استرداد', icon: <RefundRequestsIcon /> },
     { id: 'admin-finance', label: 'مالی پلتفرم', icon: <FinanceIcon /> },
     { id: 'admin-cancellation-policy', label: 'سیاست لغو و انصراف', icon: <PolicyIcon /> },
     { id: 'admin-tickets', label: 'تیکت‌های پشتیبانی', icon: <TicketIcon /> },

@@ -35,4 +35,9 @@ public interface PlatformFinancialTransactionRepository extends JpaRepository<Pl
 
     java.util.Optional<PlatformFinancialTransaction> findByReferenceTypeAndReferenceIdAndTransactionType(
             String referenceType, Long referenceId, PlatformFinancialTransaction.Type transactionType);
+
+    @Query("select coalesce(sum(t.amount), 0) from PlatformFinancialTransaction t "
+            + "where t.payment.id = :paymentId and t.transactionType = :type")
+    BigDecimal sumAmountByPaymentIdAndType(@Param("paymentId") Long paymentId,
+                                           @Param("type") PlatformFinancialTransaction.Type type);
 }

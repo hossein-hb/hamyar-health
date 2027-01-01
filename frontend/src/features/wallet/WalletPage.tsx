@@ -34,6 +34,7 @@ import {
   walletTransactionTypeLabel
 } from '../tickets/ticketLabels';
 import { currencyLabel, paymentStatusLabel } from '../appointments/appointmentLabels';
+import PatientRefundRequestsSection from './PatientRefundRequestsSection';
 
 interface WalletPageProps {
   returnAppointmentId?: number;
@@ -366,6 +367,8 @@ export default function WalletPage({ returnAppointmentId, onNavigate }: WalletPa
               />
             </CardContent>
           </Card>
+
+          <PatientRefundRequestsSection />
 
           <Card>
             <CardContent>
