@@ -37,6 +37,7 @@ import {
   Specialty
 } from '../../services/appointmentService';
 import { EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import SimplePagination from '../../components/common/SimplePagination';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime, formatToman } from '../tickets/ticketLabels';
 import {
@@ -115,6 +116,8 @@ export default function DoctorBookingPage({
 }: DoctorBookingPageProps = {}) {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>(
     initialSpecialtyId ? String(initialSpecialtyId) : ''
   );
@@ -147,17 +150,20 @@ export default function DoctorBookingPage({
         appointmentService.getSpecialties(),
         appointmentService.searchDoctors({
           specialtyId: selectedSpecialty ? Number(selectedSpecialty) : undefined,
-          q: searchQuery.trim() || undefined
+          q: searchQuery.trim() || undefined,
+          page,
+          size: 20
         })
       ]);
       setSpecialties(Array.isArray(specs) ? specs : []);
       setDoctors(docs?.content || []);
+      setTotalPages(docs?.totalPages || 0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در دریافت لیست پزشکان.'));
     } finally {
       setLoading(false);
     }
-  }, [selectedSpecialty, searchQuery]);
+  }, [selectedSpecialty, searchQuery, page]);
 
   useEffect(() => {
     loadDoctors();
@@ -355,14 +361,20 @@ export default function DoctorBookingPage({
             <TextField
               label="جستجوی نام پزشک یا تخصص"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(0);
+              }}
             />
             <FormControl sx={{ minWidth: 220 }} size="small">
               <InputLabel>تخصص</InputLabel>
               <Select
                 value={selectedSpecialty}
                 label="تخصص"
-                onChange={(e) => setSelectedSpecialty(e.target.value)}
+                onChange={(e) => {
+                  setSelectedSpecialty(e.target.value);
+                  setPage(0);
+                }}
               >
                 <MenuItem value="">همه تخصص‌ها</MenuItem>
                 {specialties.map((s) => (
@@ -482,6 +494,16 @@ export default function DoctorBookingPage({
             </Grid>
           ))}
         </Grid>
+      )}
+
+      {!loading && doctors.length > 0 && (
+        <SimplePagination
+          page={page}
+          totalPages={totalPages}
+          onChange={setPage}
+          disabled={loading}
+          ariaLabel="صفحه‌بندی پزشکان"
+        />
       )}
 
       <Dialog open={Boolean(activeDoctor)} onClose={() => !booking && setActiveDoctor(null)} maxWidth="sm" fullWidth>

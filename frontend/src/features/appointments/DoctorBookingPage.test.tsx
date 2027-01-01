@@ -87,6 +87,8 @@ const defaultBooked = (overrides: Record<string, unknown> = {}) => ({
 function mockBackend(
   options: {
     doctors?: unknown[];
+    totalPages?: number;
+    specialties?: unknown[];
     windowSlots?: unknown[];
     daySlots?: unknown[];
     preview?: Record<string, unknown>;
@@ -96,9 +98,15 @@ function mockBackend(
   } = {}
 ) {
   mockedApiRequest.mockImplementation(async (url: string) => {
-    if (url === '/specialties') return [] as never;
-    if (url === '/doctors') {
-      return { content: options.doctors ?? [doctorWithSlot, doctorWithoutSlot] } as never;
+    if (url === '/specialties') return (options.specialties ?? []) as never;
+    if (url === '/doctors' || url.startsWith('/doctors?')) {
+      return {
+        content: options.doctors ?? [doctorWithSlot, doctorWithoutSlot],
+        page: 0,
+        size: 20,
+        totalElements: (options.doctors ?? [doctorWithSlot, doctorWithoutSlot]).length,
+        totalPages: options.totalPages ?? 1
+      } as never;
     }
     if (url.includes('/slots')) {
       const query = new URLSearchParams(url.split('?')[1] ?? '');
@@ -505,6 +513,64 @@ describe('DoctorBookingPage', () => {
     expect(await screen.findByText('این بازه قبلاً رزرو شده است')).toBeDefined();
     expect(onNavigate).not.toHaveBeenCalled();
     expect(screen.queryByText(/نوبت ثبت شد و در انتظار پرداخت است/)).toBeNull();
+  });
+
+  it('renders the pager and requests the next page of doctors', async () => {
+    mockBackend({ daySlots: [freeSlot], totalPages: 3 });
+    render(<DoctorBookingPage />);
+
+    expect(await screen.findByRole('navigation', { name: 'صفحه‌بندی پزشکان' })).toBeTruthy();
+    expect(mockedApiRequest).toHaveBeenCalledWith('/doctors?page=0&size=20');
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/doctors?page=1&size=20');
+    });
+    expect(screen.getByText(/صفحه ۲ از ۳/)).toBeTruthy();
+  });
+
+  it('resets to the first page when the search text changes', async () => {
+    mockBackend({ daySlots: [freeSlot], totalPages: 3 });
+    render(<DoctorBookingPage />);
+
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی پزشکان' });
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/doctors?page=1&size=20');
+    });
+
+    fireEvent.change(screen.getByLabelText('جستجوی نام پزشک یا تخصص'), {
+      target: { value: 'مریم' }
+    });
+
+    await waitFor(() => {
+      const urls = mockedApiRequest.mock.calls.map(([url]) => String(url));
+      expect(urls).toContain('/doctors?q=%D9%85%D8%B1%DB%8C%D9%85&page=0&size=20');
+    });
+  });
+
+  it('resets to the first page when the specialty filter changes', async () => {
+    mockBackend({
+      daySlots: [freeSlot],
+      totalPages: 3,
+      specialties: [{ id: 3, name: 'قلب' }]
+    });
+    render(<DoctorBookingPage />);
+
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی پزشکان' });
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/doctors?page=1&size=20');
+    });
+
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'قلب' }));
+
+    await waitFor(() => {
+      const urls = mockedApiRequest.mock.calls.map(([url]) => String(url));
+      expect(urls).toContain('/doctors?specialtyId=3&page=0&size=20');
+    });
   });
 
   it('reloads the day after picking another date', async () => {

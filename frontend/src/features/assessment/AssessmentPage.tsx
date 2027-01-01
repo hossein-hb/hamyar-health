@@ -14,6 +14,7 @@ import {
 import { MedicalServices as AssessmentIcon } from '@mui/icons-material';
 import { assessmentService, AssessmentResponse } from '../../services/assessmentService';
 import { ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import SimplePagination from '../../components/common/SimplePagination';
 import { extractErrorMessage } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
 import { formatPersianPlainNumber } from '../../utils/text';
@@ -37,6 +38,8 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [error, setError] = useState('');
   const [history, setHistory] = useState<AssessmentResponse[]>([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [selected, setSelected] = useState<AssessmentResponse | null>(null);
   const [result, setResult] = useState<AssessmentResponse | null>(null);
   const [feedbackRating, setFeedbackRating] = useState(0);
@@ -45,14 +48,16 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
   const [feedbackError, setFeedbackError] = useState('');
 
   useEffect(() => {
-    void loadHistory();
+    void loadHistory(0);
   }, []);
 
-  const loadHistory = async () => {
+  const loadHistory = async (targetPage: number = page) => {
     setHistoryLoading(true);
     try {
-      const page = await assessmentService.getHistory(0, 20);
-      setHistory(page?.content || []);
+      const result = await assessmentService.getHistory(targetPage, 20);
+      setHistory(result?.content || []);
+      setTotalPages(result?.totalPages || 0);
+      setPage(targetPage);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در بارگذاری تاریخچه.'));
     } finally {
@@ -101,7 +106,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       );
       setFeedbackRating(0);
       setFeedbackSuccess('بازخورد شما با موفقیت ثبت شد. از اینکه به بهبود همیار کمک کردید سپاسگزاریم.');
-      await loadHistory();
+      await loadHistory(0);
     } catch (err: unknown) {
       setFeedbackSuccess('');
       setFeedbackError(
@@ -121,7 +126,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
         setFeedbackSuccess('');
         setFeedbackError('');
       }
-      await loadHistory();
+      await loadHistory(0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در حذف ارزیابی.'));
     }
@@ -134,7 +139,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       const res = await assessmentService.createFromAudio(file);
       setSymptomsText(res.assessment.text);
       setResult(res.assessment);
-      await loadHistory();
+      await loadHistory(0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در ارزیابی صوتی. سرویس تبدیل گفتار به نوشتار ممکن است در دسترس نباشد.'));
     } finally {
@@ -160,7 +165,7 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
     try {
       const res = await assessmentService.createAssessment({ text: symptomsText.trim() });
       setResult(res);
-      await loadHistory();
+      await loadHistory(0);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'خطا در تحلیل علائم.'));
     } finally {
@@ -394,6 +399,13 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
               ))}
             </Stack>
           )}
+          <SimplePagination
+            page={page}
+            totalPages={totalPages}
+            onChange={(nextPage) => void loadHistory(nextPage)}
+            disabled={historyLoading}
+            ariaLabel="صفحه‌بندی تاریخچه ارزیابی‌ها"
+          />
         </CardContent>
       </Card>
     </Stack>

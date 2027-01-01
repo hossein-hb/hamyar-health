@@ -180,6 +180,80 @@ describe('AssessmentPage', () => {
     expect(screen.queryByTestId('feedback-success')).toBeNull();
   });
 
+  it('renders the pager and requests the next page from the history endpoint', async () => {
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url === '/assessments?page=0&size=20') {
+        return {
+          content: [assessment()],
+          totalElements: 25,
+          totalPages: 2,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      if (url === '/assessments?page=1&size=20') {
+        return {
+          content: [assessment({ id: 78, text: 'ارزیابی صفحه دوم' })],
+          totalElements: 25,
+          totalPages: 2,
+          page: 1,
+          size: 20
+        } as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByRole('navigation', { name: 'صفحه‌بندی تاریخچه ارزیابی‌ها' })).toBeTruthy();
+    expect(screen.getByText(/صفحه ۱ از ۲/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => expect(screen.getByText('ارزیابی صفحه دوم')).toBeTruthy());
+    expect(mockedApiRequest).toHaveBeenCalledWith('/assessments?page=1&size=20');
+  });
+
+  it('resets to the first page after deleting an assessment', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url === '/assessments?page=0&size=20') {
+        return {
+          content: [assessment()],
+          totalElements: 25,
+          totalPages: 2,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      if (url === '/assessments?page=1&size=20') {
+        return {
+          content: [assessment({ id: 78, text: 'ارزیابی صفحه دوم' })],
+          totalElements: 25,
+          totalPages: 2,
+          page: 1,
+          size: 20
+        } as never;
+      }
+      if (url === '/assessments/78' && options?.method === 'DELETE') {
+        return undefined as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی تاریخچه ارزیابی‌ها' });
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await screen.findByText('ارزیابی صفحه دوم');
+
+    fireEvent.click(screen.getByRole('button', { name: 'حذف' }));
+
+    await waitFor(() => {
+      const urls = mockedApiRequest.mock.calls.map(([url]) => String(url));
+      const lastHistoryUrl = urls.filter((url) => url.startsWith('/assessments?')).pop();
+      expect(lastHistoryUrl).toBe('/assessments?page=0&size=20');
+    });
+  });
+
   it('shows a success message only after the feedback request resolves', async () => {
     mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
       if (url.startsWith('/assessments?') && !options?.method) {
