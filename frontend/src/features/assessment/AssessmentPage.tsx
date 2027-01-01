@@ -109,8 +109,12 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
       await loadHistory(0);
     } catch (err: unknown) {
       setFeedbackSuccess('');
+      const record = err as { status?: unknown; code?: unknown } | null;
+      const isDuplicateFeedback = record?.status === 409 && record?.code === 'BIZ-004';
       setFeedbackError(
-        extractErrorMessage(err, 'ثبت بازخورد انجام نشد. ممکن است برای این ارزیابی قبلاً بازخورد ثبت شده باشد.')
+        isDuplicateFeedback
+          ? extractErrorMessage(err, 'برای این ارزیابی قبلاً بازخورد ثبت شده است')
+          : extractErrorMessage(err, 'ثبت بازخورد انجام نشد. لطفاً دوباره تلاش کنید.')
       );
     } finally {
       setFeedbackSaving(false);

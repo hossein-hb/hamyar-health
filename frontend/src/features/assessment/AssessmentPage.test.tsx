@@ -20,6 +20,43 @@ const assessment = (overrides: Record<string, unknown> = {}) => ({
   ...overrides
 });
 
+const mockAssessmentWithFeedbackError = (feedbackError: unknown) => {
+  mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+    if (url.startsWith('/assessments?') && !options?.method) {
+      return {
+        content: [assessment()],
+        totalElements: 1,
+        totalPages: 1,
+        page: 0,
+        size: 20
+      } as never;
+    }
+    if (url === '/assessments/77' && !options?.method) {
+      return assessment() as never;
+    }
+    if (url === '/assessments/77/feedback' && options?.method === 'POST') {
+      throw feedbackError;
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+};
+
+const openAssessmentAndSubmitFeedback = async () => {
+  render(<AssessmentPage onNavigate={vi.fn()} />);
+  await screen.findByText('مغز و اعصاب');
+  fireEvent.click(screen.getByRole('button', { name: 'جزئیات' }));
+  await waitFor(() => expect(screen.getByTestId('assessment-details')).toBeTruthy());
+
+  fireEvent.click(screen.getByLabelText('امتیاز ۴'));
+  fireEvent.click(screen.getByRole('button', { name: 'ثبت بازخورد' }));
+  await screen.findByTestId('feedback-error');
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: 'ثبت بازخورد' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+};
+
 describe('AssessmentPage', () => {
   beforeEach(() => {
     mockedApiRequest.mockReset();
@@ -147,36 +184,63 @@ describe('AssessmentPage', () => {
     await waitFor(() => expect(screen.getByText('خطا در تحلیل علائم.')).toBeTruthy());
   });
 
-  it('shows an error and no success message when feedback submission fails', async () => {
-    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
-      if (url.startsWith('/assessments?') && !options?.method) {
-        return {
-          content: [assessment()],
-          totalElements: 1,
-          totalPages: 1,
-          page: 0,
-          size: 20
-        } as never;
-      }
-      if (url === '/assessments/77' && !options?.method) {
-        return assessment() as never;
-      }
-      if (url === '/assessments/77/feedback' && options?.method === 'POST') {
-        throw new Error('برای این ارزیابی قبلاً بازخورد ثبت شده است');
-      }
-      throw new Error(`unexpected request ${url}`);
+  it('shows an error and no success message when feedback submission fails with 409 BIZ-004', async () => {
+    mockAssessmentWithFeedbackError({
+      status: 409,
+      code: 'BIZ-004',
+      message: 'برای این ارزیابی قبلاً بازخورد ثبت شده است'
     });
 
-    render(<AssessmentPage onNavigate={vi.fn()} />);
-    await screen.findByText('مغز و اعصاب');
-    fireEvent.click(screen.getByRole('button', { name: 'جزئیات' }));
-    await waitFor(() => expect(screen.getByTestId('assessment-details')).toBeTruthy());
+    await openAssessmentAndSubmitFeedback();
 
-    fireEvent.click(screen.getByLabelText('امتیاز ۴'));
-    fireEvent.click(screen.getByRole('button', { name: 'ثبت بازخورد' }));
+    const alert = await screen.findByTestId('feedback-error');
+    expect(alert.textContent).toContain('برای این ارزیابی قبلاً بازخورد ثبت شده است');
+    expect(screen.queryByTestId('feedback-success')).toBeNull();
+  });
 
-    expect(await screen.findByTestId('feedback-error')).toBeTruthy();
-    expect(screen.getByTestId('feedback-error').textContent).toContain('بازخورد');
+  it('shows the server error and no duplicate wording when feedback fails with 500 SRV-001', async () => {
+    mockAssessmentWithFeedbackError({
+      status: 500,
+      code: 'SRV-001',
+      message: 'خطای غیرمنتظره در سرور'
+    });
+
+    await openAssessmentAndSubmitFeedback();
+
+    const alert = await screen.findByTestId('feedback-error');
+    expect(alert.textContent).toContain('خطای غیرمنتظره در سرور');
+    expect(alert.textContent).not.toContain('قبلاً');
+    expect(screen.queryByTestId('feedback-success')).toBeNull();
+  });
+
+  it('shows a neutral error and no duplicate wording when feedback fails with a network error', async () => {
+    mockAssessmentWithFeedbackError({
+      status: 0,
+      code: 'NET-001',
+      message: 'ارتباط با سرور برقرار نشد. اتصال اینترنت یا وضعیت سرور را بررسی کنید.'
+    });
+
+    await openAssessmentAndSubmitFeedback();
+
+    const alert = await screen.findByTestId('feedback-error');
+    expect(alert.textContent).toContain('ارتباط با سرور برقرار نشد');
+    expect(alert.textContent).not.toContain('قبلاً');
+    expect(screen.queryByTestId('feedback-success')).toBeNull();
+  });
+
+  it('shows the validation error and no duplicate wording when feedback fails with 422 VAL-010', async () => {
+    mockAssessmentWithFeedbackError({
+      status: 422,
+      code: 'VAL-010',
+      message: 'اطلاعات ارسالی معتبر نیست',
+      fieldErrors: []
+    });
+
+    await openAssessmentAndSubmitFeedback();
+
+    const alert = await screen.findByTestId('feedback-error');
+    expect(alert.textContent).toContain('اطلاعات ارسالی معتبر نیست');
+    expect(alert.textContent).not.toContain('قبلاً');
     expect(screen.queryByTestId('feedback-success')).toBeNull();
   });
 
