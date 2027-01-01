@@ -10,8 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +23,8 @@ import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
+import ir.ArkByte.hamyar.common.mapper.PageMapper;
+import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
@@ -181,11 +184,6 @@ public class AvailabilitySlotService {
         return doctorMapper.toBulkCreateResponse(created.size(), skipped);
     }
 
-    /** Sprint 3: GET /doctors/{id}/slots - open future slots of a VERIFIED doctor. */
-    public List<SlotResponse> listPublicSlots(Long doctorId, SlotQueryParams params) {
-        return listPublicSlots(doctorId, params, false);
-    }
-
     /**
      * Sprint 3: GET /doctors/{id}/slots (API 3.4.4).
      *
@@ -194,8 +192,8 @@ public class AvailabilitySlotService {
      * {@link SlotStatus}, so a booking screen can list a booked, closed or past window as
      * non-selectable instead of hiding it.</p>
      */
-    public List<SlotResponse> listPublicSlots(Long doctorId, SlotQueryParams params,
-                                              boolean includeUnavailable) {
+    public PageResponse<SlotResponse> listPublicSlots(Long doctorId, SlotQueryParams params,
+                                                      boolean includeUnavailable, Pageable pageable) {
         Doctor doctor = doctorRepository.findByIdAndVerificationStatus(doctorId,
                         DoctorVerificationStatus.VERIFIED)
                 .orElseThrow(() -> new ResourceNotFoundException("پزشک یافت نشد"));
@@ -209,20 +207,20 @@ public class AvailabilitySlotService {
         Instant windowEnd = to.plusDays(1).atStartOfDay(zone).toInstant();
         SlotSessionType requestedType = params == null ? null : SlotTypes.of(params.sessionType());
 
-        List<AvailabilitySlot> slots = slotRepository.findAll(
+        Page<AvailabilitySlot> slots = slotRepository.findAll(
                 includeUnavailable
                         ? AvailabilitySlotSpecifications.every(doctor.getId(), windowStart, windowEnd,
                                 requestedType)
                         : AvailabilitySlotSpecifications.open(doctor.getId(), windowStart, windowEnd,
                                 requestedType, now),
-                Sort.by("startAt").ascending());
-        return slots.stream()
-                .map(slot -> doctorMapper.toSlotResponse(slot, statusOf(slot, now)))
-                .toList();
+                pageable);
+        return PageMapper.toPageResponse(slots,
+                slot -> doctorMapper.toSlotResponse(slot, statusOf(slot, now)));
     }
 
     /** Sprint 3: GET /doctors/me/slots - own slots, with the meeting URL and booking state. */
-    public List<DoctorSlotResponse> listOwnSlots(Long userId, SlotQueryParams params, boolean onlyOpen) {
+    public PageResponse<DoctorSlotResponse> listOwnSlots(Long userId, SlotQueryParams params,
+                                                        boolean onlyOpen, Pageable pageable) {
         Doctor doctor = requireDoctor(userId);
         Instant now = clock.instant();
         Instant from = params == null || params.from() == null
@@ -230,13 +228,12 @@ public class AvailabilitySlotService {
         Instant to = params == null || params.to() == null
                 ? null : params.to().plusDays(1).atStartOfDay(zone).toInstant();
 
-        return slotRepository.findAll(AvailabilitySlotSpecifications.ownedBy(doctor.getId(), from, to,
-                        onlyOpen), Sort.by("startAt").ascending()).stream()
-                .map(slot -> {
-                    boolean free = isFree(slot.getId(), now);
-                    return doctorMapper.toDoctorSlotResponse(slot, free, null);
-                })
-                .toList();
+        Page<AvailabilitySlot> slots = slotRepository.findAll(
+                AvailabilitySlotSpecifications.ownedBy(doctor.getId(), from, to, onlyOpen), pageable);
+        return PageMapper.toPageResponse(slots, slot -> {
+            boolean free = isFree(slot.getId(), now);
+            return doctorMapper.toDoctorSlotResponse(slot, free, null);
+        });
     }
 
     /**

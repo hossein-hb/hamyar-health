@@ -1,7 +1,8 @@
 package ir.ArkByte.hamyar.doctor.api;
 
-import java.util.List;
-
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotResponse;
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
+import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
@@ -118,17 +120,19 @@ public class AvailabilitySlotController {
                     Requires `ROLE_DOCTOR`.
                     """)
     @ApiResponses(@ApiResponse(responseCode = "200",
-            description = "The doctor's slots matching the filters."))
+            description = "One page of the doctor's slots matching the filters."))
     @SecurityRequirement(name = "bearerAuth")
     @GetMapping("/me/slots")
     @PreAuthorize("hasRole('DOCTOR')")
-    public List<DoctorSlotResponse> ownSlots(
+    public PageResponse<DoctorSlotResponse> ownSlots(
             @AuthenticationPrincipal HamyarPrincipal principal,
             @Valid @ModelAttribute SlotQueryParams params,
             @Parameter(description = "Return only slots that are still open for booking.",
                     example = "false")
-            @RequestParam(defaultValue = "false") boolean onlyOpen) {
-        return slotService.listOwnSlots(principal.id(), params, onlyOpen);
+            @RequestParam(defaultValue = "false") boolean onlyOpen,
+            @PageableDefault(size = 20, sort = "startAt", direction = Sort.Direction.ASC)
+            Pageable pageable) {
+        return slotService.listOwnSlots(principal.id(), params, onlyOpen, pageable);
     }
 
     /** 3.4.12 (S3) - partial slot edit. */
@@ -205,18 +209,21 @@ public class AvailabilitySlotController {
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200",
-                    description = "The matching slots; an empty array when the doctor has none."),
+                    description = "One page of the matching slots; an empty page when the doctor "
+                            + "has none."),
             @ApiResponse(responseCode = "404", description = "`RES-001` no VERIFIED doctor has "
                     + "this id.")
     })
     @GetMapping("/{id}/slots")
-    public List<SlotResponse> publicSlots(
+    public PageResponse<SlotResponse> publicSlots(
             @Parameter(description = "Doctor id.", example = "12") @PathVariable("id") Long doctorId,
             @Valid @ModelAttribute SlotQueryParams params,
             @Parameter(description = "Also return booked, closed and past windows with their "
                     + "status instead of only the bookable ones.", example = "false")
-            @RequestParam(defaultValue = "false") boolean includeUnavailable) {
-        return slotService.listPublicSlots(doctorId, params, includeUnavailable);
+            @RequestParam(defaultValue = "false") boolean includeUnavailable,
+            @PageableDefault(size = 20, sort = "startAt", direction = Sort.Direction.ASC)
+            Pageable pageable) {
+        return slotService.listPublicSlots(doctorId, params, includeUnavailable, pageable);
     }
 
     /** 3.4.5 (S3) - earliest open slot of the type, or 204 when none exists. */

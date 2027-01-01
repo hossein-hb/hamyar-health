@@ -32,8 +32,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
@@ -42,6 +43,7 @@ import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
 import ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
 import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
+import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.BulkCreateSlotsResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.CreateSlotRequest;
@@ -155,13 +157,16 @@ class AvailabilitySlotServiceTest {
 
         when(doctorRepository.findByIdAndVerificationStatus(20L, DoctorVerificationStatus.VERIFIED))
                 .thenReturn(Optional.of(doctor));
-        when(slotRepository.findAll(any(Specification.class), any(Sort.class)))
-                .thenReturn(List.of(past, free, booked, closed));
+        when(slotRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(past, free, booked, closed), PageRequest.of(0, 20), 4));
         when(appointmentRepository.existsActiveBySlotIdAt(eq(5L), anyList(), any())).thenReturn(false);
         when(appointmentRepository.existsActiveBySlotIdAt(eq(6L), anyList(), any())).thenReturn(true);
         when(appointmentRepository.existsActiveBySlotIdAt(eq(7L), anyList(), any())).thenReturn(false);
 
-        List<SlotResponse> slots = slotService.listPublicSlots(20L, null, true);
+        PageResponse<SlotResponse> page = slotService.listPublicSlots(20L, null, true,
+                PageRequest.of(0, 20));
+        List<SlotResponse> slots = page.content();
+        assertEquals(4, page.totalElements());
 
         assertEquals(List.of(SlotStatus.PAST, SlotStatus.AVAILABLE, SlotStatus.BOOKED,
                 SlotStatus.UNAVAILABLE), slots.stream().map(SlotResponse::status).toList());

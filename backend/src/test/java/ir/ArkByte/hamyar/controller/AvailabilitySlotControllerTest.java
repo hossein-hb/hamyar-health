@@ -1,7 +1,9 @@
 package ir.ArkByte.hamyar.controller;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,17 +12,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.common.exception.ConflictException;
+import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.AvailabilitySlotController;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSlotResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SlotQueryParams;
@@ -94,21 +102,25 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
                 .andExpect(status().isUnauthorized());
     }
 
+    private SlotResponse publicSlot() {
+        return new SlotResponse(5L, Instant.parse("2026-11-12T09:00:00Z"),
+                Instant.parse("2026-11-12T09:30:00Z"), SlotSessionType.VIRTUAL, null, true,
+                SlotStatus.AVAILABLE);
+    }
+
     @Test
     @DisplayName("3.4.4 the public slot list needs no token")
     void publicSlotsAreOpen() throws Exception {
-        SlotResponse publicSlot = new SlotResponse(5L, Instant.parse("2026-11-12T09:00:00Z"),
-                Instant.parse("2026-11-12T09:30:00Z"), SlotSessionType.VIRTUAL, null, true,
-                SlotStatus.AVAILABLE);
-        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(false)))
-                .thenReturn(List.of(publicSlot));
+        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(false),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(publicSlot()), 0, 20, 1, 1));
 
         mockMvc.perform(get("/doctors/12/slots"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(5))
-                .andExpect(jsonPath("$[0].status").value("AVAILABLE"))
-                .andExpect(jsonPath("$[0].isBookable").value(true))
-                .andExpect(jsonPath("$[0].meetingUrl").doesNotExist());
+                .andExpect(jsonPath("$.content[0].id").value(5))
+                .andExpect(jsonPath("$.content[0].status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.content[0].isBookable").value(true))
+                .andExpect(jsonPath("$.content[0].meetingUrl").doesNotExist());
     }
 
     @Test
@@ -117,24 +129,126 @@ class AvailabilitySlotControllerTest extends WebMvcTestSupport {
         SlotResponse booked = new SlotResponse(6L, Instant.parse("2026-11-12T10:00:00Z"),
                 Instant.parse("2026-11-12T10:30:00Z"), SlotSessionType.VIRTUAL, null, false,
                 SlotStatus.BOOKED);
-        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(true)))
-                .thenReturn(List.of(booked));
+        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(true),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(booked), 0, 20, 1, 1));
 
         mockMvc.perform(get("/doctors/12/slots").param("includeUnavailable", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].status").value("BOOKED"))
-                .andExpect(jsonPath("$[0].isBookable").value(false));
+                .andExpect(jsonPath("$.content[0].status").value("BOOKED"))
+                .andExpect(jsonPath("$.content[0].isBookable").value(false));
+    }
+
+    @Test
+    @DisplayName("3.4.4 the public slot list forwards the default pageable and filters")
+    void publicSlotsForwardDefaultPageableAndFilters() throws Exception {
+        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(false),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(publicSlot()), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/doctors/12/slots")
+                        .param("from", "2026-11-09")
+                        .param("to", "2026-11-23")
+                        .param("sessionType", "VIRTUAL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        ArgumentCaptor<SlotQueryParams> params = ArgumentCaptor.forClass(SlotQueryParams.class);
+        verify(slotService).listPublicSlots(eq(12L), params.capture(), eq(false),
+                pageable.capture());
+        assertEquals(0, pageable.getValue().getPageNumber());
+        assertEquals(20, pageable.getValue().getPageSize());
+        assertEquals(Sort.by(Sort.Order.asc("startAt")), pageable.getValue().getSort());
+        assertEquals(LocalDate.parse("2026-11-09"), params.getValue().from());
+        assertEquals(LocalDate.parse("2026-11-23"), params.getValue().to());
+        assertEquals(ConsultationType.VIRTUAL, params.getValue().sessionType());
+    }
+
+    @Test
+    @DisplayName("3.4.4 the public slot list forwards explicit page and size")
+    void publicSlotsForwardExplicitPageAndSize() throws Exception {
+        when(slotService.listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(false),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(publicSlot()), 1, 5, 7, 2));
+
+        mockMvc.perform(get("/doctors/12/slots")
+                        .param("page", "1")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(slotService).listPublicSlots(eq(12L), any(SlotQueryParams.class), eq(false),
+                pageable.capture());
+        assertEquals(1, pageable.getValue().getPageNumber());
+        assertEquals(5, pageable.getValue().getPageSize());
     }
 
     @Test
     @DisplayName("3.4.11 the onlyOpen flag is accepted as a separate parameter")
     void ownSlotsAcceptOnlyOpen() throws Exception {
-        when(slotService.listOwnSlots(eq(USER_ID), any(SlotQueryParams.class), eq(true)))
-                .thenReturn(List.of(slot()));
+        when(slotService.listOwnSlots(eq(USER_ID), any(SlotQueryParams.class), eq(true),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(slot()), 0, 20, 1, 1));
 
         mockMvc.perform(get("/doctors/me/slots").with(as(RoleName.DOCTOR)).param("onlyOpen", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].isOpen").value(true));
+                .andExpect(jsonPath("$.content[0].isOpen").value(true));
+    }
+
+    @Test
+    @DisplayName("3.4.11 the own slot list forwards the default pageable")
+    void ownSlotsForwardDefaultPageable() throws Exception {
+        when(slotService.listOwnSlots(eq(USER_ID), any(SlotQueryParams.class), eq(false),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(slot()), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/doctors/me/slots").with(as(RoleName.DOCTOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(slotService).listOwnSlots(eq(USER_ID), any(SlotQueryParams.class), eq(false),
+                pageable.capture());
+        assertEquals(0, pageable.getValue().getPageNumber());
+        assertEquals(20, pageable.getValue().getPageSize());
+        assertEquals(Sort.by(Sort.Order.asc("startAt")), pageable.getValue().getSort());
+    }
+
+    @Test
+    @DisplayName("3.4.11 the own slot list forwards explicit page and size")
+    void ownSlotsForwardExplicitPageAndSize() throws Exception {
+        when(slotService.listOwnSlots(eq(USER_ID), any(SlotQueryParams.class), eq(true),
+                any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(slot()), 1, 5, 7, 2));
+
+        mockMvc.perform(get("/doctors/me/slots").with(as(RoleName.DOCTOR))
+                        .param("onlyOpen", "true")
+                        .param("page", "1")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(slotService).listOwnSlots(eq(USER_ID), any(SlotQueryParams.class), eq(true),
+                pageable.capture());
+        assertEquals(1, pageable.getValue().getPageNumber());
+        assertEquals(5, pageable.getValue().getPageSize());
     }
 
     @Test

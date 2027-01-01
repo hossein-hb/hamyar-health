@@ -22,6 +22,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -101,7 +102,7 @@ class NearbyDoctorsPostgresIntegrationTest {
         entityManager.clear();
 
         List<DoctorProfileResponse> results = doctorService.nearby(new DoctorNearbyParams(
-                BigDecimal.ZERO, new BigDecimal("179.950000"), 20));
+                BigDecimal.ZERO, new BigDecimal("179.950000"), 20), PageRequest.of(0, 20)).content();
 
         assertEquals(List.of(center.getId(), acrossDateline.getId(), fartherWithinRadius.getId()),
                 results.stream().map(DoctorProfileResponse::id).toList());
@@ -118,7 +119,7 @@ class NearbyDoctorsPostgresIntegrationTest {
         entityManager.clear();
 
         List<DoctorProfileResponse> results = doctorService.nearby(new DoctorNearbyParams(
-                new BigDecimal("89.800000"), BigDecimal.ZERO, 50));
+                new BigDecimal("89.800000"), BigDecimal.ZERO, 50), PageRequest.of(0, 20)).content();
 
         assertEquals(List.of(center.getId(), oppositeMeridian.getId()),
                 results.stream().map(DoctorProfileResponse::id).toList());
@@ -136,7 +137,7 @@ class NearbyDoctorsPostgresIntegrationTest {
         entityManager.clear();
 
         List<DoctorProfileResponse> results = doctorService.nearby(new DoctorNearbyParams(
-                BigDecimal.ZERO, BigDecimal.ZERO, 10));
+                BigDecimal.ZERO, BigDecimal.ZERO, 10), PageRequest.of(0, 20)).content();
 
         assertEquals(DoctorService.MAX_NEARBY_RESULTS, results.size());
         assertEquals(inserted.getFirst().getId(), results.getFirst().id());

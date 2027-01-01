@@ -92,14 +92,17 @@ public class DoctorController {
                     """)
     @ApiResponses({
             @ApiResponse(responseCode = "200",
-                    description = "Up to 50 matching doctors, nearest first; an empty array when none is "
-                            + "in range."),
+                    description = "One page of the at most 50 nearest matching doctors; an empty page "
+                            + "when none is in range."),
             @ApiResponse(responseCode = "422", description = "`BIZ-010` the coordinates are "
                     + "missing or out of range.")
     })
     @GetMapping("/nearby")
-    public List<DoctorProfileResponse> nearby(@Valid @ModelAttribute DoctorNearbyParams params) {
-        return doctorService.nearby(params);
+    public PageResponse<DoctorProfileResponse> nearby(
+            @Valid @ModelAttribute DoctorNearbyParams params,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return doctorService.nearby(params, pageable);
     }
 
     /** 3.4.7 (S3) - own profile including the verification state. */

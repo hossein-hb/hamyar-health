@@ -130,7 +130,7 @@ public class DoctorService {
      * <p>The repository applies the exact haversine filter; the service only supplies the
      * index-friendly bounding box and the distance shown in the response.</p>
      */
-    public List<DoctorProfileResponse> nearby(DoctorNearbyParams params) {
+    public PageResponse<DoctorProfileResponse> nearby(DoctorNearbyParams params, Pageable pageable) {
         if (params == null || params.lat() == null || params.lng() == null) {
             throw new BusinessRuleViolationException("مختصات جغرافیایی لازم است");
         }
@@ -162,11 +162,20 @@ public class DoctorService {
 
         Map<Long, Rating> ratings = ratingsFor(doctors);
         Map<Long, Instant> firstAvailable = firstAvailableFor(doctors);
-        return doctors.stream()
+        List<DoctorProfileResponse> all = doctors.stream()
                 .map(doctor -> toProfile(doctor, distanceKm(latitude, longitude, doctor),
                         ratings.getOrDefault(doctor.getId(), Rating.NONE),
                         firstAvailable.get(doctor.getId())))
                 .toList();
+        int pageNumber = pageable.getPageNumber();
+        int pageSize = pageable.getPageSize();
+        int totalElements = all.size();
+        int totalPages = (totalElements + pageSize - 1) / pageSize;
+        int fromIndex = pageNumber * pageSize;
+        List<DoctorProfileResponse> content = fromIndex >= totalElements
+                ? List.of()
+                : all.subList(fromIndex, Math.min(fromIndex + pageSize, totalElements));
+        return new PageResponse<>(content, pageNumber, pageSize, totalElements, totalPages);
     }
 
     /** Sprint 3: GET /doctors/me/profile - own profile including the verification state. */

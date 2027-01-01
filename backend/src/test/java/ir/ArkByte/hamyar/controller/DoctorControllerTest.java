@@ -37,6 +37,7 @@ import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.DoctorController;
 import ir.ArkByte.hamyar.doctor.api.SpecialtyController;
+import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorProfileResponse;
@@ -98,6 +99,71 @@ class DoctorControllerTest extends WebMvcTestSupport {
                 .andExpect(jsonPath("$.content[0].inPersonFee").value(500000))
                 .andExpect(jsonPath("$.content[0].virtualFee").value(400000))
                 .andExpect(jsonPath("$.content[0].currency").value("IRT"));
+    }
+
+    @Test
+    @DisplayName("3.4.6 nearby is public, returns the page envelope and forwards the default pageable")
+    void nearbyIsPagedAndPublic() throws Exception {
+        when(doctorService.nearby(any(DoctorNearbyParams.class), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(profile()), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/doctors/nearby")
+                        .param("lat", "35.7")
+                        .param("lng", "51.4")
+                        .param("radiusKm", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(12))
+                .andExpect(jsonPath("$.content[0].name").value("دکتر مریم احمدی"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        ArgumentCaptor<DoctorNearbyParams> params = ArgumentCaptor.forClass(DoctorNearbyParams.class);
+        verify(doctorService).nearby(params.capture(), pageable.capture());
+        assertEquals(0, pageable.getValue().getPageNumber());
+        assertEquals(20, pageable.getValue().getPageSize());
+        assertEquals(Sort.by(Sort.Order.desc("createdAt")), pageable.getValue().getSort());
+        assertEquals(0, new BigDecimal("35.7").compareTo(params.getValue().lat()));
+        assertEquals(0, new BigDecimal("51.4").compareTo(params.getValue().lng()));
+        assertEquals(10, params.getValue().radiusKm());
+    }
+
+    @Test
+    @DisplayName("3.4.6 nearby forwards explicit page and size")
+    void nearbyForwardsExplicitPageAndSize() throws Exception {
+        when(doctorService.nearby(any(DoctorNearbyParams.class), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(profile()), 1, 5, 7, 2));
+
+        mockMvc.perform(get("/doctors/nearby")
+                        .param("lat", "35.7")
+                        .param("lng", "51.4")
+                        .param("page", "1")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalPages").value(2));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(doctorService).nearby(any(DoctorNearbyParams.class), pageable.capture());
+        assertEquals(1, pageable.getValue().getPageNumber());
+        assertEquals(5, pageable.getValue().getPageSize());
+    }
+
+    @Test
+    @DisplayName("3.4.6 nearby without coordinates is 422 BIZ-010")
+    void nearbyWithoutCoordinatesIsRejected() throws Exception {
+        when(doctorService.nearby(any(DoctorNearbyParams.class), any(Pageable.class)))
+                .thenThrow(new ir.ArkByte.hamyar.common.exception.BusinessRuleViolationException(
+                        "مختصات جغرافیایی لازم است"));
+
+        mockMvc.perform(get("/doctors/nearby"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("BIZ-010"));
     }
 
     @Test

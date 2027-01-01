@@ -44,6 +44,7 @@ import ir.ArkByte.hamyar.appointment.repository.DoctorReviewRepository;
 import ir.ArkByte.hamyar.audit.service.AuditService;
 import ir.ArkByte.hamyar.common.exception.FieldValidationException;
 import ir.ArkByte.hamyar.common.exception.ForbiddenOperationException;
+import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorNearbyParams;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingRequest;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorPricingResponse;
@@ -213,20 +214,70 @@ class DoctorServiceTest {
         when(doctorReviewRepository.summarizeApprovedForDoctors(anyCollection()))
                 .thenReturn(List.of(rating));
 
-        List<DoctorProfileResponse> results = doctorService.nearby(new DoctorNearbyParams(
-                new BigDecimal("35.7"), new BigDecimal("51.4"), 10));
+        PageResponse<DoctorProfileResponse> results = doctorService.nearby(new DoctorNearbyParams(
+                new BigDecimal("35.7"), new BigDecimal("51.4"), 10), PageRequest.of(0, 20));
 
-        assertEquals(8, results.size());
-        assertEquals(new BigDecimal("4.50"), results.getFirst().ratingAverage());
-        assertEquals(6L, results.getFirst().ratingCount());
-        assertEquals(new BigDecimal("0.0"), results.getFirst().distanceKm());
+        assertEquals(0, results.page());
+        assertEquals(20, results.size());
+        assertEquals(8, results.totalElements());
+        assertEquals(1, results.totalPages());
+        assertEquals(8, results.content().size());
+        assertEquals(new BigDecimal("4.50"), results.content().getFirst().ratingAverage());
+        assertEquals(6L, results.content().getFirst().ratingCount());
+        assertEquals(new BigDecimal("0.0"), results.content().getFirst().distanceKm());
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(doctorRepository).findNearbyVerified(anyDouble(), anyDouble(), any(BigDecimal.class),
                 any(BigDecimal.class), any(BigDecimal.class), any(BigDecimal.class), anyDouble(),
                 any(), pageable.capture());
+        assertEquals(0, pageable.getValue().getPageNumber());
         assertEquals(50, pageable.getValue().getPageSize());
         verify(doctorReviewRepository).summarizeApprovedForDoctors(anyCollection());
         verify(doctorReviewRepository, never()).summarizeApproved(anyLong());
+    }
+
+    @Test
+    @DisplayName("nearby slices the capped result list into the requested page")
+    void nearbyPagesWithinTheCap() {
+        List<Doctor> capped = doctors(200, 50);
+        when(doctorRepository.findNearbyVerified(anyDouble(), anyDouble(), any(BigDecimal.class),
+                any(BigDecimal.class), any(BigDecimal.class), any(BigDecimal.class), anyDouble(),
+                any(), any(Pageable.class))).thenReturn(capped);
+        when(doctorReviewRepository.summarizeApprovedForDoctors(anyCollection()))
+                .thenReturn(List.of());
+        DoctorNearbyParams params = new DoctorNearbyParams(
+                new BigDecimal("35.7"), new BigDecimal("51.4"), 10);
+
+        PageResponse<DoctorProfileResponse> first = doctorService.nearby(params, PageRequest.of(0, 20));
+        assertEquals(50, first.totalElements());
+        assertEquals(3, first.totalPages());
+        assertEquals(20, first.content().size());
+        assertEquals(capped.getFirst().getId(), first.content().getFirst().id());
+
+        PageResponse<DoctorProfileResponse> second = doctorService.nearby(params, PageRequest.of(1, 20));
+        assertEquals(1, second.page());
+        assertEquals(20, second.size());
+        assertEquals(50, second.totalElements());
+        assertEquals(3, second.totalPages());
+        assertEquals(20, second.content().size());
+        assertEquals(capped.get(20).getId(), second.content().getFirst().id());
+
+        PageResponse<DoctorProfileResponse> last = doctorService.nearby(params, PageRequest.of(2, 20));
+        assertEquals(10, last.content().size());
+        assertEquals(capped.get(40).getId(), last.content().getFirst().id());
+
+        PageResponse<DoctorProfileResponse> beyond = doctorService.nearby(params, PageRequest.of(3, 20));
+        assertEquals(3, beyond.page());
+        assertEquals(20, beyond.size());
+        assertEquals(50, beyond.totalElements());
+        assertEquals(3, beyond.totalPages());
+        assertEquals(0, beyond.content().size());
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(doctorRepository, times(4)).findNearbyVerified(anyDouble(), anyDouble(),
+                any(BigDecimal.class), any(BigDecimal.class), any(BigDecimal.class),
+                any(BigDecimal.class), anyDouble(), any(), pageable.capture());
+        assertEquals(0, pageable.getValue().getPageNumber());
+        assertEquals(50, pageable.getValue().getPageSize());
     }
 
     @Test
