@@ -147,6 +147,24 @@ class CancellationFinancialServiceWalletRefundTest {
     }
 
     @Test
+    void adminPlatformCancellationRecordsTheAdminActorAndReason() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+
+        var cancellation = service.recordCancellation(appointment, CancellationActor.SYSTEM,
+                admin, "platform cancellation", NOW);
+
+        assertEquals(CancellationActor.SYSTEM, cancellation.getActorType());
+        assertEquals(admin, cancellation.getActorUser());
+        assertEquals("platform cancellation", cancellation.getReason());
+        assertEquals(BigDecimal.ZERO.setScale(2), cancellation.getPatientPenaltyAmount());
+        assertEquals(new BigDecimal("550000.00"), cancellation.getRefundableAmount());
+        verify(policies, never()).activePolicy();
+        verify(wallets).credit(eq(11L), eq(new BigDecimal("550000.00")),
+                eq("APPOINTMENT_REFUND"), eq(REFUND_ID), any());
+        verify(audit).recordActor(99L);
+    }
+
+    @Test
     void doctorCancellationRefundsThePatientFullyAndAssessesDoctorPenaltySeparately() {
         when(policies.selectedRule(eq(policy), eq(CancellationActor.DOCTOR), anyLong()))
                 .thenReturn(Optional.of(new CancellationPolicyRule(policy, CancellationActor.DOCTOR,

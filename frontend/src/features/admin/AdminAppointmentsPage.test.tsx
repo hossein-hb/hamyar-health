@@ -201,6 +201,38 @@ describe('AdminAppointmentsPage', () => {
     });
   });
 
+  it('shows the cancellation error returned by the API and does not reload the list', async () => {
+    mockedService.cancelAppointmentAsAdmin.mockRejectedValue({
+      status: 409,
+      message: 'این نوبت قابل لغو نیست'
+    });
+    render(<AdminAppointmentsPage onNavigate={vi.fn()} />);
+    await screen.findByText(/پزشک: دکتر مریم احمدی/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'لغو نوبت' }));
+    expect(await screen.findByRole('dialog')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'تأیید لغو' }));
+
+    expect(await screen.findByRole('alert')).toBeDefined();
+    expect(screen.getByText('این نوبت قابل لغو نیست')).toBeDefined();
+    expect(mockedService.listAppointments).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('hides cancellation actions for completed and expired appointments', async () => {
+    mockedService.listAppointments.mockResolvedValue(
+      pageOf([
+        { ...appointment, id: 503, status: 'COMPLETED' },
+        { ...appointment, id: 504, status: 'EXPIRED' }
+      ])
+    );
+    render(<AdminAppointmentsPage onNavigate={vi.fn()} />);
+    await screen.findByText(/نوبت #۵۰۳/);
+
+    expect(screen.queryByRole('button', { name: 'لغو نوبت' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'معافیت اضطراری' })).toBeNull();
+  });
+
   it('requires a reason before approving an emergency exemption and reloads after success', async () => {
     mockedService.listAppointments.mockResolvedValue(pageOf([cancelledAppointment]));
     mockedService.approveEmergencyExemption.mockResolvedValue({});

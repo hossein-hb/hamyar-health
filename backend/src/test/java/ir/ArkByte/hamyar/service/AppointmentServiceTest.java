@@ -1220,6 +1220,115 @@ class AppointmentServiceTest {
     }
 
     @Test
+    @DisplayName("an admin cancellation trims the reason and records actor, audit and cleanup")
+    void adminCancellationRecordsActorAndCleanup() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(appointmentRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(appointment));
+
+        var response = appointmentService.cancelByAdmin(99L, 501L, "  تماس با پشتیبانی  ");
+
+        assertEquals(AppointmentStatus.CANCELLED, response.status());
+        assertEquals(99L, appointment.getCancelledBy().getId().longValue());
+        assertEquals(TestFixtures.NOW, appointment.getCancelledAt());
+        assertEquals("تماس با پشتیبانی", appointment.getCancellationReason());
+        verify(cancellationFinancialService).recordCancellation(eq(appointment),
+                eq(ir.ArkByte.hamyar.payment.domain.CancellationActor.SYSTEM), eq(admin),
+                eq("تماس با پشتیبانی"), eq(TestFixtures.NOW));
+        verify(reminderService).cancelAppointmentReminders(appointment);
+        verify(sessionService).end(appointment,
+                ir.ArkByte.hamyar.appointment.domain.VirtualSessionStatus.CANCELLED);
+        verify(auditService).recordActor(99L);
+    }
+
+    @Test
+    @DisplayName("a blank admin reason is stored as null")
+    void blankAdminReasonIsStoredAsNull() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(appointmentRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(appointment));
+
+        appointmentService.cancelByAdmin(99L, 501L, "   ");
+
+        assertNull(appointment.getCancellationReason());
+        verify(cancellationFinancialService).recordCancellation(eq(appointment),
+                eq(ir.ArkByte.hamyar.payment.domain.CancellationActor.SYSTEM), eq(admin),
+                eq((String) null), eq(TestFixtures.NOW));
+    }
+
+    @Test
+    @DisplayName("an admin cannot cancel appointments in disallowed statuses or after start")
+    void adminCannotCancelDisallowedStatuses() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(appointmentRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(appointment));
+
+        for (AppointmentStatus status : new AppointmentStatus[] {AppointmentStatus.CANCELLED,
+                AppointmentStatus.COMPLETED, AppointmentStatus.EXPIRED}) {
+            appointment.setStatus(status);
+            ConflictException exception = assertThrows(ConflictException.class,
+                    () -> appointmentService.cancelByAdmin(99L, 501L, "reason"));
+            assertEquals("BIZ-004", exception.getCode());
+        }
+
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setStartAt(TestFixtures.NOW.minusSeconds(60));
+        ConflictException started = assertThrows(ConflictException.class,
+                () -> appointmentService.cancelByAdmin(99L, 501L, "reason"));
+        assertEquals("BIZ-004", started.getCode());
+        verifyNoInteractions(cancellationFinancialService);
+    }
+
+    @Test
+    @DisplayName("an admin cancelling a due unpaid hold expires it and rejects with BIZ-004")
+    void adminCancellingDuePendingPaymentExpiresAndRejects() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        Appointment pending = pendingPayment(TestFixtures.NOW);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(appointmentRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(pending));
+
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> appointmentService.cancelByAdmin(99L, 501L, null));
+
+        assertEquals("BIZ-004", exception.getCode());
+        assertEquals("مهلت پرداخت این نوبت تمام شده است", exception.getMessage());
+        assertEquals(AppointmentStatus.EXPIRED, pending.getStatus());
+        verify(appointmentRepository).saveAndFlush(pending);
+        verifyNoInteractions(cancellationFinancialService, notificationService);
+    }
+
+    @Test
+    @DisplayName("only ADMIN may call the admin cancellation service")
+    void nonAdminCannotUseAdminCancellationService() {
+        for (RoleName role : new RoleName[] {RoleName.PATIENT, RoleName.DOCTOR}) {
+            User actor = TestFixtures.user(98L, role);
+            when(userRepository.findById(98L)).thenReturn(Optional.of(actor));
+            assertThrows(
+                    ir.ArkByte.hamyar.common.exception.ForbiddenOperationException.class,
+                    () -> appointmentService.cancelByAdmin(98L, 501L, "reason"));
+        }
+        verify(appointmentRepository, never()).findByIdForUpdate(501L);
+    }
+
+    @Test
+    @DisplayName("repeating an admin cancellation is rejected without a second financial record")
+    void repeatingAdminCancellationIsRejected() {
+        User admin = TestFixtures.user(99L, RoleName.ADMIN);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(admin));
+        when(appointmentRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(appointment));
+
+        appointmentService.cancelByAdmin(99L, 501L, "first request");
+        ConflictException exception = assertThrows(ConflictException.class,
+                () -> appointmentService.cancelByAdmin(99L, 501L, "second request"));
+
+        assertEquals("BIZ-004", exception.getCode());
+        verify(cancellationFinancialService, times(1)).recordCancellation(eq(appointment),
+                eq(ir.ArkByte.hamyar.payment.domain.CancellationActor.SYSTEM), eq(admin),
+                eq("first request"), eq(TestFixtures.NOW));
+        verify(auditService, times(1)).recordActor(99L);
+    }
+
+    @Test
     @DisplayName("rescheduling an expired appointment is rejected with BIZ-004")
     void rescheduleRejectsExpiredAppointment() {
         appointment.setStatus(AppointmentStatus.EXPIRED);

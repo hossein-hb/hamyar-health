@@ -275,6 +275,39 @@ class AppointmentControllerTest extends WebMvcTestSupport {
     }
 
     @Test
+    @DisplayName("ADMIN may cancel without a reason")
+    void adminCancellationBodyIsOptional() throws Exception {
+        when(appointmentService.cancelByAdmin(eq(USER_ID), eq(501L), isNull())).thenReturn(null);
+
+        mockMvc.perform(patch("/appointments/admin/501/cancel").with(as(RoleName.ADMIN)))
+                .andExpect(status().isOk());
+
+        verify(appointmentService).cancelByAdmin(USER_ID, 501L, null);
+    }
+
+    @Test
+    @DisplayName("an admin cancellation reason over 255 characters is 422 VAL-010")
+    void adminCancellationReasonIsBounded() throws Exception {
+        mockMvc.perform(patch("/appointments/admin/501/cancel").with(as(RoleName.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + "a".repeat(256) + "\"}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VAL-010"));
+    }
+
+    @Test
+    @DisplayName("PATIENT and DOCTOR cannot use the admin cancellation endpoint")
+    void nonAdminCannotUseAdminCancellation() throws Exception {
+        for (RoleName role : new RoleName[] {RoleName.PATIENT, RoleName.DOCTOR}) {
+            mockMvc.perform(patch("/appointments/admin/501/cancel").with(as(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"reason\":\"not allowed\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AUTH-011"));
+        }
+    }
+
+    @Test
     @DisplayName("emergency cancellation exemption is ADMIN-only")
     void emergencyExemptionIsAdminOnly() throws Exception {
         mockMvc.perform(patch("/appointments/admin/501/emergency-exemption")

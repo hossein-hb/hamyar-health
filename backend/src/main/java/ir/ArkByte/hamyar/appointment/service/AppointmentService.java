@@ -445,6 +445,7 @@ public class AppointmentService {
                 != ir.ArkByte.hamyar.user.domain.RoleName.ADMIN) {
             throw new ForbiddenOperationException("این عملیات فقط برای مدیر مجاز است");
         }
+        String normalizedReason = normalizeReason(reason);
         Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("نوبت یافت نشد"));
         Instant now = clock.instant();
@@ -456,7 +457,7 @@ public class AppointmentService {
             if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
                 throw ConflictException.invalidState(PAYMENT_EXPIRED_MESSAGE);
             }
-            appointment.cancelFromPendingPayment(now, admin, reason);
+            appointment.cancelFromPendingPayment(now, admin, normalizedReason);
             appointmentRepository.save(appointment);
             auditService.recordActor(adminId);
             return view(appointment, adminId);
@@ -465,9 +466,10 @@ public class AppointmentService {
                 || !appointment.getStartAt().isAfter(now)) {
             throw ConflictException.invalidState("این نوبت قابل لغو نیست");
         }
-        appointmentMapper.applyCancellation(appointment, new CancelAppointmentRequest(reason), admin, now);
+        appointmentMapper.applyCancellation(appointment, new CancelAppointmentRequest(normalizedReason),
+                admin, now);
         cancellationFinancialService.recordCancellation(appointment, CancellationActor.SYSTEM,
-                admin, reason, now);
+                admin, normalizedReason, now);
         appointmentRepository.save(appointment);
         reminderService.cancelAppointmentReminders(appointment);
         sessionService.end(appointment, VirtualSessionStatus.CANCELLED);
