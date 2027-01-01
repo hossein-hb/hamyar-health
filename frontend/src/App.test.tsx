@@ -5,6 +5,7 @@ import App from './App';
 import { authService } from './services/authService';
 import { userService } from './services/userService';
 import { appointmentService } from './services/appointmentService';
+import { notificationService } from './services/notificationService';
 import * as apiClient from './services/apiClient';
 
 const adminOnlyRoutes: Array<{ path: string; heading: string; tab?: string }> = [
@@ -25,6 +26,13 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
     localStorage.clear();
     authService.setMockMode(false);
     window.history.pushState({}, '', '/');
+    vi.spyOn(notificationService, 'list').mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 1,
+      totalElements: 0,
+      totalPages: 0
+    });
   });
 
   it('keeps unverified PENDING doctor out of doctor-dashboard on direct /doctor navigation', async () => {
@@ -80,6 +88,7 @@ describe('App role-aware routing, accessibility preferences, and doctor verifica
       totalElements: 0,
       totalPages: 0
     });
+    vi.spyOn(appointmentService, 'getDoctorAddresses').mockResolvedValue([]);
 
     render(<App />);
 

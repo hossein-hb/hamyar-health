@@ -85,8 +85,6 @@ describe('Font size preference scaling across UI', () => {
       cleanup();
     }
 
-    console.log('FONT_SIZE_METRICS:', JSON.stringify(results));
-
     expect(results.SMALL.dashHeading).toBeLessThan(results.MEDIUM.dashHeading);
     expect(results.MEDIUM.dashHeading).toBeLessThan(results.LARGE.dashHeading);
 
