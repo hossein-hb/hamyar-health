@@ -1,5 +1,6 @@
 package ir.ArkByte.hamyar.payment.repository;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +27,16 @@ public interface RefundTransactionRepository extends JpaRepository<RefundTransac
     Page<RefundTransaction> findByPaymentUserIdOrderByCreatedAtDescIdDesc(Long userId, Pageable pageable);
 
     long countByPaymentUserId(Long userId);
+
+    @Query("""
+            select coalesce(sum(r.amount), 0)
+              from RefundTransaction r
+             where r.status = ir.ArkByte.hamyar.payment.domain.RefundStatus.SUCCEEDED
+               and r.completedAt is not null
+               and r.completedAt >= :from
+               and r.completedAt < :to
+            """)
+    BigDecimal sumSucceededRefundsBetween(@Param("from") Instant from, @Param("to") Instant to);
 
     @Query(value = """
             select id from refund_transactions

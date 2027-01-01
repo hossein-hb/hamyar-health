@@ -1,5 +1,7 @@
 package ir.ArkByte.hamyar.payment.api;
 
+import java.time.Instant;
+
 import ir.ArkByte.hamyar.common.web.HamyarPrincipal;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.payment.api.dto.CommissionPolicyRequest;
@@ -17,6 +19,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -89,20 +93,29 @@ public class FinancialController {
         return financialQueries.doctorLedger(principal.id(), pageable);
     }
 
-    @Operation(tags = {"Platform Financials"}, summary = "Read Hamyar platform financial summary", description = "ADMIN only. This dedicated simulated accounting balance is separate from patient wallets and doctor accounts; it is not a bank balance.")
+    @Operation(tags = {"Platform Financials"}, summary = "Read Hamyar platform financial summary", description = "ADMIN only. Returns the current simulated platform account balance plus period indicators: successful captured appointment payments, completed refunds, and signed net platform ledger revenue. Optional `from` and `to` ISO-8601 instants bound the period [from, to). The balance is from the account row, not a bank balance.")
     @GetMapping("/admin/platform/summary")
     @PreAuthorize("hasRole('ADMIN')")
-    public PlatformFinancialSummaryResponse platformSummary(@AuthenticationPrincipal HamyarPrincipal principal) {
-        return financialQueries.platformSummary(principal.id());
+    public PlatformFinancialSummaryResponse platformSummary(
+            @AuthenticationPrincipal HamyarPrincipal principal,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
+        return financialQueries.platformSummary(principal.id(), from, to);
     }
 
-    @Operation(tags = {"Platform Financials"}, summary = "Read Hamyar platform ledger", description = "ADMIN only. Returns paginated immutable simulated ledger entries in Toman (IRT), newest first by default. Supports page, size, and sort parameters.")
+    @Operation(tags = {"Platform Financials"}, summary = "Read Hamyar platform ledger", description = "ADMIN only. Returns paginated immutable simulated ledger entries in Toman (IRT), newest first by default. Optional `from` and `to` ISO-8601 instants bound the ledger [from, to). Supports page, size, and sort parameters.")
     @GetMapping("/admin/platform/ledger")
     @PreAuthorize("hasRole('ADMIN')")
     public PageResponse<FinancialLedgerEntryResponse> platformLedger(
             @AuthenticationPrincipal HamyarPrincipal principal,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
             Pageable pageable) {
-        return financialQueries.platformLedger(principal.id(), pageable);
+        return financialQueries.platformLedger(principal.id(), from, to, pageable);
     }
 }

@@ -14,10 +14,18 @@ export interface DoctorLedgerEntry {
   executionMode?: string;
 }
 
+export interface PlatformFinanceRangeParams {
+  from?: string;
+  to?: string;
+}
+
 export interface PlatformFinancialSummary {
   balance: number | string;
   currency: string;
   executionMode?: string;
+  successfulIncomingPayments?: number | string;
+  totalRefunds?: number | string;
+  netPlatformRevenue?: number | string;
 }
 
 export interface CancellationRule {
@@ -44,11 +52,22 @@ export interface CancellationPolicyRequest {
 }
 
 export const financialService = {
-  getPlatformSummary: () =>
-    apiRequest<PlatformFinancialSummary>('/financial/admin/platform/summary'),
-
-  listPlatformLedger: (params: { page?: number; size?: number } = {}) => {
+  getPlatformSummary: (params: PlatformFinanceRangeParams = {}) => {
     const query = new URLSearchParams();
+    if (params.from !== undefined) query.set('from', params.from);
+    if (params.to !== undefined) query.set('to', params.to);
+    const qs = query.toString();
+    return apiRequest<PlatformFinancialSummary>(
+      `/financial/admin/platform/summary${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  listPlatformLedger: (
+    params: { page?: number; size?: number; from?: string; to?: string } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.from !== undefined) query.set('from', params.from);
+    if (params.to !== undefined) query.set('to', params.to);
     if (params.page !== undefined) query.set('page', String(params.page));
     if (params.size !== undefined) query.set('size', String(params.size));
     const qs = query.toString();

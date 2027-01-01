@@ -1,5 +1,7 @@
 package ir.ArkByte.hamyar.payment.repository;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 
@@ -42,6 +44,20 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>,
     @Override
     @EntityGraph(attributePaths = {"user", "doctor", "doctor.user", "appointment"})
     Page<Payment> findAll(Specification<Payment> spec, Pageable pageable);
+
+    @Query("""
+            select coalesce(sum(p.capturedAmount), 0)
+              from Payment p
+             where p.purpose = ir.ArkByte.hamyar.payment.domain.PaymentPurpose.APPOINTMENT
+               and p.status in :statuses
+               and p.capturedAmount > 0
+               and p.paidAt is not null
+               and p.paidAt >= :from
+               and p.paidAt < :to
+            """)
+    BigDecimal sumCapturedAppointmentPaymentsBetween(
+            @Param("statuses") Collection<PaymentStatus> statuses,
+            @Param("from") Instant from, @Param("to") Instant to);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.id = :id")

@@ -189,12 +189,19 @@ A successful request returns `201` with status `COMPLETED`, execution mode `SIMU
 
 ## Platform financials and policy administration
 
-ADMIN-only platform endpoints:
+ADMIN-only platform endpoints (optional `from` and `to` ISO-8601 instants filter by half-open `[from, to)`):
 
-- `GET /financial/admin/platform/summary`
-- `GET /financial/admin/platform/ledger?page=0&size=20&sort=createdAt,desc`
+- `GET /financial/admin/platform/summary?from=...&to=...`
+- `GET /financial/admin/platform/ledger?from=...&to=...&page=0&size=20&sort=createdAt,desc`
 
-The platform account is separate from Patient Wallet and Doctor Financial Account and is an internal simulated ledger, not a bank balance.
+Summary fields:
+
+- `balance`: persisted platform financial account balance (`platform_financial_accounts.id = 1`), independent of the date range.
+- `successfulIncomingPayments`: sum of `payments.captured_amount` for `purpose = APPOINTMENT`, captured statuses (`APPROVED`, `PARTIALLY_REFUNDED`, `REFUNDED`), `captured_amount > 0`, and `paid_at` in the range. Wallet top-ups and pending/rejected/expired payments are excluded.
+- `totalRefunds`: sum of `refund_transactions.amount` with `status = SUCCEEDED` and `completed_at` in the range. Pending, processing, failed, and exhausted refunds are excluded.
+- `netPlatformRevenue`: signed sum of platform ledger entries with `created_at` in the range: adds `APPOINTMENT_COMMISSION`, `CANCELLATION_PENALTY`, and `DOCTOR_CANCELLATION_PENALTY`; subtracts `COMMISSION_REVERSAL` and `REFUND_REVERSAL`.
+
+Platform ledger amounts are stored positive; reversal transaction types reduce revenue/balance in the UI. The platform account is separate from Patient Wallet and Doctor Financial Account and is an internal simulated ledger, not a bank balance.
 
 ADMIN-only policy endpoints:
 
