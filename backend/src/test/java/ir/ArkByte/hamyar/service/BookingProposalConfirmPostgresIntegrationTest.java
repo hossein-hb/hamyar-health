@@ -68,8 +68,9 @@ import ir.ArkByte.hamyar.payment.gateway.PaymentGateway;
  *
  * <p>A test-only delegating repository proxy synchronizes the two real transactions
  * deterministically, then forwards to the real Spring Data repositories. A short
- * {@code lock_timeout} bounds any unexpected wait. This class requires
- * {@code HAMYAR_PG_TEST_URL} to point at a disposable PostgreSQL database.</p>
+ * {@code lock_timeout} bounds any unexpected wait. This class runs via Testcontainers through
+ * {@link AbstractPostgresIntegrationTest} and skips when Docker is unavailable.
+ * {@code HAMYAR_PG_TEST_URL} is only an optional connection override.</p>
  */
 @SpringBootTest(webEnvironment = WebEnvironment.MOCK, properties = {
         "spring.flyway.enabled=true",

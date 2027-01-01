@@ -66,7 +66,8 @@ import ir.ArkByte.hamyar.video.service.GoogleMeetUrlValidator;
  * without V43) is applied first to a fresh schema in the disposable test database, one existing
  * {@code virtual_sessions} row is seeded, and then the Spring context migrates from that baseline
  * through the current migration chain (including V45) with Hibernate schema validation. The class
- * runs only when {@code HAMYAR_PG_TEST_URL} names a disposable PostgreSQL database.</p>
+ * runs via Testcontainers through {@link AbstractPostgresIntegrationTest} and skips when Docker is
+ * unavailable. {@code HAMYAR_PG_TEST_URL} is only an optional connection override.</p>
  */
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",

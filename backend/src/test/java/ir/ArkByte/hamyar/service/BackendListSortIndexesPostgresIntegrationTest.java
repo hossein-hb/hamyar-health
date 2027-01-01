@@ -21,7 +21,8 @@ import ir.ArkByte.hamyar.support.AbstractPostgresIntegrationTest;
 
 /**
  * Verifies the V49 list-sort indexes against a real PostgreSQL database.
- * Enabled only when HAMYAR_PG_TEST_URL points to a disposable test database.
+ * Runs via Testcontainers through {@link AbstractPostgresIntegrationTest} and skips when Docker
+ * is unavailable. {@code HAMYAR_PG_TEST_URL} is only an optional connection override.
  */
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",

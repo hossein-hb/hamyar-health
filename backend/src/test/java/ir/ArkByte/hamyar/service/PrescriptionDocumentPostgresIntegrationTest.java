@@ -62,7 +62,8 @@ import ir.ArkByte.hamyar.payment.gateway.PaymentGateway;
 /**
  * Real PostgreSQL coverage for prescription documents.
  *
- * <p>Runs only when {@code HAMYAR_PG_TEST_URL} points at a PostgreSQL database. The concurrency
+ * <p>Runs via Testcontainers through {@link AbstractPostgresIntegrationTest} and skips when Docker
+ * is unavailable. {@code HAMYAR_PG_TEST_URL} is only an optional connection override. The concurrency
  * test uses independent committed transactions and READ COMMITTED isolation, holds the appointment
  * row lock from a separate connection, and proves that racing uploads serialize on that lock and
  * stop at the configured quota. The access/audit test exercises the Flyway migration constraints

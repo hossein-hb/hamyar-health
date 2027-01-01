@@ -77,9 +77,10 @@ import jakarta.persistence.EntityManagerFactory;
  * the migrations themselves, the SQL of the two grouped counts, the enum and numeric mapping of
  * their rows, the partial indexes of the read path, and the access rule of the report.</p>
  *
- * <p>The class runs only when {@code HAMYAR_PG_TEST_URL} names a PostgreSQL database, like the
- * existing nearby-doctors integration test. The database must be a disposable one: every test runs
- * in a transaction that rolls back, but Flyway keeps its schema in place.</p>
+ * <p>The class runs via Testcontainers through {@link AbstractPostgresIntegrationTest} and skips
+ * when Docker is unavailable. {@code HAMYAR_PG_TEST_URL} is only an optional connection override.
+ * The database must be a disposable one: every test runs in a transaction that rolls back, but
+ * Flyway keeps its schema in place.</p>
  */
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",
