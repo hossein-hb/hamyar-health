@@ -53,6 +53,7 @@ import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
 import ir.ArkByte.hamyar.appointment.mapper.AppointmentMapper;
 import ir.ArkByte.hamyar.appointment.repository.AppointmentRepository;
 import ir.ArkByte.hamyar.appointment.service.AppointmentExpiryLockService;
+import ir.ArkByte.hamyar.appointment.service.AppointmentPaymentSummaryResolver;
 import ir.ArkByte.hamyar.appointment.service.AppointmentService;
 import ir.ArkByte.hamyar.appointment.service.SessionService;
 import ir.ArkByte.hamyar.assessment.repository.AiAssessmentRepository;
@@ -155,7 +156,10 @@ class AppointmentServiceTest {
                 new AppointmentMapper(new DoctorMapper()), jaasRoomService,
                 selfHostedProperties, selfHostedRoomService,
                 notificationService, reminderService, sessionService, auditService,
-                cancellationFinancialService, commissionPolicyService, paymentRepository, paymentProperties,
+                cancellationFinancialService, commissionPolicyService,
+                new AppointmentPaymentSummaryResolver(paymentRepository,
+                        new AppointmentMapper(new DoctorMapper())),
+                paymentProperties,
                 Clock.fixed(TestFixtures.NOW, ZoneOffset.UTC), ZoneOffset.UTC);
 
         patient = TestFixtures.user(PATIENT_ID, RoleName.PATIENT);

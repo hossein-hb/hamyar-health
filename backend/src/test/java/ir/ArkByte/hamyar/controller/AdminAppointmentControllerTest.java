@@ -26,10 +26,12 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import ir.ArkByte.hamyar.admin.api.AdminAppointmentController;
 import ir.ArkByte.hamyar.admin.service.AdminAppointmentService;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.PatientSummaryResponse;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.appointment.domain.ConsultationType;
+import ir.ArkByte.hamyar.common.exception.ResourceNotFoundException;
 import ir.ArkByte.hamyar.common.web.PageResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.DoctorSummaryResponse;
 import ir.ArkByte.hamyar.doctor.api.dto.SpecialtyResponse;
@@ -53,6 +55,53 @@ class AdminAppointmentControllerTest extends WebMvcTestSupport {
                 new PatientSummaryResponse(41L, "سارا محمدی"),
                 Instant.parse("2026-11-12T09:00:00Z"), Instant.parse("2026-11-12T09:30:00Z"),
                 new BigDecimal("400000"), "IRT", null);
+    }
+
+    private AppointmentResponse detail() {
+        return new AppointmentResponse(501L, AppointmentStatus.CONFIRMED,
+                new DoctorSummaryResponse(12L, "دکتر مریم احمدی",
+                        new SpecialtyResponse(3, "Cardiology")),
+                new PatientSummaryResponse(41L, "سارا محمدی"),
+                Instant.parse("2026-11-12T09:00:00Z"), Instant.parse("2026-11-12T09:30:00Z"),
+                ConsultationType.VIRTUAL, "درد زانو", true, null, null, null, null,
+                Instant.parse("2026-11-09T12:20:00Z"), null, List.of(61L),
+                new BigDecimal("400000"), "IRT", null, null);
+    }
+
+    @Test
+    @DisplayName("an admin receives the appointment detail with the patient block")
+    void detailIsServedToAdmin() throws Exception {
+        when(adminAppointmentService.detail(501L)).thenReturn(detail());
+
+        mockMvc.perform(get("/admin/appointments/501").with(as(RoleName.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(501))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.patient.name").value("سارا محمدی"))
+                .andExpect(jsonPath("$.doctor.name").value("دکتر مریم احمدی"))
+                .andExpect(jsonPath("$.reason").value("درد زانو"))
+                .andExpect(jsonPath("$.reminderIds[0]").value(61));
+    }
+
+    @Test
+    @DisplayName("a missing appointment detail gives 404 RES-001")
+    void detailMissingIsNotFound() throws Exception {
+        when(adminAppointmentService.detail(999L))
+                .thenThrow(new ResourceNotFoundException("نوبت یافت نشد"));
+
+        mockMvc.perform(get("/admin/appointments/999").with(as(RoleName.ADMIN)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RES-001"));
+    }
+
+    @Test
+    @DisplayName("a patient or a doctor cannot read the appointment detail")
+    void detailRejectsNonAdmin() throws Exception {
+        for (RoleName role : new RoleName[] {RoleName.PATIENT, RoleName.DOCTOR}) {
+            mockMvc.perform(get("/admin/appointments/501").with(as(role)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("AUTH-011"));
+        }
     }
 
     @Test

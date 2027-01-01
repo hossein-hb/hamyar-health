@@ -9,11 +9,13 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import ir.ArkByte.hamyar.admin.service.AdminAppointmentService;
+import ir.ArkByte.hamyar.appointment.api.dto.AppointmentResponse;
 import ir.ArkByte.hamyar.appointment.api.dto.AppointmentSummaryResponse;
 import ir.ArkByte.hamyar.appointment.domain.AppointmentStatus;
 import ir.ArkByte.hamyar.common.web.PageResponse;
@@ -68,5 +70,20 @@ public class AdminAppointmentController {
             @PageableDefault(size = 20, sort = {"createdAt", "id"},
                     direction = Sort.Direction.DESC) Pageable pageable) {
         return adminAppointmentService.list(status, from, to, patientId, doctorId, pageable);
+    }
+
+    @Operation(operationId = "getAdminAppointment", summary = "Read one appointment as administrator",
+            description = """
+                    ADMIN only. Full appointment detail with the patient block, the reminder ids
+                    and the safe payment summary. The read has no side effects: due
+                    `PENDING_PAYMENT` holds are not expired here.
+                    """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The appointment detail."),
+            @ApiResponse(responseCode = "404", description = "`RES-001` appointment not found.")
+    })
+    @GetMapping("/{id}")
+    public AppointmentResponse detail(@PathVariable Long id) {
+        return adminAppointmentService.detail(id);
     }
 }

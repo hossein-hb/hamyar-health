@@ -8,7 +8,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -55,10 +54,6 @@ import ir.ArkByte.hamyar.doctor.service.SlotTypes;
 import ir.ArkByte.hamyar.notification.domain.NotificationEntityType;
 import ir.ArkByte.hamyar.payment.domain.CancellationActor;
 import ir.ArkByte.hamyar.payment.domain.CommissionPolicy;
-import ir.ArkByte.hamyar.payment.domain.Payment;
-import ir.ArkByte.hamyar.payment.domain.PaymentPurpose;
-import ir.ArkByte.hamyar.payment.domain.PaymentStatus;
-import ir.ArkByte.hamyar.payment.repository.PaymentRepository;
 import ir.ArkByte.hamyar.payment.service.CancellationFinancialService;
 import ir.ArkByte.hamyar.payment.service.CommissionPolicyService;
 import ir.ArkByte.hamyar.notification.domain.NotificationType;
@@ -92,8 +87,6 @@ public class AppointmentService {
                     AppointmentStatus.PENDING_PAYMENT);
 
     private static final String RESCHEDULED_REASON = "RESCHEDULED";
-    private static final List<PaymentStatus> COLLECTED_PAYMENT_STATUSES = List.of(
-            PaymentStatus.APPROVED, PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED);
     private static final String PAYMENT_EXPIRED_MESSAGE = "مهلت پرداخت این نوبت تمام شده است";
 
     private final AppointmentRepository appointmentRepository;
@@ -112,7 +105,7 @@ public class AppointmentService {
     private final AuditService auditService;
     private final CancellationFinancialService cancellationFinancialService;
     private final CommissionPolicyService commissionPolicyService;
-    private final PaymentRepository paymentRepository;
+    private final AppointmentPaymentSummaryResolver paymentSummaryResolver;
     private final AppointmentPaymentProperties paymentProperties;
     private final Clock clock;
     private final ZoneId zone;
@@ -133,7 +126,7 @@ public class AppointmentService {
                               AuditService auditService,
                               CancellationFinancialService cancellationFinancialService,
                               CommissionPolicyService commissionPolicyService,
-                              PaymentRepository paymentRepository,
+                              AppointmentPaymentSummaryResolver paymentSummaryResolver,
                               AppointmentPaymentProperties paymentProperties,
                               Clock clock, ZoneId zone) {
         this.appointmentRepository = appointmentRepository;
@@ -152,7 +145,7 @@ public class AppointmentService {
         this.auditService = auditService;
         this.cancellationFinancialService = cancellationFinancialService;
         this.commissionPolicyService = commissionPolicyService;
-        this.paymentRepository = paymentRepository;
+        this.paymentSummaryResolver = paymentSummaryResolver;
         this.paymentProperties = paymentProperties;
         this.clock = clock;
         this.zone = zone;
@@ -536,31 +529,9 @@ public class AppointmentService {
 
     private AppointmentResponse view(Appointment appointment, Long userId, List<Long> reminderIds) {
         boolean doctor = appointment.getDoctor().getUser().getId().equals(userId);
-        AppointmentPaymentSummaryResponse payment = paymentSummary(appointment);
+        AppointmentPaymentSummaryResponse payment = paymentSummaryResolver.resolve(appointment);
         return doctor ? appointmentMapper.toDoctorView(appointment, reminderIds, payment)
                 : appointmentMapper.toPatientView(appointment, reminderIds, payment);
-    }
-
-    /**
-     * Safe payment summary of the appointment itself. Payment rows belong to one appointment
-     * ({@code payments.appointment_id} is immutable), so a rescheduled replacement never inherits
-     * the predecessor's payment. A collected payment is preferred over later failed or pending
-     * attempts; when none exists, the latest attempt is reported with its real status.
-     */
-    private AppointmentPaymentSummaryResponse paymentSummary(Appointment appointment) {
-        Long id = appointment.getId();
-        if (id == null) {
-            return null;
-        }
-        Optional<Payment> payment = paymentRepository
-                .findFirstByAppointment_IdAndPurposeAndStatusInOrderByCreatedAtDescIdDesc(
-                        id, PaymentPurpose.APPOINTMENT, COLLECTED_PAYMENT_STATUSES);
-        if (payment.isEmpty()) {
-            payment = paymentRepository
-                    .findFirstByAppointment_IdAndPurposeOrderByCreatedAtDescIdDesc(
-                            id, PaymentPurpose.APPOINTMENT);
-        }
-        return payment.map(appointmentMapper::toPaymentSummary).orElse(null);
     }
 
     private static String normalizeReason(String reason) {
