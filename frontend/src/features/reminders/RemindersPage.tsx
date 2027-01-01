@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -30,6 +30,7 @@ import {
 } from '@mui/icons-material';
 import { apiRequest } from '../../services/apiClient';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from '../../components/common/StateFeedback';
+import SimplePagination from '../../components/common/SimplePagination';
 import { extractErrorMessage, extractFieldErrors } from '../../utils/errorUtils';
 import { formatDateTime } from '../tickets/ticketLabels';
 import { formatPersianPlainNumber } from '../../utils/text';
@@ -68,6 +69,9 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
 
   // A reminder is created and re-timed by the booking flow; the only user edit is its settings
   // (PATCH /reminders/{id}/lead-time): the on/off switch and the offset as hours + minutes.
@@ -91,11 +95,18 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
       setError('');
     }
     try {
-      const data = await apiRequest<{ content: BackendReminder[] } | BackendReminder[]>(
-        '/reminders?size=100&sort=remindAt,asc'
-      );
+      const status = tab === 'ACTIVE' ? 'CONFIRMED' : tab === 'COMPLETED' ? 'COMPLETED' : null;
+      const url = `/reminders?page=${page}&size=20&sort=remindAt,asc`
+        + (status ? `&status=${status}` : '');
+      const data = await apiRequest<{
+        content: BackendReminder[];
+        totalElements?: number;
+        totalPages?: number;
+      } | BackendReminder[]>(url);
       const list = Array.isArray(data) ? data : data?.content || [];
       setReminders(list);
+      setTotalPages(Array.isArray(data) ? 0 : data?.totalPages ?? 0);
+      setTotalElements(Array.isArray(data) ? 0 : data?.totalElements ?? 0);
     } catch (err: unknown) {
       if (!options.silent) {
         setError(extractErrorMessage(err, 'خطا در دریافت لیست یادآورها.'));
@@ -103,7 +114,7 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
     } finally {
       if (!options.silent) setLoading(false);
     }
-  }, []);
+  }, [page, tab]);
 
   useEffect(() => {
     void fetchReminders();
@@ -220,31 +231,6 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
     }
   };
 
-  const filteredReminders = useMemo(() => {
-    const now = Date.now();
-    const startOf = (r: BackendReminder): number => {
-      const value = r.appointmentStartAt ? new Date(r.appointmentStartAt).getTime() : Number.NaN;
-      return Number.isFinite(value) ? value : Number.NaN;
-    };
-    return reminders
-      .filter((r) => {
-        const completed = r.isCompleted || r.status === 'COMPLETED';
-        if (tab === 'ACTIVE') return !completed;
-        if (tab === 'COMPLETED') return completed;
-        return true;
-      })
-      .sort((a, b) => {
-        const aStart = startOf(a);
-        const bStart = startOf(b);
-        const aUpcoming = Number.isFinite(aStart) && aStart >= now;
-        const bUpcoming = Number.isFinite(bStart) && bStart >= now;
-        if (aUpcoming && bUpcoming) return aStart - bStart;
-        if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
-        if (Number.isFinite(aStart) && Number.isFinite(bStart)) return bStart - aStart;
-        return new Date(a.remindAt).getTime() - new Date(b.remindAt).getTime();
-      });
-  }, [reminders, tab]);
-
   // Preview of the occurrence the backend will store for the entered offset.
   const appointmentStart = editing?.appointmentStartAt ? new Date(editing.appointmentStartAt) : null;
   const previewMinutes = Number(hours) * 60 + Number(minutes);
@@ -277,22 +263,31 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
 
       {error && <ErrorState message={error} onRetry={() => void fetchReminders()} />}
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v)}>
-        <Tab label={`همه (${formatPersianPlainNumber(reminders.length)})`} value="ALL" />
+      <Tabs
+        value={tab}
+        onChange={(_, v: 'ALL' | 'ACTIVE' | 'COMPLETED') => {
+          setTab(v);
+          setPage(0);
+        }}
+      >
+        <Tab
+          label={tab === 'ALL' ? `همه (${formatPersianPlainNumber(totalElements)})` : 'همه'}
+          value="ALL"
+        />
         <Tab label="فعال" value="ACTIVE" />
         <Tab label="تکمیل‌شده" value="COMPLETED" />
       </Tabs>
 
       {loading ? (
         <LoadingState />
-      ) : filteredReminders.length === 0 ? (
+      ) : reminders.length === 0 ? (
         <EmptyState
           title="یادآوری یافت نشد"
           description="هنوز یادآوری در این بخش ثبت نشده است. یادآورهای مربوط به نوبت‌های پزشکی نیز اینجا نمایش داده می‌شوند."
         />
       ) : (
         <Grid container spacing={2}>
-          {filteredReminders.map((r) => {
+          {reminders.map((r) => {
             const completed = r.isCompleted || r.status === 'COMPLETED';
             const switchedOff = !completed && r.active === false;
             return (
@@ -377,6 +372,15 @@ export default function RemindersPage({ role }: RemindersPageProps = {}) {
             );
           })}
         </Grid>
+      )}
+
+      {!loading && (
+        <SimplePagination
+          page={page}
+          totalPages={totalPages}
+          onChange={setPage}
+          ariaLabel="صفحه‌بندی یادآورها"
+        />
       )}
 
       {/* Edit Dialog: the switch and the hours+minutes offset are the only fields the API accepts. */}

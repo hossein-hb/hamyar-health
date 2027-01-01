@@ -115,3 +115,106 @@ describe('RemindersPage reminder settings', () => {
     expect(screen.queryByLabelText('تکمیل')).toBeNull();
   });
 });
+
+describe('RemindersPage pagination and backend filters', () => {
+  const pageResponse = (page: number, content = [reminder]) => ({
+    content,
+    totalElements: 25,
+    totalPages: 2,
+    page,
+    size: 20
+  });
+
+  const urlPage = (url: string): number => Number(/[?&]page=(\d+)/.exec(url)?.[1] ?? -1);
+
+  beforeEach(() => {
+    mockedApiRequest.mockReset();
+    mockedApiRequest.mockImplementation(async (url: string) => {
+      if (url.startsWith('/reminders?')) {
+        const page = urlPage(url);
+        return pageResponse(page, [
+          page === 0 ? reminder : { ...reminder, id: 12, title: 'یادآوری صفحه دوم' }
+        ]) as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+  });
+
+  it('renders the pager when totalPages > 1 and requests the selected page', async () => {
+    render(<RemindersPage />);
+
+    expect(await screen.findByRole('navigation', { name: 'صفحه‌بندی یادآورها' })).toBeTruthy();
+    expect(screen.getByText(/صفحه ۱ از ۲/)).toBeTruthy();
+    expect(mockedApiRequest).toHaveBeenCalledWith('/reminders?page=0&size=20&sort=remindAt,asc');
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+
+    await waitFor(() => expect(screen.getByText('یادآوری صفحه دوم')).toBeTruthy());
+    expect(mockedApiRequest).toHaveBeenCalledWith('/reminders?page=1&size=20&sort=remindAt,asc');
+  });
+
+  it('resets to page 0 on tab change and sends the matching status filter', async () => {
+    render(<RemindersPage />);
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی یادآورها' });
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await screen.findByText('یادآوری صفحه دوم');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'فعال' }));
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/reminders?page=0&size=20&sort=remindAt,asc&status=CONFIRMED'
+      )
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'تکمیل‌شده' }));
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/reminders?page=0&size=20&sort=remindAt,asc&status=COMPLETED'
+      )
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: /همه/ }));
+    await waitFor(() => {
+      const lastUrl = mockedApiRequest.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.startsWith('/reminders?'))
+        .pop();
+      expect(lastUrl).toBe('/reminders?page=0&size=20&sort=remindAt,asc');
+    });
+  });
+
+  it('keeps the current page on the quiet focus reload', async () => {
+    render(<RemindersPage />);
+    await screen.findByRole('navigation', { name: 'صفحه‌بندی یادآورها' });
+
+    fireEvent.click(screen.getByRole('button', { name: /صفحه بعد/ }));
+    await screen.findByText('یادآوری صفحه دوم');
+
+    const callsToPageOne = () =>
+      mockedApiRequest.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url === '/reminders?page=1&size=20&sort=remindAt,asc').length;
+    const before = callsToPageOne();
+
+    fireEvent(window, new Event('focus'));
+
+    await waitFor(() => expect(callsToPageOne()).toBeGreaterThan(before));
+    expect(mockedApiRequest).not.toHaveBeenLastCalledWith(
+      '/reminders?page=0&size=20&sort=remindAt,asc'
+    );
+  });
+
+  it('shows the count only on the ALL tab', async () => {
+    render(<RemindersPage />);
+
+    expect(await screen.findByRole('tab', { name: 'همه (۲۵)' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'فعال' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'همه' })).toBeTruthy());
+
+    expect(screen.queryByRole('tab', { name: /همه \(/ })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'فعال' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'تکمیل‌شده' })).toBeTruthy();
+  });
+});
