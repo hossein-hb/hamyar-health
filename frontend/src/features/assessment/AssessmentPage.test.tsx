@@ -141,6 +141,46 @@ describe('AssessmentPage', () => {
     );
   });
 
+  it('shows the persisted feedback rating in history without opening details', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return {
+          content: [assessment({ usefulnessRating: 4 })],
+          totalElements: 1,
+          totalPages: 1,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByLabelText('امتیاز بازخورد ۴ از ۵')).toBeTruthy();
+    expect(screen.queryByTestId('assessment-details')).toBeNull();
+  });
+
+  it('does not render a feedback rating in history when usefulnessRating is null', async () => {
+    mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
+      if (url.startsWith('/assessments?') && !options?.method) {
+        return {
+          content: [assessment({ usefulnessRating: null })],
+          totalElements: 1,
+          totalPages: 1,
+          page: 0,
+          size: 20
+        } as never;
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    render(<AssessmentPage onNavigate={vi.fn()} />);
+
+    await screen.findByText('مغز و اعصاب');
+    expect(screen.queryByLabelText(/امتیاز بازخورد/)).toBeNull();
+  });
+
   it('opens doctor discovery filtered by the recommended specialty', async () => {
     const onNavigate = vi.fn();
     mockedApiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {

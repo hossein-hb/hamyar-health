@@ -394,6 +394,17 @@ export default function AssessmentPage({ onNavigate }: AssessmentPageProps) {
                     </Typography>
                   )}
                   <Typography variant="body2">{a.text}</Typography>
+                  {typeof a.usefulnessRating === 'number' && a.usefulnessRating > 0 && (
+                    <Rating
+                      value={a.usefulnessRating}
+                      readOnly
+                      size="small"
+                      max={5}
+                      aria-label={`امتیاز بازخورد ${formatPersianPlainNumber(a.usefulnessRating)} از ۵`}
+                      getLabelText={(value) => `امتیاز ${formatPersianPlainNumber(value)}`}
+                      sx={{ display: 'block', mt: 0.5 }}
+                    />
+                  )}
                   <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap' }}>
                     <Button size="small" onClick={() => void handleSelect(a.id)}>جزئیات</Button>
                     <Button size="small" onClick={() => void handleBook(a.id)}>رزرو</Button>
