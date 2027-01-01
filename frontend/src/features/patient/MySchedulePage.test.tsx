@@ -111,4 +111,81 @@ describe('MySchedulePage', () => {
     });
     expect(targetKey).not.toBe(today);
   });
+
+  it('opens the reschedule dialog, lists slots from the page content, and sends the selected slotId', async () => {
+    const today = todayDateKey();
+    const firstSlotStart = new Date(`${today}T10:00:00+03:30`);
+    const secondSlotStart = new Date(`${today}T11:00:00+03:30`);
+    const slotsPage = {
+      content: [
+        {
+          id: 902,
+          startAt: secondSlotStart.toISOString(),
+          endAt: new Date(secondSlotStart.getTime() + 30 * 60 * 1000).toISOString(),
+          sessionType: 'VIRTUAL',
+          status: 'AVAILABLE'
+        },
+        {
+          id: 901,
+          startAt: firstSlotStart.toISOString(),
+          endAt: new Date(firstSlotStart.getTime() + 30 * 60 * 1000).toISOString(),
+          sessionType: 'VIRTUAL',
+          status: 'AVAILABLE'
+        }
+      ],
+      page: 0,
+      size: 200,
+      totalElements: 2,
+      totalPages: 1
+    };
+    const appointmentsPage = {
+      content: [
+        {
+          id: 501,
+          status: 'CONFIRMED',
+          sessionType: 'VIRTUAL',
+          startAt: new Date().toISOString(),
+          endAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+          doctor: { id: 12, name: 'دکتر تست' },
+          patientId: 4,
+          doctorId: 12,
+          priceAmount: 400000,
+          priceCurrency: 'IRT'
+        }
+      ],
+      page: 0,
+      size: 10,
+      totalElements: 1,
+      totalPages: 1
+    };
+    mockedApiRequest.mockImplementation(async (url: unknown) => {
+      if (String(url).startsWith('/doctors/12/slots')) return slotsPage as never;
+      if (String(url) === '/appointments/501/reschedule') return {} as never;
+      return appointmentsPage as never;
+    });
+
+    render(<MySchedulePage onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText(/نوبت پزشکی: دکتر تست/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'تغییر زمان' }));
+
+    expect(await screen.findByText('تغییر زمان نوبت')).toBeDefined();
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(expect.stringContaining('/doctors/12/slots?'));
+    });
+
+    const slotChips = await screen.findAllByRole('button', { name: /^ساعت / });
+    expect(slotChips.length).toBe(2);
+    fireEvent.click(slotChips[0]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'تأیید تغییر زمان' }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/appointments/501/reschedule', {
+        method: 'PATCH',
+        body: { slotId: 901 }
+      });
+    });
+    expect(await screen.findByText('زمان نوبت با موفقیت تغییر کرد.')).toBeDefined();
+  });
 });
